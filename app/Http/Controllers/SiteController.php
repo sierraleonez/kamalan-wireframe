@@ -176,8 +176,10 @@ class SiteController extends Controller
 
         if ($kind === 'v') {
             $type = in_array($type, $item['types'], true) ? $type : $item['types'][0];
+            \App\Support\Analytics::countClick($request, 'v', $item, $type, $placement);
             $url = Present::waUrl($item['wa'], Present::waMessage($item['name'], $type, $item['ref'], $placement));
         } else {
+            \App\Support\Analytics::countClick($request, 'b', $item, $item['type'], $placement);
             $url = Present::waUrl($item['wa'], Present::waMessage($item['title'], $item['type'], $item['ref'], $placement));
         }
 

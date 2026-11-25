@@ -1,4 +1,4 @@
-# Plan: visitor journeys and per-vendor analytics with Umami
+# Plan: visitor journeys and per-vendor analytics with Umami — built (self-hosted Umami; waiting for .env values)
 
 **Effort:** about 1 day, plus ~15 minutes of setup from you. Umami is cookie-free and stores no
 personal data, so no cookie banner is needed; the privacy page gets one paragraph about it.

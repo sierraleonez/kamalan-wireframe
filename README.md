@@ -121,6 +121,16 @@ satu layar pengumuman (judul, pesan, rencana buka, tombol kontak, foto hero) den
 yang masuk tetap melihat situs biasa dengan pita pengingat, dan bisa melihat layarnya lewat
 `/?segera-hadir=1`. /admin selalu terbuka supaya mode ini bisa dimatikan lagi.
 
+### Analitik (Umami)
+
+Diisi di `.env`: `UMAMI_URL` (server Umami), `UMAMI_WEBSITE_ID`, dan akun view-only
+`UMAMI_USERNAME`/`UMAMI_PASSWORD` (untuk membaca angka di admin). Kosong = tanpa pelacakan.
+Skrip Umami (tanpa cookie) tidak dipasang untuk admin. Event: `whatsapp` (ref, occasion, placement),
+`save`/`unsave`, `login_prompt`, `login`, `review`, `share`, `gallery`, `verified_info`, `filter`.
+Klik WhatsApp juga dihitung di server lewat /go/{ref} (tabel `wa_clicks`, tanpa admin dan bot).
+Admin: bagian **Statistik** di tiap vendor (kunjungan, klik WA, klik per kunjungan, simpan; 7/30/90
+hari), kolom "Klik WA (30 hari)" di daftar vendor, dan widget vendor teratas di dasbor.
+
 ### Server (kamalan.eventaries.cloud)
 
 Caddy (HTTPS, file statis dari `public/`) → PHP-FPM pool `kamalan` (`/etc/php/8.4/fpm/pool.d/kamalan.conf`,

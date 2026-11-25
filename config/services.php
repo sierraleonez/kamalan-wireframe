@@ -35,6 +35,14 @@ return [
         ],
     ],
 
+    // Analitik Umami (server sendiri): skrip pelacak + API untuk tab Statistik di admin (akun view-only).
+    'umami' => [
+        'url' => env('UMAMI_URL'),
+        'website_id' => env('UMAMI_WEBSITE_ID'),
+        'username' => env('UMAMI_USERNAME'),
+        'password' => env('UMAMI_PASSWORD'),
+    ],
+
     // Masuk dengan Google untuk pengunjung (Socialite).
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),

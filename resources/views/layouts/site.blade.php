@@ -37,6 +37,12 @@
 @if (\App\Support\Account::enabled())
 <meta name="csrf-token" content="{{ csrf_token() }}">
 @endif
+@if (\App\Support\Analytics::tracking())
+<script defer src="{{ \App\Support\Analytics::scriptUrl() }}" data-website-id="{{ config('services.umami.website_id') }}" data-domains="{{ request()->getHost() }}"></script>
+@if ($ev = session('umami'))
+<script>window.addEventListener('load', () => { @foreach ($ev as [$n, $d]) window.umami && umami.track(@js($n), @js((object) $d)); @endforeach });</script>
+@endif
+@endif
 @livewireStyles
 @livewireScriptConfig
 @vite(['resources/css/site.css', 'resources/js/blade.js'])

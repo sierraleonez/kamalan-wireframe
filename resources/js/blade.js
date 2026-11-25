@@ -17,6 +17,24 @@ function write(key, value) {
     }
 }
 
+// Analitik Umami (kalau skripnya dipasang; admin tidak). Tanpa data pribadi: hanya kode/slug vendor,
+// jenis acara, dan tempat tombol.
+function track(name, data = {}) {
+    try {
+        if (window.umami) window.umami.track(name, data);
+    } catch (e) {
+        /* analitik tidak boleh mengganggu situs */
+    }
+}
+const slugOf = (key) => String(key || '').split(':')[2] || '';
+// Setiap tombol WhatsApp lewat /go/{ref}?t=&p=: satu pendengar untuk semuanya.
+document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href*="/go/"]');
+    if (!a) return;
+    const u = new URL(a.href, location.href);
+    track('whatsapp', { ref: u.pathname.split('/go/')[1] || '', occasion: u.searchParams.get('t') || '', placement: u.searchParams.get('p') || '', page: location.pathname });
+}, true);
+
 // ♡ Tersimpan: kunci "v:<jenis>:<slug>" atau "b:<jenis>:<slug>", sama dengan prototipe.
 // Dengan akun (ACCOUNTS=true, ada #account-state di halaman): simpanan & catatan di server, tamu yang
 // menekan ♡ diajak masuk. Tanpa akun: seperti dulu, di localStorage browser ini.
@@ -67,10 +85,12 @@ Alpine.store('saved', {
     },
     toggle(key) {
         if (this.accounts && !this.signedIn) {
+            track('login_prompt', { vendor: slugOf(key) });
             window.dispatchEvent(new CustomEvent('login-prompt', { detail: { key } }));
             return;
         }
         const on = !this.has(key);
+        track(on ? 'save' : 'unsave', { vendor: slugOf(key), kind: key.startsWith('b:') ? 'bundle' : 'vendor' });
         this.keys = on ? [...this.keys, key] : this.keys.filter((k) => k !== key);
         this.sync(key, on);
     },
@@ -175,6 +195,7 @@ Alpine.data('verifiedInfo', () => ({
     name: null,
     month: null,
     show(d) {
+        track('verified_info', { vendor: d.name || '' });
         this.name = d.name || null;
         this.month = d.month || null;
         this.$refs.dlg.showModal();
@@ -272,6 +293,7 @@ Alpine.data('shareButton', (share) => ({
         return 'https://wa.me/?text=' + encodeURIComponent(this.base.text + ' ' + this.shareUrl);
     },
     async start() {
+        track('share', { page: location.pathname });
         if (navigator.share) {
             try {
                 await navigator.share({ title: this.base.title, text: this.base.text, url: this.shareUrl });
@@ -363,6 +385,7 @@ Alpine.data('gallery', (items) => ({
         return this.items[this.i];
     },
     show(i) {
+        track('gallery', { page: location.pathname, from: this.$el.closest('#ulasan') || this.$el.querySelector('#ulasan') ? 'ulasan' : 'vendor' });
         this.i = i;
         this.open = true;
         this.$refs.dlg.showModal();
@@ -383,5 +406,12 @@ Alpine.data('gallery', (items) => ({
         if (Math.abs(dx) > 40) dx < 0 ? this.next() : this.prev();
     },
 }));
+
+// Filter listing (Livewire): catat kunci filter yang diubah, bukan isinya per orang.
+Livewire.hook('commit', ({ component, commit }) => {
+    if (component.name !== 'listing') return;
+    Object.keys(commit.updates || {}).forEach((k) => track('filter', { key: k, page: location.pathname }));
+    (commit.calls || []).forEach((c) => (c.method === 'toggle' || c.method === 'remove') && track('filter', { key: String(c.params?.[0] || ''), page: location.pathname }));
+});
 
 Livewire.start();

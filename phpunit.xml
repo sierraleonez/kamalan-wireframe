@@ -30,6 +30,8 @@
         <env name="LOGIN_EMAIL" value="false" force="true"/>
         <env name="GOOGLE_CLIENT_ID" value="" force="true"/>
         <env name="GOOGLE_CLIENT_SECRET" value="" force="true"/>
+        <env name="UMAMI_URL" value="" force="true"/>
+        <env name="UMAMI_WEBSITE_ID" value="" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

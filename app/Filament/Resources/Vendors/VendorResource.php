@@ -236,6 +236,11 @@ class VendorResource extends Resource
                 TextInput::make('photos')->label('Jumlah foto')->numeric()->default(0)->minValue(0),
             ]),
 
+            Section::make('Statistik')
+                ->description('Kunjungan halaman dan simpan dari Umami; klik WhatsApp dihitung di server (tetap akurat walau ada ad blocker). Admin tidak ikut dihitung.')
+                ->visibleOn('edit')->collapsible()
+                ->components([ViewField::make('stats')->view('filament.vendor-stats')->dehydrated(false)]),
+
             Section::make('Verifikasi')
                 ->description('Badge Verified (centang setelah nama) tampil otomatis kalau keempat cek dicentang, berlaku 12 bulan sejak tanggal cek. NIB dan catatan tidak tampil di situs.')
                 ->collapsible()
@@ -311,7 +316,8 @@ class VendorResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['category', 'area', 'occasions', 'vendorPhotos'])->withCount('vendorPhotos'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['category', 'area', 'occasions', 'vendorPhotos'])->withCount('vendorPhotos')
+                ->withSum(['waClicks as wa_30' => fn (Builder $q) => $q->where('day', '>', now()->subDays(30)->toDateString())], 'clicks'))
             ->defaultSort('name')
             ->columns([
                 ImageColumn::make('cover')->label('Sampul')
@@ -326,6 +332,7 @@ class VendorResource extends Resource
                 TextColumn::make('rank')->label('Urutan')->sortable()->toggleable(),
                 TextColumn::make('vendor_photos_count')->label('Foto')->sortable()->formatStateUsing(fn ($state) => $state ? $state.' foto' : '—'),
                 IconColumn::make('promoted')->label('Promo')->boolean(),
+                TextColumn::make('wa_30')->label('Klik WA (30 hari)')->sortable()->placeholder('0'),
                 TextColumn::make('verified_on')->label('Verified')->sortable()
                     ->state(fn (Vendor $record) => $record->verifiedUntil())
                     ->formatStateUsing(fn ($state) => ($state->isFuture() ? 's/d ' : 'habis ').$state->locale('id')->translatedFormat('j M Y'))

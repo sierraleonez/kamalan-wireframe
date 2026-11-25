@@ -45,8 +45,10 @@ final class Account
     /** Masukkan pengguna, simpan vendor yang tertunda, dan kembalikan tujuan berikutnya. */
     public static function login(User $user): string
     {
+        $new = $user->wasRecentlyCreated || ! $user->name;
         Auth::login($user, true);
         session()->regenerate();
+        session()->flash('umami', [['login', ['via' => $user->joined_via ?? '', 'new' => $new ? 'ya' : 'tidak']]]);
         if ($key = session()->pull('account.save')) {
             self::add($user, $key);
         }

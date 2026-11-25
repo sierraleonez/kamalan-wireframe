@@ -121,7 +121,8 @@ class ReviewController extends Controller
             }
         }
 
-        return redirect($this->back($v, $data['occasion'] ?? $request->input('jenis')))->with('review_sent', true);
+        return redirect($this->back($v, $data['occasion'] ?? $request->input('jenis')))->with('review_sent', true)
+            ->with('umami', [['review', ['ref' => $v['ref'], 'rating' => (int) $data['rating'], 'photos' => count($new)]]]);
     }
 
     public function destroy(Request $request, string $slug): RedirectResponse

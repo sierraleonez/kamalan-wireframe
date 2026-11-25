@@ -75,6 +75,11 @@ class Vendor extends Model
         return $this->belongsToMany(Occasion::class)->orderBy('occasions.sort');
     }
 
+    public function waClicks(): HasMany
+    {
+        return $this->hasMany(WaClick::class);
+    }
+
     public function reviews(): HasMany
     {
         return $this->hasMany(Review::class);
