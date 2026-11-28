@@ -66,7 +66,8 @@ final class Umami
     /** Kunjungan halaman ke semua alamat yang berakhir "/{cat}/{slug}" (semua jenis acara). */
     public static function vendorViews(string $cat, string $slug, int $days): ?int
     {
-        $rows = self::get('/metrics', ['type' => 'url', 'limit' => 1000], $days);
+        // Umami baru menamai metrik halaman 'path', versi lama 'url'.
+        $rows = self::get('/metrics', ['type' => 'path', 'limit' => 1000], $days) ?? self::get('/metrics', ['type' => 'url', 'limit' => 1000], $days);
         if ($rows === null) {
             return null;
         }
