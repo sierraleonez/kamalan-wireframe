@@ -18,6 +18,7 @@ class Category extends Model
     {
         return match ($this->unit) {
             'pax' => 'ribu rupiah per pax',
+            'pcs' => 'ribu rupiah per pcs',
             'hari' => 'juta rupiah per hari',
             'acara' => 'juta rupiah per acara',
             default => 'juta rupiah',

@@ -39,6 +39,10 @@ final class Specs
             'dokumentasi' => $duration + [
                 'delivery_days' => ['label' => 'Hasil jadi dalam', 'unit' => 'hari', 'default' => null],
             ],
+            'souvenir' => [
+                'min_order' => ['label' => 'Minimum pesan', 'unit' => 'pcs', 'default' => 100],
+                'production_days' => ['label' => 'Waktu produksi', 'unit' => 'hari', 'default' => 14],
+            ],
             default => $duration, // hiburan, av-produksi
         } + [
             'dp_percent' => ['label' => 'DP', 'unit' => '%', 'default' => 30],

@@ -26,8 +26,12 @@ class RealCatalogTest extends TestCase
         $this->emptyCatalog();
         $this->seed(CatalogSeeder::class);
 
+        // Seeder menambah kategori Souvenir kalau ekspornya belum punya (satu kategori + satu tautan per jenis acara).
+        $added = in_array('souvenir', array_column($data['categories'], 'slug'), true) ? [] : [
+            'categories' => 1, 'category_occasion' => count($data['occasions']),
+        ];
         foreach (CatalogData::TABLES as $table) {
-            $this->assertSame(count($data[$table]), DB::table($table)->count(), $table);
+            $this->assertSame(count($data[$table]) + ($added[$table] ?? 0), DB::table($table)->count(), $table);
         }
         $this->assertNotNull(Catalog::vendor($data['vendors'][0]['slug']));
         $this->assertNull(Catalog::vendor('ballroom-kebayoran'), 'tidak ada vendor demo');

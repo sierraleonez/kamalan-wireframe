@@ -13,7 +13,7 @@ final class Pages
     public const PER_PAGE = 9;
 
     /** Kategori di beranda, urutan sama dengan desain. */
-    public const HOME_CATS = ['venue', 'catering', 'eo', 'hiburan', 'dekorasi', 'dokumentasi'];
+    public const HOME_CATS = ['venue', 'catering', 'eo', 'hiburan', 'dekorasi', 'dokumentasi', 'souvenir'];
 
     private static function base(string $title, string $page, array $extra = []): array
     {

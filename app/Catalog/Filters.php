@@ -32,6 +32,11 @@ final class Filters
             ['id' => '75-120', 'label' => '75–120 rb/pax', 'min' => 75, 'max' => 120],
             ['id' => '120-plus', 'label' => '120 rb/pax ke atas', 'min' => 120, 'max' => 100000],
         ],
+        'pcs' => [
+            ['id' => 'lt10', 'label' => 'di bawah 10 rb/pcs', 'min' => 0, 'max' => 9.99],
+            ['id' => '10-25', 'label' => '10–25 rb/pcs', 'min' => 10, 'max' => 25],
+            ['id' => '25-plus', 'label' => '25 rb/pcs ke atas', 'min' => 25, 'max' => 100000],
+        ],
         'small' => [
             ['id' => 'lt15', 'label' => 'di bawah 15 jt', 'min' => 0, 'max' => 14.99],
             ['id' => '15-30', 'label' => '15–30 jt', 'min' => 15, 'max' => 30],
@@ -47,8 +52,8 @@ final class Filters
 
     public static function priceBands(string $cat): array
     {
-        if (Catalog::category($cat)['unit'] === 'pax') {
-            return self::PRICE_BANDS['pax'];
+        if (in_array(Catalog::category($cat)['unit'], ['pax', 'pcs'], true)) {
+            return self::PRICE_BANDS[Catalog::category($cat)['unit']];
         }
 
         return in_array($cat, ['venue', 'eo', 'dekorasi'], true) ? self::PRICE_BANDS['total'] : self::PRICE_BANDS['small'];

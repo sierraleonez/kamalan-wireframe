@@ -52,7 +52,14 @@ final class Copy
             ];
         }
 
-        $what = ['hiburan' => 'hiburan', 'dekorasi' => 'dekorasi', 'dokumentasi' => 'dokumentasi', 'av-produksi' => 'AV dan produksi'][$v['cat']];
+        if ($v['cat'] === 'souvenir') {
+            return [
+                $v['name'].' membuat souvenir dari '.$v['hood'].', '.$area.'. Kami melihat langsung contoh produk dan kemasannya sebelum memasukkannya ke katalog.',
+                'Minimum pesan '.P::num(Specs::get($v, 'min_order')).' pcs dengan waktu produksi sekitar '.P::num(Specs::get($v, 'production_days')).' hari. Minta contoh fisik dan foto produk yang sudah jadi sebelum DP.',
+            ];
+        }
+
+        $what = ['hiburan' => 'hiburan', 'dekorasi' => 'dekorasi', 'dokumentasi' => 'dokumentasi', 'av-produksi' => 'AV dan produksi'][$v['cat']] ?? mb_strtolower(Catalog::category($v['cat'])['name']);
 
         return [
             $v['name'].' adalah vendor '.$what.' dari '.$v['hood'].', '.$area.'. Kami melihat langsung satu acara mereka sebelum memasukkannya ke katalog.',
@@ -125,6 +132,12 @@ final class Copy
             ]];
         }
 
+        if ($v['cat'] === 'souvenir') {
+            return ['title' => $title, 'paras' => [
+                'Harga mulai '.P::priceFrom($v).' untuk '.Catalog::type($occ)['phrase'].', minimum '.P::num(Specs::get($v, 'min_order')).' pcs. Hitung jumlah tamu plus sekitar 10% cadangan.',
+            ]];
+        }
+
         return ['title' => $title, 'paras' => [
             'Harga mulai '.P::priceFrom($v).' untuk '.Catalog::type($occ)['phrase'].'. Transport di luar '.Catalog::area($v['area'])['name'].' dihitung terpisah.',
         ]];
@@ -162,6 +175,11 @@ final class Copy
                 ['Minimum', P::num($v['cap'][0]).' pax'],
                 ['Maksimum', P::num($v['cap'][1]).' pax'],
                 ['Halal', $v['halal'] ? 'Bersertifikat' : 'Belum'],
+            ],
+            'souvenir' => [
+                ['Minimum pesan', P::num(Specs::get($v, 'min_order')).' pcs'],
+                ['Waktu produksi', '± '.P::num(Specs::get($v, 'production_days')).' hari'],
+                ['Pengiriman', 'Jabodetabek'],
             ],
             'eo' => [
                 ['Skala acara', 's.d. '.P::num($v['cap'][1])],
@@ -208,6 +226,15 @@ final class Copy
                 ['Ongkos kirim', 'gratis dalam '.$area],
             ];
         }
+        if ($v['cat'] === 'souvenir') {
+            return [
+                ['Minimum '.P::num(Specs::get($v, 'min_order')).' pcs', 'harga per pcs turun untuk jumlah lebih besar'],
+                ['Desain dan nama di kemasan', 'satu kali revisi desain'],
+                ['Kemasan standar', 'kemasan khusus (box, pita, kartu) dihitung terpisah'],
+                ['Produksi ± '.P::num(Specs::get($v, 'production_days')).' hari', 'setelah desain disetujui dan DP '.P::num(Specs::get($v, 'dp_percent')).'%'],
+                ['Pengiriman', 'gratis dalam '.$area.', luar area dihitung ongkir'],
+            ];
+        }
         if ($v['cat'] === 'eo') {
             return [
                 ['Rapat teknis dan rundown', self::times((int) Specs::get($v, 'meetings')).' sebelum hari-H'],
@@ -252,6 +279,11 @@ final class Copy
                 ['Bisa tes rasa?', 'Bisa, gratis untuk '.P::num($tasting = (int) Specs::get($v, 'tasting_people')).' orang, bayar untuk orang '.($tasting === 2 ? 'ketiga' : 'ke-'.($tasting + 1)).' dan seterusnya.'],
                 ['Berapa minimum pesan?', 'Minimum '.P::num($v['cap'][0]).' pax.'],
                 ['Termasuk pramusaji?', 'Termasuk, satu pramusaji untuk setiap '.P::num(Specs::get($v, 'waiter_ratio')).' tamu.'],
+            ],
+            'souvenir' => [
+                ['Bisa cetak nama dan tanggal acara?', 'Bisa, termasuk satu kali revisi desain. Kirim nama, tanggal, dan warna tema lewat WhatsApp.'],
+                ['Berapa minimum pesan?', 'Minimum '.P::num(Specs::get($v, 'min_order')).' pcs.'],
+                ['Berapa lama produksinya?', 'Sekitar '.P::num(Specs::get($v, 'production_days')).' hari setelah desain disetujui dan DP '.P::num(Specs::get($v, 'dp_percent')).'% masuk. Pesan lebih awal menjelang musim nikah.'],
             ],
             default => [
                 ['Berapa DP?', 'DP '.P::num(Specs::get($v, 'dp_percent')).'% saat tanda jadi.'],

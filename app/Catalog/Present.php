@@ -33,6 +33,7 @@ final class Present
     {
         return 'Rp '.$v['price'].match (self::unit($v)) {
             'pax' => ' rb/pax',
+            'pcs' => ' rb/pcs',
             'hari' => ' jt/hari',
             'acara' => ' jt/acara',
             default => ' jt',
@@ -44,6 +45,7 @@ final class Present
     {
         return 'Rp '.$v['price'].match (self::unit($v)) {
             'pax' => ' rb / pax',
+            'pcs' => ' rb / pcs',
             'hari' => ' juta / hari',
             'acara' => ' juta / acara',
             default => ' juta',
@@ -61,12 +63,16 @@ final class Present
                 : 'Sewa venue '.self::num(Specs::get($v, 'duration_hours')).' jam, belum termasuk dekorasi; catering dari rekanan dihitung terpisah',
             'catering' => 'Per pax untuk menu standar, belum termasuk stall tambahan',
             'eo' => 'Jasa koordinasi, belum termasuk venue dan vendor lain',
+            'souvenir' => 'Per pcs untuk desain standar, belum termasuk kemasan khusus dan ongkos kirim',
             default => 'Harga dasar, belum termasuk transport di luar '.$area,
         };
     }
 
     public static function capText(array $v, string $type): string
     {
+        if ($v['cat'] === 'souvenir') {
+            return 'min. '.self::num(Specs::get($v, 'min_order')).' pcs';
+        }
         if (empty($v['cap'])) {
             return '';
         }
