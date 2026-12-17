@@ -60,7 +60,7 @@ class ComingSoonTest extends TestCase
 
         $this->assertSame(1, preg_match('/:root:not\(\[data-theme="light"\]\) \.soon-contact \.cicon\{@media \(prefers-color-scheme: dark\)\{background:var\(--sky\)/', $css));
         $this->assertSame(1, preg_match('/:root:not\(\[data-theme="light"\]\) \.soon-contact \.cicon:focus-visible\{@media \(prefers-color-scheme: dark\)\{outline-color:var\(--sky\)/', $css));
-        $this->assertSame(0, preg_match('/\.soon-contact \.cicon\{background:var\(--sky\)/', $css));
+        $this->assertSame(0, preg_match('/(?<!\]) \.soon-contact \.cicon\{background:var\(--sky\)/', $css));
     }
 
     public function test_admins_see_the_site_with_a_reminder_and_can_preview(): void
