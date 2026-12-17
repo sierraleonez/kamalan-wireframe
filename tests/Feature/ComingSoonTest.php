@@ -36,8 +36,21 @@ class ComingSoonTest extends TestCase
                 ->assertSee('Sebentar lagi!')->assertSee('Kami sedang bersiap.<br>', false)->assertSee('Desember 2026')
                 ->assertDontSee('class="nav"', false);
         }
-        $this->get('/')->assertSee('https://wa.me/6282242404797', false)->assertDontSee('soon-preview', false);
+        $this->get('/')->assertSee('href="https://wa.me/6282242404797"', false)->assertSee('aria-label="WhatsApp +6282242404797"', false)
+            ->assertSee('href="mailto:kamalan.event@gmail.com"', false)->assertSee('aria-label="Email kamalan.event@gmail.com"', false)
+            ->assertDontSee('instagram.com', false)->assertDontSee('soon-preview', false);
         $this->get('/admin/login')->assertOk();   // admin tetap bisa masuk
+    }
+
+    public function test_contact_icons_on_the_screen_with_the_address_as_text(): void
+    {
+        Setting::put('site.contact', json_encode(['wa' => '', 'email' => '', 'ig' => '@kamalan.id', 'address' => 'Jl. Melati No. 1']));
+        $this->turnOn();
+
+        $this->get('/')->assertOk()
+            ->assertSee('aria-label="Instagram @kamalan.id"', false)->assertSee('href="https://instagram.com/kamalan.id"', false)
+            ->assertDontSee('wa.me', false)->assertDontSee('mailto:', false)
+            ->assertSee('<span class="soon-addr">Jl. Melati No. 1</span>', false);
     }
 
     public function test_admins_see_the_site_with_a_reminder_and_can_preview(): void

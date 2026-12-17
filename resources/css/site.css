@@ -559,6 +559,10 @@ footer p{color:rgba(255,255,255,.66);max-width:44ch;font-size:14.5px}
 .fcols h5{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:rgba(255,255,255,.5);margin:0 0 12px;font-weight:500}
 .fcols a{display:block;font-size:14.5px;padding:5px 0;color:rgba(255,255,255,.8);font-weight:400}
 .fcontact span{display:block;font-size:14.5px;padding:5px 0;color:rgba(255,255,255,.66);white-space:pre-line;max-width:26ch}
+.cicons{display:flex;flex-wrap:wrap;gap:10px;margin:2px 0 8px}
+.fcols .cicon{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;padding:0;font-size:0;transition:background .2s}
+.fcols .cicon:hover{background:rgba(255,255,255,.22)}
+.fcols .cicon:focus-visible{outline:2px solid #fff;outline-offset:3px}
 /* Ujung atas pita terpotong rata, jadi menempel ke tepi atas footer. Ukurannya dibatasi supaya hanya mengisi
    ruang kosong kanan atas (di atas kolom tautan, di kanan logo) dan tampil dengan warna penuh. */
 .ribbon-f{position:absolute;right:-2%;top:0;width:140px;height:auto;pointer-events:none}
@@ -722,6 +726,10 @@ html:has(.viewer[open]){overflow:hidden}
 .soon-launch{margin:0;display:flex;flex-direction:column;gap:2px;font-family:var(--serif);font-size:24px;color:var(--navy)}
 .soon-launch span{font-family:var(--sans);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--text-3)}
 .soon-contact{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.soon-contact .cicon{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--navy);color:#fff;transition:opacity .2s}
+:root[data-theme="dark"] .soon-contact .cicon,:root:not([data-theme="light"]) .soon-contact .cicon{background:var(--sky);color:var(--navy)}
+.soon-contact .cicon:hover{opacity:.85}
+.soon-contact .cicon:focus-visible{outline:2px solid var(--sky);outline-offset:3px}
 .soon-addr{flex-basis:100%;font-size:14px;color:var(--text-3);white-space:pre-line}
 .soon-art{border-radius:var(--r-xl);overflow:hidden;aspect-ratio:4/3}
 @media(min-width:900px){.soon-art{aspect-ratio:11/10}}

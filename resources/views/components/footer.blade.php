@@ -17,7 +17,11 @@
       <div><h5>Area</h5>@foreach ($f['areas'] as $a)<a href="{{ $a['href'] }}" wire:navigate>{{ $a['label'] }}</a>@endforeach</div>
       <div><h5>Kamalan</h5>@foreach ($f['about'] as $a)<a href="{{ $a['href'] }}" wire:navigate>{{ $a['label'] }}</a>@endforeach</div>
 @if ($f['contact'])
-        <div class="fcontact"><h5>Hubungi kami</h5>@foreach ($f['contact'] as [$label, $href])@if ($href)<a href="{{ $href }}" target="_blank" rel="noopener">{{ $label }}</a>@else<span>{{ $label }}</span>@endif@endforeach</div>
+        @php([$icons, $texts] = \App\Support\SiteContact::split($f['contact']))
+        <div class="fcontact"><h5>Hubungi kami</h5>
+          @if ($icons)<div class="cicons">@foreach ($icons as $r)<x-contact-link :kind="$r['kind']" :href="$r['href']" :label="$r['label']" />@endforeach</div>@endif
+          @foreach ($texts as $r)<span>{{ $r['label'] }}</span>@endforeach
+        </div>
 @endif
     </div>
   </div>
