@@ -113,11 +113,14 @@ class HomeContent extends Page
                     Textarea::make('contact.address')->label('Alamat')->rows(2)->maxLength(300),
                 ]),
             Section::make('Teks beranda')
-                ->description('Semua tulisan tetap di beranda. Kotak yang dikosongkan kembali ke teks bawaan. Nama dan deskripsi jenis acara diatur di Jenis acara; nama kategori di Kategori.')
+                ->description('Semua tulisan tetap di beranda. Kotak yang dikosongkan kembali ke teks bawaan, kecuali teks hero (teks kecil, judul, paragraf, tombol) yang boleh dikosongkan: itu tidak ditampilkan. Nama dan deskripsi jenis acara diatur di Jenis acara; nama kategori di Kategori.')
                 ->collapsible()
                 ->components(array_map(fn ($group, $fields) => Fieldset::make($group)->columns(1)->components(array_map(
                     fn ($key, $f) => ($f[2] ? Textarea::make('texts.'.$key)->rows(3) : TextInput::make('texts.'.$key))
-                        ->label($f[0])->placeholder($f[1])->maxLength(400),
+                        ->label($f[0])
+                        ->placeholder(in_array($key, HomeText::OPTIONAL, true) ? 'Kosong: tidak ditampilkan' : $f[1])
+                        ->helperText(in_array($key, HomeText::OPTIONAL, true) ? 'Boleh dikosongkan. Kalau semua teks hero kosong, blok teks di kiri hilang dan foto mengisi lebar halaman.' : null)
+                        ->maxLength(400),
                     array_keys($fields), $fields,
                 )), array_keys(HomeText::FIELDS), HomeText::FIELDS)),
             ...array_map(fn ($key, $cfg) => Section::make($cfg[0])

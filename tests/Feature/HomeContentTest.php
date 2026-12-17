@@ -264,7 +264,7 @@ class HomeContentTest extends TestCase
 
     public function test_home_texts_are_edited_in_admin_and_empty_boxes_fall_back(): void
     {
-        $this->get('/admin/konten-beranda')->assertSee('Teks beranda')->assertSee('Mulai jelajahi →');
+        $this->get('/admin/konten-beranda')->assertSee('Teks beranda')->assertSee('Daftarkan usaha →')->assertSee('Kosong: tidak ditampilkan');
 
         Livewire::test(HomeContent::class)
             ->fillForm([
@@ -284,6 +284,91 @@ class HomeContentTest extends TestCase
 
         // Form memuat ubahan dan teks bawaan sisanya.
         Livewire::test(HomeContent::class)->assertFormSet(['texts.vendors_title' => 'Pilihan <b>Tim</b>', 'texts.band_button' => 'Daftarkan usaha →']);
+    }
+
+    public function test_hero_texts_saved_empty_stay_empty_and_are_not_shown(): void
+    {
+        $empty = ['texts.hero_eyebrow' => '', 'texts.hero_title' => '', 'texts.hero_lead' => '', 'texts.hero_button' => ''];
+        Livewire::test(HomeContent::class)->fillForm($empty)->call('save')->assertHasNoFormErrors();
+
+        $this->assertSame(['hero_eyebrow' => '', 'hero_title' => '', 'hero_lead' => '', 'hero_button' => ''], json_decode(Setting::value('home.texts'), true));
+        Livewire::test(HomeContent::class)->assertFormSet(['texts.hero_title' => '', 'texts.hero_button' => '']);
+
+        $html = $this->get('/')->assertOk()->getContent();
+        $this->assertStringNotContainsString('Vendor Terpercaya,', $html);
+        $this->assertStringNotContainsString('Mulai jelajahi', $html);
+        $this->assertStringNotContainsString('People · Ideas', $html);
+    }
+
+    public function test_home_hero_with_only_some_texts_renders_just_those(): void
+    {
+        Livewire::test(HomeContent::class)
+            ->fillForm(['texts.hero_title' => '', 'texts.hero_button' => ''])
+            ->call('save')->assertHasNoFormErrors();
+
+        $html = $this->get('/')->assertOk()
+            ->assertSee('<p class="eyebrow">People · Ideas · Places · Possibilities</p>', false)
+            ->assertSee('<p class="lead">', false)
+            ->assertSee('class="hero-copy"', false)
+            ->assertDontSee('class="display">Vendor Terpercaya', false)
+            ->assertDontSee('Mulai jelajahi')
+            ->assertDontSee('hero-art--full')
+            ->getContent();
+
+        // Judul kosong: tidak ada h1 yang terlihat, tapi tetap satu h1 (nama situs) untuk pembaca layar.
+        $this->assertSame(1, substr_count($html, '<h1'));
+        $this->assertStringContainsString('<h1 class="sr-only">Kamalan Event Hub</h1>', $html);
+        $this->assertStringNotContainsString('<a class="btn btn-navy" href="#branch">', $html);
+    }
+
+    public function test_home_hero_without_any_text_hides_the_copy_block(): void
+    {
+        Livewire::test(HomeContent::class)
+            ->fillForm(['texts.hero_eyebrow' => '', 'texts.hero_title' => '', 'texts.hero_lead' => '', 'texts.hero_button' => ''])
+            ->call('save')->assertHasNoFormErrors();
+
+        $html = $this->get('/')->assertOk()
+            ->assertDontSee('class="hero-copy"', false)
+            ->assertDontSee('People · Ideas', false)
+            ->assertDontSee('<p class="lead">', false)
+            ->assertDontSee('href="#branch"', false)
+            ->assertSee('hero-art--full', false)
+            ->getContent();
+
+        $this->assertSame(1, substr_count($html, '<h1'));
+        $this->assertStringContainsString('<h1 class="sr-only">Kamalan Event Hub</h1>', $html);
+        // Bagian lain beranda tetap tampil.
+        $this->assertStringContainsString('Pilih Acaramu', $html);
+    }
+
+    public function test_hero_script_can_be_empty_and_the_photo_stands_alone(): void
+    {
+        Livewire::test(HomeContent::class)
+            ->fillForm(['texts.hero_script' => '', 'texts.hero_eyebrow' => '', 'texts.hero_title' => '', 'texts.hero_lead' => '', 'texts.hero_button' => ''])
+            ->call('save')->assertHasNoFormErrors();
+
+        $this->assertSame('', json_decode(Setting::value('home.texts'), true)['hero_script']);
+        Livewire::test(HomeContent::class)->assertFormSet(['texts.hero_script' => '']);
+
+        $html = $this->get('/')->assertOk()
+            ->assertDontSee('class="script"', false)
+            ->assertDontSee('Momen yang', false)
+            ->assertDontSee('class="hero-copy"', false)
+            ->assertSee('hero-art--full', false)
+            ->getContent();
+        $this->assertSame(1, substr_count($html, '<h1'));
+    }
+
+    public function test_hero_script_alone_keeps_the_copy_block_hidden_and_shows_the_text_on_photo(): void
+    {
+        Livewire::test(HomeContent::class)
+            ->fillForm(['texts.hero_eyebrow' => '', 'texts.hero_title' => '', 'texts.hero_lead' => '', 'texts.hero_button' => '', 'texts.hero_script' => 'Akad di taman'])
+            ->call('save')->assertHasNoFormErrors();
+
+        $this->get('/')->assertOk()
+            ->assertSee('<div class="script">Akad di taman</div>', false)
+            ->assertDontSee('class="hero-copy"', false)
+            ->assertSee('hero-art--full', false);
     }
 
     public function test_footer_contact_column_is_set_in_admin_and_hidden_when_empty(): void

@@ -215,6 +215,11 @@ a.chip:hover,button.chip:hover{border-color:var(--text-3);color:var(--text)}
 .hero-art .vals{position:absolute;right:22px;bottom:24px;text-align:right;color:rgba(255,255,255,.9);font-size:10.5px;letter-spacing:.24em;text-transform:uppercase;line-height:2.1}
 .hero-grid{position:relative}
 .hero-copy .btn{position:relative;z-index:3}
+/* Hero tanpa blok teks (semua teks hero kosong): foto mengisi seluruh lebar. HP tetap 4:3 dari aturan di atas. */
+.hero-art.hero-art--full{grid-column:1/-1}
+@media(min-width:940px){.hero-art.hero-art--full{aspect-ratio:21/8}}
+/* Teks hanya untuk pembaca layar (mis. h1 nama situs saat judul hero dikosongkan). */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 /* ---------- occasion tiles ---------- */
 /* Jenis acara di pita navy selebar layar (mockup beranda, Okt 2026). */
