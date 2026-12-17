@@ -1,19 +1,24 @@
 @extends('layouts.site')
 @section('content')
 @php($t = $p['text'])
+@php($hasCopy = \App\Catalog\HomeText::heroHasCopy($t))
 
 {{-- HERO --}}
 <div class="shell hero">
+  {{-- Judul boleh dikosongkan: tanpa h1 yang terlihat, halaman tetap punya satu h1 (nama situs). --}}
+  @if (blank($t['hero_title']))<h1 class="sr-only">Kamalan Event Hub</h1>@endif
   <div class="hero-grid">
+    @if ($hasCopy)
     <div class="hero-copy">
-      <p class="eyebrow">{{ $t['hero_eyebrow'] }}</p>
-      <h1 class="display">{!! nl2br(e($t['hero_title']), false) !!}</h1>
-      <p class="lead">{!! nl2br(e($t['hero_lead']), false) !!}</p>
-      <a class="btn btn-navy" href="#branch">{{ $t['hero_button'] }}</a>
+      @if (filled($t['hero_eyebrow']))<p class="eyebrow">{{ $t['hero_eyebrow'] }}</p>@endif
+      @if (filled($t['hero_title']))<h1 class="display">{!! nl2br(e($t['hero_title']), false) !!}</h1>@endif
+      @if (filled($t['hero_lead']))<p class="lead">{!! nl2br(e($t['hero_lead']), false) !!}</p>@endif
+      @if (filled($t['hero_button']))<a class="btn btn-navy" href="#branch">{{ $t['hero_button'] }}</a>@endif
     </div>
+    @endif
     @php($slides = $p['heroSlides'])
     {{-- Carousel hero (Konten beranda): foto berganti tiap heroInterval detik; titik + panah kalau lebih dari satu. --}}
-    <div class="hero-art{{ $slides ? ' has-img' : '' }}" @if (count($slides) > 1) x-data="heroCarousel({{ count($slides) }}, {{ $p['heroInterval'] }})"
+    <div class="hero-art{{ $slides ? ' has-img' : '' }}{{ $hasCopy ? '' : ' hero-art--full' }}" @if (count($slides) > 1) x-data="heroCarousel({{ count($slides) }}, {{ $p['heroInterval'] }})"
       @mouseenter="pause(true)" @mouseleave="pause(false)" @focusin="pause(true)" @focusout="pause(false)"
       @touchstart.passive="tx = $event.touches[0].clientX" @touchend="swipe($event.changedTouches[0].clientX)"
       @keydown.left.prevent="prev()" @keydown.right.prevent="next()" role="region" aria-roledescription="carousel" aria-label="Foto acara" @endif>

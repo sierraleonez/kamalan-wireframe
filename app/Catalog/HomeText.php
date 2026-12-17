@@ -4,7 +4,8 @@ namespace App\Catalog;
 
 /**
  * Teks beranda yang bisa diubah di admin → Konten beranda. Yang diubah disimpan di setting
- * 'home.texts' (JSON kunci → teks); kotak yang dikosongkan kembali ke teks bawaan di sini.
+ * 'home.texts' (JSON kunci → teks); kotak yang dikosongkan kembali ke teks bawaan di sini,
+ * kecuali teks hero dalam OPTIONAL: itu disimpan kosong dan tidak ditampilkan.
  */
 final class HomeText
 {
@@ -47,6 +48,24 @@ final class HomeText
         ],
     ];
 
+    /**
+     * Teks hero yang boleh dikosongkan. Kosong berarti tidak ditampilkan (bukan kembali ke bawaan),
+     * jadi disimpan sebagai '' dan tidak diganti teks bawaan.
+     */
+    public const OPTIONAL = ['hero_eyebrow', 'hero_title', 'hero_lead', 'hero_button'];
+
+    /** Blok teks di kiri hero tampil kalau ada salah satu dari teks yang boleh kosong itu yang terisi. */
+    public static function heroHasCopy(array $texts): bool
+    {
+        foreach (self::OPTIONAL as $key) {
+            if (trim((string) ($texts[$key] ?? '')) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @return array<string, string> kunci → teks bawaan */
     public static function defaults(): array
     {
@@ -65,7 +84,9 @@ final class HomeText
         $out = [];
         foreach (self::defaults() as $key => $default) {
             $value = trim(str_replace("\r\n", "\n", (string) ($state[$key] ?? '')));
-            if ($value !== '' && $value !== $default) {
+            if ($value === '' && in_array($key, self::OPTIONAL, true)) {
+                $out[$key] = '';   // dikosongkan = sengaja tidak ditampilkan, bukan bawaan
+            } elseif ($value !== '' && $value !== $default) {
                 $out[$key] = $value;
             }
         }
