@@ -29,7 +29,7 @@
       @empty
         <div class="ph">foto acara</div>
       @endforelse
-      <div class="script">{!! nl2br(e($t['hero_script']), false) !!}</div>
+      @if (filled($t['hero_script']))<div class="script">{!! nl2br(e($t['hero_script']), false) !!}</div>@endif
       @if (count($slides) > 1)
         <button type="button" class="hero-nav prev" @click="prev()" aria-label="Foto sebelumnya">‹</button>
         <button type="button" class="hero-nav next" @click="next()" aria-label="Foto berikutnya">›</button>

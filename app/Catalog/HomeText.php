@@ -52,12 +52,14 @@ final class HomeText
      * Teks hero yang boleh dikosongkan. Kosong berarti tidak ditampilkan (bukan kembali ke bawaan),
      * jadi disimpan sebagai '' dan tidak diganti teks bawaan.
      */
-    public const OPTIONAL = ['hero_eyebrow', 'hero_title', 'hero_lead', 'hero_button'];
+    public const OPTIONAL = ['hero_eyebrow', 'hero_title', 'hero_lead', 'hero_button', 'hero_script'];
 
-    /** Blok teks di kiri hero tampil kalau ada salah satu dari teks yang boleh kosong itu yang terisi. */
+    /** Teks di blok kiri hero (bukan tulisan di foto). Blok tampil kalau salah satunya terisi. */
+    public const COPY = ['hero_eyebrow', 'hero_title', 'hero_lead', 'hero_button'];
+
     public static function heroHasCopy(array $texts): bool
     {
-        foreach (self::OPTIONAL as $key) {
+        foreach (self::COPY as $key) {
             if (trim((string) ($texts[$key] ?? '')) !== '') {
                 return true;
             }

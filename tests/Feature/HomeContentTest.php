@@ -341,6 +341,36 @@ class HomeContentTest extends TestCase
         $this->assertStringContainsString('Pilih Acaramu', $html);
     }
 
+    public function test_hero_script_can_be_empty_and_the_photo_stands_alone(): void
+    {
+        Livewire::test(HomeContent::class)
+            ->fillForm(['texts.hero_script' => '', 'texts.hero_eyebrow' => '', 'texts.hero_title' => '', 'texts.hero_lead' => '', 'texts.hero_button' => ''])
+            ->call('save')->assertHasNoFormErrors();
+
+        $this->assertSame('', json_decode(Setting::value('home.texts'), true)['hero_script']);
+        Livewire::test(HomeContent::class)->assertFormSet(['texts.hero_script' => '']);
+
+        $html = $this->get('/')->assertOk()
+            ->assertDontSee('class="script"', false)
+            ->assertDontSee('Momen yang', false)
+            ->assertDontSee('class="hero-copy"', false)
+            ->assertSee('hero-art--full', false)
+            ->getContent();
+        $this->assertSame(1, substr_count($html, '<h1'));
+    }
+
+    public function test_hero_script_alone_keeps_the_copy_block_hidden_and_shows_the_text_on_photo(): void
+    {
+        Livewire::test(HomeContent::class)
+            ->fillForm(['texts.hero_eyebrow' => '', 'texts.hero_title' => '', 'texts.hero_lead' => '', 'texts.hero_button' => '', 'texts.hero_script' => 'Akad di taman'])
+            ->call('save')->assertHasNoFormErrors();
+
+        $this->get('/')->assertOk()
+            ->assertSee('<div class="script">Akad di taman</div>', false)
+            ->assertDontSee('class="hero-copy"', false)
+            ->assertSee('hero-art--full', false);
+    }
+
     public function test_footer_contact_column_is_set_in_admin_and_hidden_when_empty(): void
     {
         $this->get('/')->assertDontSee('Hubungi kami')->assertDontSee('Kasih tau kami')
