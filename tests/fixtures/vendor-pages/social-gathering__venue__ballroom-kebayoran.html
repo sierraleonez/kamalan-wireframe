@@ -77,43 +77,7 @@
         <p>Yang perlu diantisipasi: loading dekorasi baru bisa setelah jam 14.00 dan lift barangnya hanya satu. Jadwalkan vendor lebih awal.</p><p>Nyaman untuk 300–500 orang. Parkir sekitar 120 mobil dan 4 bus; di atas itu tamu perlu diarahkan ke parkir umum terdekat.</p>
         <div class="facts">
           <div class="fact"><div class="k">Kapasitas</div><div class="v">300–500</div></div><div class="fact"><div class="k">Suasana</div><div class="v">Indoor</div></div><div class="fact"><div class="k">Parkir</div><div class="v">120 mobil</div></div><div class="fact"><div class="k">Jam sewa</div><div class="v">6 jam</div></div>        </div>
-
-                  <div class="occ-block">
-            <div class="occ-tabs" role="tablist" aria-label="Jenis acara">
-                              <button type="button" class="occ-tab" role="tab" id="tab-wedding" aria-controls="pane-wedding"
-                  aria-selected="false" :aria-selected="occ === 'wedding'"
-                  data-occ="wedding" @click="select('wedding')">Wedding</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-corporate" aria-controls="pane-corporate"
-                  aria-selected="false" :aria-selected="occ === 'corporate'"
-                  data-occ="corporate" @click="select('corporate')">Corporate</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-social-gathering" aria-controls="pane-social-gathering"
-                  aria-selected="true" :aria-selected="occ === 'social-gathering'"
-                  data-occ="social-gathering" @click="select('social-gathering')">Social Gathering</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-perayaan" aria-controls="pane-perayaan"
-                  aria-selected="false" :aria-selected="occ === 'perayaan'"
-                  data-occ="perayaan" @click="select('perayaan')">Celebration</button>
-                          </div>
-            <div class="occ-body">
-              <div class="k">Untuk acara ini</div>
-                              <div class="occ-pane" role="tabpanel" id="pane-wedding" aria-labelledby="tab-wedding" data-pane="wedding"
-                   hidden  x-bind:hidden="occ !== 'wedding'">
-                  <h4>Untuk pernikahan</h4>
-                  <p>Format duduk sekitar 300 tamu dengan round table, atau 500 berdiri. Untuk akad adat dengan banyak prosesi, ruangnya cukup tapi tidak lega.</p><p>Ada ruang transit untuk pengantin dan keluarga inti.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-corporate" aria-labelledby="tab-corporate" data-pane="corporate"
-                   hidden  x-bind:hidden="occ !== 'corporate'">
-                  <h4>Untuk acara kantor</h4>
-                  <p>Sekitar 400 peserta dengan kursi teater atau 250 dengan meja classroom.</p><p>Sound, layar, dan operator tersedia dari venue. Parkir 4 bus di area sendiri. Pengelola bisa menerbitkan faktur pajak.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-social-gathering" aria-labelledby="tab-social-gathering" data-pane="social-gathering"
-                   x-bind:hidden="occ !== 'social-gathering'">
-                  <h4>Untuk kumpul-kumpul</h4>
-                  <p>Format prasmanan paling cocok di sini untuk 300–500 orang.</p><p>Parkir 120 mobil jadi batasnya kalau tamu datang terpisah-pisah.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-perayaan" aria-labelledby="tab-perayaan" data-pane="perayaan"
-                   hidden  x-bind:hidden="occ !== 'perayaan'">
-                  <h4>Untuk perayaan</h4>
-                  <p>Untuk 300–500 tamu. Ruang tertutup, bisa dipakai siang atau malam.</p><p>Catering dari empat rekanan venue, atau bawa sendiri dengan biaya 25 rb per pax.</p>                </div>
-                          </div>
-            <p class="occ-none">Menurut pengelola, venue ini tidak menerima acara Ulang Tahun dan Baby &amp; Kids.</p>          </div>
-              </section>
+      </section>
 
       <section class="blk">
         <h2 class="display">Yang termasuk</h2>
@@ -125,7 +89,7 @@
       <section class="blk">
         <h2 class="display">Lokasi</h2>
         <p>Di Kebayoran Baru, Jakarta Selatan. Titik drop-off dan akses loading dikirim pengelola lewat WhatsApp setelah tanggal dikonfirmasi.</p>
-        <div class="map">
+                <div class="map">
           <div class="pin"></div>
           <div class="addr">Kebayoran Baru, Jakarta Selatan</div>
         </div>

@@ -15,15 +15,19 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Tests\Support\CompletesVendors;
 use Tests\TestCase;
 
 class VendorPhotoTest extends TestCase
 {
+    use CompletesVendors;
+
     protected function setUp(): void
     {
         parent::setUp();
         Storage::fake('public');
         $this->actingAs(User::factory()->create());
+        $this->completeVendor(104, photo: false);   // alamat wajib; foto dibuat tiap tes
     }
 
     private function png(int $w, int $h): string

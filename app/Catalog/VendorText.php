@@ -6,7 +6,7 @@ use App\Catalog\Present as P;
 use App\Models\Vendor;
 
 /**
- * Mengisi teks halaman vendor (deskripsi, catatan harga, yang termasuk, FAQ, panel per jenis acara)
+ * Mengisi teks halaman vendor (deskripsi, catatan harga, yang termasuk, FAQ)
  * dan rincian kategori dari template, supaya tim mengedit teks yang benar-benar tampil.
  * Hanya kolom yang masih null yang diisi; teks yang sengaja dikosongkan tim tidak disentuh.
  */
@@ -70,19 +70,6 @@ final class VendorText
         if ($empty('faqs')) {
             $vendor->faqs = Copy::faqs($v);
         }
-
-        $notes = $overwrite ? [] : ($vendor->occasion_notes ?? []);
-        $have = array_column($notes, 'occasion');
-        foreach ($v['types'] as $occ) {
-            if (in_array($occ, $have, true)) {
-                continue;
-            }
-            $note = Copy::occasionNote($v, $occ);
-            if ($note['paras']) {
-                $notes[] = ['occasion' => $occ, 'title' => $note['title'], 'text' => implode("\n\n", $note['paras'])];
-            }
-        }
-        $vendor->occasion_notes = $notes;
 
         return $vendor->isDirty();
     }

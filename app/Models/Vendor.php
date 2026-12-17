@@ -33,7 +33,6 @@ class Vendor extends Model
             'specs' => 'array',
             'included' => 'array',
             'faqs' => 'array',
-            'occasion_notes' => 'array',
         ];
     }
 

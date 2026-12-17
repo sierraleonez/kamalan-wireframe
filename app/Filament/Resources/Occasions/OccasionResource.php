@@ -27,8 +27,7 @@ use Illuminate\Support\Str;
 
 /**
  * Jenis acara. Setiap jenis acara wajib punya foto sampul (kartu di beranda) dan minimal satu
- * kategori. Jenis acara baru memakai teks umum di halaman vendor; teks khusus per acara
- * (Copy::occasionNote) hanya ada untuk enam jenis acara awal.
+ * kategori.
  */
 class OccasionResource extends Resource
 {

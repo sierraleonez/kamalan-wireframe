@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Vendor;
 use App\Models\VendorPhoto;
 use Illuminate\Support\Str;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use RuntimeException;
 
 /** Menambah foto ke vendor: dari unggahan (disk public) atau dari link, dalam semua ukuran. */
@@ -43,5 +44,44 @@ final class VendorPhotos
     public static function addUrl(Vendor $vendor, string $url): VendorPhoto
     {
         return self::addBytes($vendor, ImageStore::download(trim($url)));
+    }
+
+    /**
+     * Foto dari formulir buat vendor: unggahan sementara dan/atau link (satu per baris).
+     *
+     * @param  list<mixed>  $uploads  TemporaryUploadedFile atau path di disk public
+     * @return array{0:int, 1:list<string>} [jumlah foto tersimpan, pesan galat per foto]
+     */
+    public static function addFromForm(Vendor $vendor, array $uploads, string $urls): array
+    {
+        $added = 0;
+        $errors = [];
+        $jobs = [];
+        foreach ($uploads as $file) {
+            if (is_string($file)) {
+                $jobs[] = [basename($file), fn () => self::addUpload($vendor, $file)];
+            } elseif ($file instanceof TemporaryUploadedFile && $file->exists()) {
+                $jobs[] = [$file->getClientOriginalName(), function () use ($vendor, $file) {
+                    try {
+                        return self::addBytes($vendor, $file->get());
+                    } finally {
+                        $file->delete();
+                    }
+                }];
+            }
+        }
+        foreach (array_values(array_filter(array_map('trim', preg_split('/\R/', $urls)))) as $url) {
+            $jobs[] = [$url, fn () => self::addUrl($vendor, $url)];
+        }
+        foreach ($jobs as [$label, $add]) {
+            try {
+                $add();
+                $added++;
+            } catch (RuntimeException $e) {
+                $errors[] = $label.': '.$e->getMessage();
+            }
+        }
+
+        return [$added, $errors];
     }
 }

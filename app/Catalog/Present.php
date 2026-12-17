@@ -73,21 +73,36 @@ final class Present
         if ($v['cat'] === 'souvenir') {
             return 'min. '.self::num(Specs::get($v, 'min_order')).' pcs';
         }
-        if (empty($v['cap'])) {
+        [$min, $max] = [$v['cap'][0] ?? null, $v['cap'][1] ?? null];
+        if ($min === null && $max === null) {
             return '';
         }
+        $guests = fn () => self::guestWord($type);
 
         return match ($v['cat']) {
-            'venue' => self::num($v['cap'][0]).'–'.self::num($v['cap'][1]).' '.self::guestWord($type),
-            'catering' => 'min. '.self::num($v['cap'][0]).' pax',
-            'eo' => 's.d. '.self::num($v['cap'][1]).' '.($type === 'corporate' ? 'peserta' : 'tamu'),
+            'venue' => match (true) {
+                $min !== null && $max !== null => self::num($min).'–'.self::num($max).' '.$guests(),
+                $min !== null => 'min. '.self::num($min).' '.$guests(),
+                default => 's.d. '.self::num($max).' '.$guests(),
+            },
+            'catering' => $min !== null ? 'min. '.self::num($min).' pax' : 's.d. '.self::num($max).' pax',
+            'eo' => $max !== null ? 's.d. '.self::num($max).' '.($type === 'corporate' ? 'peserta' : 'tamu') : 'dari '.self::num($min).' '.($type === 'corporate' ? 'peserta' : 'tamu'),
             default => '',
         };
+    }
+
+    /** Lokasi singkat "Kawasan, Area"; kawasan boleh kosong. */
+    public static function place(array $v, bool $short = false): string
+    {
+        $area = Catalog::area($v['area']);
+
+        return implode(', ', array_filter([$v['hood'] ?? '', $short ? $area['short'] : $area['name']]));
     }
 
     public static function settingText(?string $s): string
     {
         return match ($s) {
+            null, '' => '',
             'indoor' => 'Indoor',
             'outdoor' => 'Outdoor',
             default => 'Indoor + outdoor',
@@ -245,7 +260,7 @@ final class Present
             'verifiedMonth' => self::verifiedMonth($v),
             'rating' => self::cardRating($v),
             'cat' => Catalog::category($v['cat'])['name'],
-            'chip' => $v['cat'] === 'venue' ? self::settingText($v['setting']) : Catalog::category($v['cat'])['name'],
+            'chip' => $v['cat'] === 'venue' && $v['setting'] ? self::settingText($v['setting']) : Catalog::category($v['cat'])['name'],
             'meta' => implode(' · ', array_filter(array_merge([$v['hood'], self::capText($v, $type)], self::extras($v, $type)))),
             // Tanpa chip foto (kartu "serupa" di halaman detail), suasana pindah ke meta.
             'metaNoChip' => implode(' · ', array_filter(array_merge([$v['hood'], self::capText($v, $type), $v['cat'] === 'venue' ? self::settingText($v['setting']) : null], self::extras($v, $type)))),

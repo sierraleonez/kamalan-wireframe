@@ -1,7 +1,6 @@
 @extends('layouts.site')
 @section('content')
-@php($occList = array_map(fn ($o) => \Illuminate\Support\Arr::except($o, ['title', 'paras']), $p['occasions']))
-<div x-data="occasionPage(@js(['active' => $p['active'], 'occasions' => $occList, 'wa' => $p['cta']['wa'], 'phrase' => $p['cta']['phrase']]))">
+<div x-data="occasionPage(@js(['active' => $p['active'], 'occasions' => $p['occasions'], 'wa' => $p['cta']['wa'], 'phrase' => $p['cta']['phrase']]))">
 <div class="shell">
 
   <nav class="crumb" aria-label="Breadcrumb">
@@ -89,29 +88,6 @@
         <div class="facts">
           @foreach ($p['facts'] as [$k, $val])<div class="fact"><div class="k">{{ $k }}</div><div class="v">{{ $val }}</div></div>@endforeach
         </div>
-
-        @if ($p['occasions'])
-          <div class="occ-block">
-            <div class="occ-tabs" role="tablist" aria-label="Jenis acara">
-              @foreach ($p['occasions'] as $o)
-                <button type="button" class="occ-tab" role="tab" id="tab-{{ $o['slug'] }}" aria-controls="pane-{{ $o['slug'] }}"
-                  aria-selected="{{ $o['slug'] === $p['active'] ? 'true' : 'false' }}" :aria-selected="occ === '{{ $o['slug'] }}'"
-                  data-occ="{{ $o['slug'] }}" @click="select('{{ $o['slug'] }}')">{{ $o['name'] }}</button>
-              @endforeach
-            </div>
-            <div class="occ-body">
-              <div class="k">Untuk acara ini</div>
-              @foreach ($p['occasions'] as $o)
-                <div class="occ-pane" role="tabpanel" id="pane-{{ $o['slug'] }}" aria-labelledby="tab-{{ $o['slug'] }}" data-pane="{{ $o['slug'] }}"
-                  @if ($o['slug'] !== $p['active']) hidden @endif x-bind:hidden="occ !== '{{ $o['slug'] }}'">
-                  <h4>{{ $o['title'] }}</h4>
-                  @foreach ($o['paras'] as $para)<p>{{ $para }}</p>@endforeach
-                </div>
-              @endforeach
-            </div>
-            @if ($p['refused'])<p class="occ-none">{{ $p['refused'] }}</p>@endif
-          </div>
-        @endif
       </section>
 
       <section class="blk">
@@ -125,6 +101,7 @@
       <section class="blk">
         <h2 class="display">Lokasi</h2>
         <p>{{ $p['location'] }}</p>
+        @if ($p['address'])<p class="addr-full"><b>Alamat:</b> {{ $p['address'] }}</p>@endif
         <div class="map">
           <div class="pin"></div>
           <div class="addr">{{ $p['mapLabel'] }}</div>

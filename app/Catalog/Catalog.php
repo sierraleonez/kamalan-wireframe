@@ -173,8 +173,11 @@ final class Catalog
                 'name' => trim($v->name),
                 'cat' => $categories[$v->category_id]->slug,
                 'area' => $areaRows[$v->area_id]->slug,
-                'hood' => $v->hood,
-                'cap' => $v->cap_min === null ? null : [(int) $v->cap_min, (int) $v->cap_max],
+                'hood' => trim((string) $v->hood),
+                'address' => trim((string) ($v->address ?? '')),
+                // Kapasitas: [min, maks]; salah satunya boleh null kalau tidak diisi, null semua kalau keduanya kosong.
+                'cap' => $v->cap_min === null && $v->cap_max === null ? null
+                    : [$v->cap_min === null ? null : (int) $v->cap_min, $v->cap_max === null ? null : (int) $v->cap_max],
                 'price' => (int) $v->price,
                 'setting' => $v->setting,
                 'types' => array_map(fn ($o) => $o->slug, $vt),
@@ -207,10 +210,6 @@ final class Catalog
                 'priceNote' => $v->price_note,
                 'included' => $v->included === null ? null : array_map(fn ($i) => [$i['label'], $i['note'] ?? ''], json_decode($v->included, true)),
                 'faqs' => $v->faqs === null ? null : json_decode($v->faqs, true),
-                'occasionNotes' => $v->occasion_notes === null ? null : array_column(array_map(
-                    fn ($n) => ['occasion' => $n['occasion'], 'title' => $n['title'], 'paras' => VendorText::paras($n['text'] ?? '')],
-                    json_decode($v->occasion_notes, true),
-                ), null, 'occasion'),
             ];
             $refs[$v->ref] = ['v', $v->slug];
         }

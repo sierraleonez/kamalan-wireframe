@@ -67,19 +67,18 @@ class SiteTest extends TestCase
         $this->get('/wedding/venue/depok')->assertOk()->assertSee('Venue pernikahan di Depok');
     }
 
-    public function test_detail_has_one_tab_per_served_occasion_with_the_url_pane_active(): void
+    public function test_detail_has_no_occasion_panels_but_each_served_occasion_keeps_its_url(): void
     {
         $v = Catalog::vendor('taman-cilandak');
         $this->assertSame(['wedding', 'ulang-tahun', 'social-gathering', 'perayaan'], $v['types']);
 
         $html = $this->get('/ulang-tahun/venue/taman-cilandak')->assertOk()->getContent();
-        $this->assertSame(4, substr_count($html, 'class="occ-tab"'));
-        $this->assertMatchesRegularExpression('/data-occ="ulang-tahun"[^>]*>Ulang Tahun|aria-selected="true"[^>]*data-occ="ulang-tahun"/', $html);
-        $this->assertStringContainsString('aria-selected="true" :aria-selected="occ === \'ulang-tahun\'"', $html);
-        $this->assertMatchesRegularExpression('/data-pane="wedding"\s+hidden/', $html);
-        $this->assertDoesNotMatchRegularExpression('/data-pane="ulang-tahun"\s+hidden/', $html);
-        $this->assertStringContainsString('Menurut pengelola, venue ini tidak menerima acara Corporate dan Baby &amp; Kids.', $html);
+        $this->assertStringNotContainsString('occ-tab', $html);
+        $this->assertStringNotContainsString('occ-pane', $html);
+        $this->assertStringNotContainsString('Untuk acara ini', $html);
+        $this->assertStringNotContainsString('tidak menerima acara', $html);
         $this->assertStringContainsString('untuk <span class="ref-occ" x-text="phrase">acara ulang tahun</span>', $html);
+        $this->get('/corporate/venue/taman-cilandak')->assertNotFound();
     }
 
     public function test_detail_keeps_orange_for_the_single_whatsapp_cta(): void

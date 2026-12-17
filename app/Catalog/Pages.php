@@ -418,13 +418,9 @@ final class Pages
             $tags[] = 'Parkir bus';
         }
 
-        // Satu panel per jenis acara yang dilayani; hanya kalau ada catatan spesifik.
+        // Jenis acara yang dilayani (untuk tautan, breadcrumb dan pesan WhatsApp per acara).
         $occasions = [];
         foreach ($v['types'] as $o) {
-            $note = $v['occasionNotes'] !== null ? ($v['occasionNotes'][$o] ?? ['title' => '', 'paras' => []]) : Copy::occasionNote($v, $o);
-            if (! $note['paras']) {
-                continue;
-            }
             $t = Catalog::type($o);
             $occasions[] = [
                 'slug' => $o,
@@ -436,8 +432,6 @@ final class Pages
                 'catHref' => '/'.$o.'/'.$v['cat'],
                 'areaHref' => P::listingPath($o, $v['cat'], $v['area']),
                 'wa' => P::goHref($v['ref'], $o, 'DETAIL'),
-                'title' => $note['title'],
-                'paras' => $note['paras'],
             ];
         }
 
@@ -458,7 +452,7 @@ final class Pages
             'type' => $type,
             'saveKey' => P::savedKey('v', $type, $v['slug']),
             'crumb' => P::crumb([['Beranda', '/'], [Catalog::type($type)['name'], '/'.$type], [$cat['name'], '/'.$type.'/'.$v['cat']], [$area['name'], P::listingPath($type, $v['cat'], $v['area'])], [$v['name']]]),
-            'eyebrow' => $cat['name'].' · '.$v['hood'].', '.$area['name'],
+            'eyebrow' => $cat['name'].' · '.P::place($v),
             'name' => $v['name'],
             'verifiedMonth' => P::verifiedMonth($v),
             'vendorRef' => ['id' => $v['id'], 'slug' => $v['slug'], 'rating' => $v['rating'] ?? null],
@@ -471,11 +465,11 @@ final class Pages
             'facts' => Copy::facts($v),
             'occasions' => $occasions,
             'active' => $type,
-            'refused' => Copy::refusedLine($v),
             'includedNote' => 'Rincian dari pengelola, per September 2026.',
             'included' => $v['included'] ?? Copy::included($v),
             'location' => Copy::locationLine($v),
-            'mapLabel' => $v['hood'].', '.$area['name'],
+            'mapLabel' => P::place($v),
+            'address' => $v['address'],
             'faqs' => $v['faqs'] ?? Copy::faqs($v),
             'cta' => [
                 'label' => 'Mulai dari',
@@ -644,7 +638,7 @@ final class Pages
                 'href' => P::vendorPath($v, $c['type']),
                 'tone' => P::tone($v['slug']),
                 'img' => P::cover($v),
-                'meta' => implode(' · ', array_filter([$v['hood'].', '.Catalog::area($v['area'])['short'], P::capText($v, $c['type'])])),
+                'meta' => implode(' · ', array_filter([P::place($v, short: true), P::capText($v, $c['type'])])),
                 'price' => 'Mulai '.P::priceFrom($v),
                 'blurb' => Copy::highlight($v, $c['type']),
                 'wa' => P::goHref($v['ref'], $c['type'], 'KOLEKSI'),
@@ -693,7 +687,7 @@ final class Pages
                 $out[] = [
                     'key' => $key, 'name' => $v['name'], 'href' => P::vendorPath($v, $type), 'tone' => P::tone($v['slug']), 'img' => P::cover($v),
                     'kind' => Catalog::type($type)['name'].' · '.Catalog::category($v['cat'])['name'],
-                    'area' => $v['hood'].', '.Catalog::area($v['area'])['short'],
+                    'area' => P::place($v, short: true),
                     'capacity' => P::capText($v, $type) ?: '—',
                     'price' => P::priceFrom($v),
                     'wa' => P::goHref($v['ref'], $type, 'SAVED'), 'waLabel' => 'WhatsApp',

@@ -18,7 +18,7 @@ class EditVendor extends EditRecord
 {
     protected static string $resource = VendorResource::class;
 
-    private const TEXT_FIELDS = ['specs', 'writeup', 'price_note', 'included', 'faqs', 'occasion_notes'];
+    private const TEXT_FIELDS = ['specs', 'writeup', 'price_note', 'included', 'faqs'];
 
     protected function getHeaderActions(): array
     {
@@ -28,7 +28,7 @@ class EditVendor extends EditRecord
             Action::make('regenerate')->label('Tulis ulang dari rincian')->icon(Heroicon::OutlinedArrowPath)->color('gray')
                 ->requiresConfirmation()
                 ->modalHeading('Tulis ulang teks halaman?')
-                ->modalDescription('Deskripsi, catatan harga, yang termasuk, tanya jawab, dan panel per jenis acara ditulis ulang dari rincian yang tersimpan. Editan teks sebelumnya hilang. Simpan perubahan rincian dulu.')
+                ->modalDescription('Deskripsi, catatan harga, yang termasuk, dan tanya jawab ditulis ulang dari rincian yang tersimpan. Editan teks sebelumnya hilang. Simpan perubahan rincian dulu.')
                 ->action(function () {
                     VendorText::regenerate($this->record);
                     $this->refreshFormData(self::TEXT_FIELDS);
@@ -52,7 +52,7 @@ class EditVendor extends EditRecord
         return $data;
     }
 
-    /** Jenis acara baru dapat panel awal; rincian yang dikosongkan kembali ke default. Lalu sisa foto baru. */
+    /** Rincian yang dikosongkan kembali ke default dan teks yang masih kosong diisi template. Lalu sisa foto baru. */
     protected function afterSave(): void
     {
         VendorText::fill($this->record);

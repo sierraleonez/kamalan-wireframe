@@ -76,29 +76,7 @@
         <p>Portofolio lengkap ada di Instagram mereka. Minta contoh acara dengan ukuran yang mirip dengan acaramu.</p>
         <div class="facts">
           <div class="fact"><div class="k">Basis</div><div class="v">Tebet</div></div><div class="fact"><div class="k">Area layanan</div><div class="v">Jabodetabek</div></div><div class="fact"><div class="k">Durasi standar</div><div class="v">3–4 jam</div></div>        </div>
-
-                  <div class="occ-block">
-            <div class="occ-tabs" role="tablist" aria-label="Jenis acara">
-                              <button type="button" class="occ-tab" role="tab" id="tab-wedding" aria-controls="pane-wedding"
-                  aria-selected="true" :aria-selected="occ === 'wedding'"
-                  data-occ="wedding" @click="select('wedding')">Wedding</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-baby-kids" aria-controls="pane-baby-kids"
-                  aria-selected="false" :aria-selected="occ === 'baby-kids'"
-                  data-occ="baby-kids" @click="select('baby-kids')">Baby &amp; Kids</button>
-                          </div>
-            <div class="occ-body">
-              <div class="k">Untuk acara ini</div>
-                              <div class="occ-pane" role="tabpanel" id="pane-wedding" aria-labelledby="tab-wedding" data-pane="wedding"
-                   x-bind:hidden="occ !== 'wedding'">
-                  <h4>Untuk pernikahan</h4>
-                  <p>Harga mulai Rp 35 jt untuk acara pernikahan. Transport di luar Jakarta Selatan dihitung terpisah.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-baby-kids" aria-labelledby="tab-baby-kids" data-pane="baby-kids"
-                   hidden  x-bind:hidden="occ !== 'baby-kids'">
-                  <h4>Untuk acara bayi &amp; anak</h4>
-                  <p>Harga mulai Rp 35 jt untuk acara bayi dan anak. Transport di luar Jakarta Selatan dihitung terpisah.</p>                </div>
-                          </div>
-            <p class="occ-none">Menurut pengelola, vendor ini tidak menerima acara Ulang Tahun dan Celebration.</p>          </div>
-              </section>
+      </section>
 
       <section class="blk">
         <h2 class="display">Yang termasuk</h2>
@@ -110,7 +88,7 @@
       <section class="blk">
         <h2 class="display">Lokasi</h2>
         <p>Di Tebet, Jakarta Selatan. Titik drop-off dan akses loading dikirim pengelola lewat WhatsApp setelah tanggal dikonfirmasi.</p>
-        <div class="map">
+                <div class="map">
           <div class="pin"></div>
           <div class="addr">Tebet, Jakarta Selatan</div>
         </div>
