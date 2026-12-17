@@ -29,6 +29,23 @@ final class HeroSlides
         ), fn ($s) => $s['image'] !== ''));
     }
 
+    /** Banner satu kategori: kolom JSON hero_slides (string atau array) → [{image, alt}, …]. */
+    public static function fromJson(mixed $json): array
+    {
+        $slides = is_string($json) ? json_decode($json, true) : $json;
+
+        return is_array($slides) ? array_values(array_filter(array_map(
+            fn ($s) => ['image' => (string) ($s['image'] ?? ''), 'alt' => (string) ($s['alt'] ?? '')], $slides,
+        ), fn ($s) => $s['image'] !== '')) : [];
+    }
+
+    public static function clampInterval(mixed $seconds): int
+    {
+        $n = (int) $seconds;
+
+        return $n >= 2 && $n <= 30 ? $n : self::DEFAULT_INTERVAL;
+    }
+
     public static function stored(): array
     {
         return self::fromSettings(Setting::query()->pluck('value', 'key'));

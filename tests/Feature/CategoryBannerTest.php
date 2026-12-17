@@ -1,0 +1,110 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\Categories\Pages\ManageCategories;
+use App\Models\Category;
+use App\Models\User;
+use App\Support\ImageStore;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/** Banner carousel di halaman daftar vendor tiap kategori. */
+class CategoryBannerTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('public');
+        $this->actingAs(User::factory()->create());
+    }
+
+    private function slide(string $name, string $alt): array
+    {
+        return ['image' => ['f'.$name => UploadedFile::fake()->image($name.'.jpg', 1800 + strlen($alt) * 10, 700)], 'image_url' => null, 'image_alt' => $alt];
+    }
+
+    private function save(Category $c, array $slides, int $interval = 4): void
+    {
+        Livewire::test(ManageCategories::class)
+            ->callTableAction('edit', $c, data: ['hero_slides' => $slides, 'hero_interval' => $interval])
+            ->assertHasNoTableActionErrors();
+    }
+
+    public function test_admin_saves_banner_slides_and_listing_renders_them(): void
+    {
+        $venue = Category::where('slug', 'venue')->sole();
+        $this->save($venue, ['a' => $this->slide('a', 'Ballroom'), 'b' => $this->slide('b', 'Taman')], 7);
+
+        $venue->refresh();
+        $this->assertCount(2, $venue->hero_slides);
+        $this->assertSame(7, $venue->hero_interval);
+        [$first, $second] = $venue->hero_slides;
+        $this->assertSame('Ballroom', $first['alt']);
+        $this->assertSame(1600, getimagesizefromstring(Storage::disk('public')->get($first['image']))[0]);
+
+        foreach (['/wedding/venue', '/wedding/venue/'.\App\Models\Area::value('slug')] as $path) {
+            $this->get($path)->assertOk()
+                ->assertSee(ImageStore::url($first['image']), false)->assertSee(ImageStore::url($second['image']), false)
+                ->assertSee('Ballroom')->assertSee('Taman')
+                ->assertSee('heroCarousel(2, 7)', false)->assertSee('fetchpriority="high"', false)->assertSee('loading="lazy"', false);
+        }
+        // kategori lain tidak terpengaruh
+        $this->get('/wedding/catering')->assertDontSee('data-category-banner', false);
+    }
+
+    public function test_admin_form_shows_existing_slides_and_removed_ones_are_deleted(): void
+    {
+        $venue = Category::where('slug', 'venue')->sole();
+        $this->save($venue, ['a' => $this->slide('a', 'Ballroom'), 'b' => $this->slide('b', 'Taman')]);
+        [$first, $second] = $venue->fresh()->hero_slides;
+
+        // buka formulir: foto tersimpan terisi kembali; buang yang kedua lewat state, ganti alt, simpan tanpa unggahan baru
+        $form = Livewire::test(ManageCategories::class)->mountTableAction('edit', $venue);
+        $keys = array_keys($form->get('mountedActions.0.data.hero_slides'));
+        $this->assertCount(2, $keys);
+        $form->set('mountedActions.0.data.hero_slides.'.$keys[0].'.image_alt', 'Ballroom baru')
+            ->set('mountedActions.0.data.hero_slides', [$keys[0] => $form->get('mountedActions.0.data.hero_slides.'.$keys[0])])
+            ->callMountedTableAction()->assertHasNoTableActionErrors();
+        $venue->refresh();
+        $this->assertSame([['image' => $first['image'], 'alt' => 'Ballroom baru']], $venue->hero_slides);
+        Storage::disk('public')->assertExists($first['image']);
+        Storage::disk('public')->assertMissing($second['image']);
+
+        $this->save($venue, []);
+        $this->assertNull($venue->fresh()->hero_slides);
+        Storage::disk('public')->assertMissing($first['image']);
+    }
+
+    public function test_no_banner_when_empty(): void
+    {
+        $this->get('/wedding/venue')->assertOk()->assertDontSee('data-category-banner', false)->assertDontSee('cat-banner', false);
+    }
+
+    public function test_single_slide_is_static_without_controls(): void
+    {
+        $this->save(Category::where('slug', 'venue')->sole(), ['a' => $this->slide('a', 'Ballroom')]);
+
+        $this->get('/wedding/venue')->assertOk()->assertSee('data-category-banner', false)->assertSee('Ballroom')
+            ->assertSee('fetchpriority="high"', false)
+            ->assertDontSee('heroCarousel', false)->assertDontSee('hero-nav', false)->assertDontSee('hero-dots', false);
+    }
+
+    public function test_banner_images_are_not_pruned(): void
+    {
+        $venue = Category::where('slug', 'venue')->sole();
+        $this->save($venue, ['a' => $this->slide('a', 'Ballroom')]);
+        $path = $venue->fresh()->hero_slides[0]['image'];
+        $this->assertTrue(ImageStore::usedPaths()->contains($path));
+
+        Storage::disk('public')->put(ImageStore::DIR.'/orphan.webp', 'x');
+        touch(Storage::disk('public')->path(ImageStore::DIR.'/orphan.webp'), time() - 7200);
+        touch(Storage::disk('public')->path($path), time() - 7200);
+        Artisan::call('media:prune', ['--delete' => true]);
+        Storage::disk('public')->assertExists($path);
+        Storage::disk('public')->assertMissing(ImageStore::DIR.'/orphan.webp');
+    }
+}

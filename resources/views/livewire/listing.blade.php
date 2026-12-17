@@ -1,5 +1,8 @@
 <div x-data x-effect="document.documentElement.classList.toggle('sheet-open', $wire.sheet)" @keydown.escape.window="$wire.sheet && $wire.closeSheet()">
   <x-crumb :items="$p['crumb']" />
+  @if ($p['banner'])
+    @include('partials.category-banner', ['slides' => $p['banner']['slides'], 'interval' => $p['banner']['interval']])
+  @endif
   <div class="list-head">
     <p class="eyebrow">{{ $p['eyebrow'] }}</p>
     <h1 class="display">{{ $p['h1'] }}</h1>
