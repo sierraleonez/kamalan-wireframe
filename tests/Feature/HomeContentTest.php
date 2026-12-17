@@ -380,10 +380,21 @@ class HomeContentTest extends TestCase
             ->fillForm(['contact.wa' => '0812-3456-789', 'contact.email' => 'halo@kamalan.id', 'contact.ig' => '@kamalan.id', 'contact.address' => ''])
             ->call('save')->assertHasNoErrors()->assertNotified('Konten beranda disimpan');
 
-        $this->get('/wedding')->assertOk()->assertSeeInOrder(['Hubungi kami', 'https://wa.me/628123456789', 'WhatsApp 0812-3456-789', 'mailto:halo@kamalan.id', 'https://instagram.com/kamalan.id', 'Instagram @kamalan.id'], false);
+        $this->get('/wedding')->assertOk()->assertSeeInOrder(['Hubungi kami', 'href="https://wa.me/628123456789"', 'aria-label="WhatsApp 0812-3456-789"', 'href="mailto:halo@kamalan.id"', 'aria-label="Email halo@kamalan.id"', 'href="https://instagram.com/kamalan.id"', 'aria-label="Instagram @kamalan.id"'], false)
+            ->assertSee('aria-label="Instagram @kamalan.id" title="Instagram @kamalan.id" target="_blank" rel="noopener"', false)
+            ->assertDontSee('href="mailto:halo@kamalan.id" target', false)
+            ->assertDontSee('WhatsApp 0812-3456-789</a>', false);   // hanya ikon, teks tidak lagi jadi tautan
+
+        // Alamat tetap teks (bukan tautan), di bawah deretan ikon; kolom kosong tidak tampil.
+        Livewire::test(HomeContent::class)
+            ->fillForm(['contact.wa' => '', 'contact.email' => 'halo@kamalan.id', 'contact.ig' => '', 'contact.address' => 'Jl. Melati No. 1, Jakarta'])
+            ->call('save')->assertHasNoErrors();
+        $this->get('/')->assertOk()->assertSee('Jl. Melati No. 1, Jakarta', false)->assertSee('aria-label="Email halo@kamalan.id"', false)
+            ->assertDontSee('wa.me', false)->assertDontSee('instagram.com', false)
+            ->assertDontSee('href="Jl. Melati', false)->assertDontSee('>Jl. Melati No. 1, Jakarta</a>', false);
 
         Livewire::test(HomeContent::class)->assertFormSet(['contact.email' => 'halo@kamalan.id'])
-            ->fillForm(['contact.wa' => '', 'contact.email' => '', 'contact.ig' => ''])->call('save');
+            ->fillForm(['contact.wa' => '', 'contact.email' => '', 'contact.ig' => '', 'contact.address' => ''])->call('save');
         $this->assertNull(Setting::value('site.contact'));
         $this->get('/')->assertDontSee('Hubungi kami');
 

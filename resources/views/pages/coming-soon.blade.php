@@ -26,10 +26,10 @@
     <p class="lead">{!! nl2br(e($c['text']), false) !!}</p>
     @if (filled($c['launch']))<p class="soon-launch"><span>Rencana buka</span>{{ $c['launch'] }}</p>@endif
     @if ($p['contact'])
+      @php([$icons, $texts] = \App\Support\SiteContact::split($p['contact']))
       <div class="soon-contact">
-        @foreach ($p['contact'] as [$label, $href])
-          @if ($href)<a class="btn {{ $loop->first ? 'btn-navy' : 'btn-line' }}" href="{{ $href }}" target="_blank" rel="noopener">{{ $label }}</a>@else<span class="soon-addr">{{ $label }}</span>@endif
-        @endforeach
+        @foreach ($icons as $r)<x-contact-link :kind="$r['kind']" :href="$r['href']" :label="$r['label']" />@endforeach
+        @foreach ($texts as $r)<span class="soon-addr">{{ $r['label'] }}</span>@endforeach
       </div>
     @endif
   </div>
