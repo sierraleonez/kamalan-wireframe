@@ -89,7 +89,8 @@ final class Filters
                 function (array $v, string $id) {
                     $b = self::find(self::CAP_BANDS, $id);
 
-                    return ! $b || ($v['cap'][0] <= $b['max'] && $v['cap'][1] >= $b['min']);
+                    // Kapasitas kosong = tidak bisa dicocokkan dengan rentang; separuh kosong dianggap terbuka di sisi itu.
+                    return ! $b || ($v['cap'] && ($v['cap'][0] ?? 0) <= $b['max'] && ($v['cap'][1] ?? PHP_INT_MAX) >= $b['min']);
                 });
         }
 

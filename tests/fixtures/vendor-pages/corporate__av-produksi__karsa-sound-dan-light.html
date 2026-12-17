@@ -77,57 +77,7 @@
         <p>Portofolio lengkap ada di Instagram mereka. Minta contoh acara dengan ukuran yang mirip dengan acaramu.</p>
         <div class="facts">
           <div class="fact"><div class="k">Basis</div><div class="v">Tebet</div></div><div class="fact"><div class="k">Area layanan</div><div class="v">Jabodetabek</div></div><div class="fact"><div class="k">Durasi standar</div><div class="v">3–4 jam</div></div>        </div>
-
-                  <div class="occ-block">
-            <div class="occ-tabs" role="tablist" aria-label="Jenis acara">
-                              <button type="button" class="occ-tab" role="tab" id="tab-wedding" aria-controls="pane-wedding"
-                  aria-selected="false" :aria-selected="occ === 'wedding'"
-                  data-occ="wedding" @click="select('wedding')">Wedding</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-corporate" aria-controls="pane-corporate"
-                  aria-selected="true" :aria-selected="occ === 'corporate'"
-                  data-occ="corporate" @click="select('corporate')">Corporate</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-ulang-tahun" aria-controls="pane-ulang-tahun"
-                  aria-selected="false" :aria-selected="occ === 'ulang-tahun'"
-                  data-occ="ulang-tahun" @click="select('ulang-tahun')">Ulang Tahun</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-baby-kids" aria-controls="pane-baby-kids"
-                  aria-selected="false" :aria-selected="occ === 'baby-kids'"
-                  data-occ="baby-kids" @click="select('baby-kids')">Baby &amp; Kids</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-social-gathering" aria-controls="pane-social-gathering"
-                  aria-selected="false" :aria-selected="occ === 'social-gathering'"
-                  data-occ="social-gathering" @click="select('social-gathering')">Social Gathering</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-perayaan" aria-controls="pane-perayaan"
-                  aria-selected="false" :aria-selected="occ === 'perayaan'"
-                  data-occ="perayaan" @click="select('perayaan')">Celebration</button>
-                          </div>
-            <div class="occ-body">
-              <div class="k">Untuk acara ini</div>
-                              <div class="occ-pane" role="tabpanel" id="pane-wedding" aria-labelledby="tab-wedding" data-pane="wedding"
-                   hidden  x-bind:hidden="occ !== 'wedding'">
-                  <h4>Untuk pernikahan</h4>
-                  <p>Harga mulai Rp 31 jt/hari untuk acara pernikahan. Transport di luar Jakarta Selatan dihitung terpisah.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-corporate" aria-labelledby="tab-corporate" data-pane="corporate"
-                   x-bind:hidden="occ !== 'corporate'">
-                  <h4>Untuk acara kantor</h4>
-                  <p>Harga mulai Rp 31 jt/hari untuk acara kantor. Transport di luar Jakarta Selatan dihitung terpisah.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-ulang-tahun" aria-labelledby="tab-ulang-tahun" data-pane="ulang-tahun"
-                   hidden  x-bind:hidden="occ !== 'ulang-tahun'">
-                  <h4>Untuk ulang tahun</h4>
-                  <p>Harga mulai Rp 31 jt/hari untuk acara ulang tahun. Transport di luar Jakarta Selatan dihitung terpisah.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-baby-kids" aria-labelledby="tab-baby-kids" data-pane="baby-kids"
-                   hidden  x-bind:hidden="occ !== 'baby-kids'">
-                  <h4>Untuk acara bayi &amp; anak</h4>
-                  <p>Harga mulai Rp 31 jt/hari untuk acara bayi dan anak. Transport di luar Jakarta Selatan dihitung terpisah.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-social-gathering" aria-labelledby="tab-social-gathering" data-pane="social-gathering"
-                   hidden  x-bind:hidden="occ !== 'social-gathering'">
-                  <h4>Untuk kumpul-kumpul</h4>
-                  <p>Harga mulai Rp 31 jt/hari untuk acara kumpul-kumpul. Transport di luar Jakarta Selatan dihitung terpisah.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-perayaan" aria-labelledby="tab-perayaan" data-pane="perayaan"
-                   hidden  x-bind:hidden="occ !== 'perayaan'">
-                  <h4>Untuk perayaan</h4>
-                  <p>Harga mulai Rp 31 jt/hari untuk perayaan. Transport di luar Jakarta Selatan dihitung terpisah.</p>                </div>
-                          </div>
-                      </div>
-              </section>
+      </section>
 
       <section class="blk">
         <h2 class="display">Yang termasuk</h2>
@@ -139,7 +89,7 @@
       <section class="blk">
         <h2 class="display">Lokasi</h2>
         <p>Di Tebet, Jakarta Selatan. Titik drop-off dan akses loading dikirim pengelola lewat WhatsApp setelah tanggal dikonfirmasi.</p>
-        <div class="map">
+                <div class="map">
           <div class="pin"></div>
           <div class="addr">Tebet, Jakarta Selatan</div>
         </div>

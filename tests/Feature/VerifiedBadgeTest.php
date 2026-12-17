@@ -8,11 +8,14 @@ use App\Filament\Resources\Vendors\Pages\ListVendors;
 use App\Models\User;
 use App\Models\Vendor;
 use Livewire\Livewire;
+use Tests\Support\CompletesVendors;
 use Tests\TestCase;
 
 /** Badge Verified (model B): centang setelah nama di kartu dan judul halaman vendor. */
 class VerifiedBadgeTest extends TestCase
 {
+    use CompletesVendors;
+
     private function verify(string $slug, array $extra = []): Vendor
     {
         $v = Vendor::where('slug', $slug)->first();
@@ -63,7 +66,7 @@ class VerifiedBadgeTest extends TestCase
     public function test_admin_sets_the_checks_and_lists_vendors_due_for_a_recheck(): void
     {
         $this->actingAs(User::factory()->create());
-        $v = Vendor::where('slug', 'ballroom-kebayoran')->first();
+        $v = $this->completeVendor(Vendor::where('slug', 'ballroom-kebayoran')->first());
 
         Livewire::test(EditVendor::class, ['record' => $v->id])
             ->fillForm(['verify_visit' => true, 'verify_price' => true, 'verify_nib' => true, 'verify_wa' => true, 'verified_on' => null])

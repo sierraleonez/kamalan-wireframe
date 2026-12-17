@@ -76,43 +76,7 @@
         <p>Tim mereka menangani acara sampai 1.500 orang, dari rapat teknis sampai hari-H. Sound dan lighting disewa dari rekanan; tanyakan siapa rekanannya.</p>
         <div class="facts">
           <div class="fact"><div class="k">Skala acara</div><div class="v">s.d. 1.500</div></div><div class="fact"><div class="k">Sound &amp; lighting</div><div class="v">Sewa</div></div><div class="fact"><div class="k">Faktur pajak</div><div class="v">Bisa</div></div>        </div>
-
-                  <div class="occ-block">
-            <div class="occ-tabs" role="tablist" aria-label="Jenis acara">
-                              <button type="button" class="occ-tab" role="tab" id="tab-wedding" aria-controls="pane-wedding"
-                  aria-selected="false" :aria-selected="occ === 'wedding'"
-                  data-occ="wedding" @click="select('wedding')">Wedding</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-corporate" aria-controls="pane-corporate"
-                  aria-selected="true" :aria-selected="occ === 'corporate'"
-                  data-occ="corporate" @click="select('corporate')">Corporate</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-social-gathering" aria-controls="pane-social-gathering"
-                  aria-selected="false" :aria-selected="occ === 'social-gathering'"
-                  data-occ="social-gathering" @click="select('social-gathering')">Social Gathering</button>
-                              <button type="button" class="occ-tab" role="tab" id="tab-perayaan" aria-controls="pane-perayaan"
-                  aria-selected="false" :aria-selected="occ === 'perayaan'"
-                  data-occ="perayaan" @click="select('perayaan')">Celebration</button>
-                          </div>
-            <div class="occ-body">
-              <div class="k">Untuk acara ini</div>
-                              <div class="occ-pane" role="tabpanel" id="pane-wedding" aria-labelledby="tab-wedding" data-pane="wedding"
-                   hidden  x-bind:hidden="occ !== 'wedding'">
-                  <h4>Untuk pernikahan</h4>
-                  <p>Menangani acara pernikahan sampai 1.500 orang. Harga mulai Rp 30 jt untuk koordinasi hari-H.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-corporate" aria-labelledby="tab-corporate" data-pane="corporate"
-                   x-bind:hidden="occ !== 'corporate'">
-                  <h4>Untuk acara kantor</h4>
-                  <p>Menangani acara kantor sampai 1.500 orang. Bisa menerbitkan faktur pajak.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-social-gathering" aria-labelledby="tab-social-gathering" data-pane="social-gathering"
-                   hidden  x-bind:hidden="occ !== 'social-gathering'">
-                  <h4>Untuk kumpul-kumpul</h4>
-                  <p>Menangani acara kumpul-kumpul sampai 1.500 orang. Harga mulai Rp 30 jt untuk koordinasi hari-H.</p>                </div>
-                              <div class="occ-pane" role="tabpanel" id="pane-perayaan" aria-labelledby="tab-perayaan" data-pane="perayaan"
-                   hidden  x-bind:hidden="occ !== 'perayaan'">
-                  <h4>Untuk perayaan</h4>
-                  <p>Menangani perayaan sampai 1.500 orang. Harga mulai Rp 30 jt untuk koordinasi hari-H.</p>                </div>
-                          </div>
-                      </div>
-              </section>
+      </section>
 
       <section class="blk">
         <h2 class="display">Yang termasuk</h2>
@@ -124,7 +88,7 @@
       <section class="blk">
         <h2 class="display">Lokasi</h2>
         <p>Di Tebet, Jakarta Selatan. Titik drop-off dan akses loading dikirim pengelola lewat WhatsApp setelah tanggal dikonfirmasi.</p>
-        <div class="map">
+                <div class="map">
           <div class="pin"></div>
           <div class="addr">Tebet, Jakarta Selatan</div>
         </div>

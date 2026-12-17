@@ -9,7 +9,6 @@ use App\Filament\Resources\Vendors\Pages\EditVendor;
 use App\Filament\Resources\Vendors\Pages\ListVendors;
 use App\Models\Area;
 use App\Models\Category;
-use App\Models\Occasion;
 use App\Models\Vendor;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -106,28 +105,36 @@ class VendorResource extends Resource
         return $schema->columns(1)->components([
             Section::make('Dasar')->columns(2)->components([
                 TextInput::make('name')->label('Nama')->required()->maxLength(120)
-                    ->live(onBlur: true)
-                    ->afterStateUpdated(function (Get $get, Set $set, ?string $state, string $operation) {
-                        if ($operation === 'create' && blank($get('slug'))) {
+                    ->live(debounce: 400)
+                    // Saat membuat: slug mengikuti nama selama admin belum mengubahnya sendiri
+                    // (kosong, atau masih sama dengan slug dari nama sebelumnya). Saat mengedit tidak pernah berubah.
+                    ->afterStateUpdated(function (Get $get, Set $set, ?string $state, ?string $old, string $operation) {
+                        if ($operation === 'create' && (blank($get('slug')) || $get('slug') === Str::slug((string) $old))) {
                             $set('slug', Str::slug((string) $state));
                         }
                     }),
                 TextInput::make('slug')->required()->maxLength(120)->unique(ignoreRecord: true)->regex('/^[a-z0-9-]+$/')
-                    ->helperText('Bagian URL. Mengubahnya memutus tautan lama.'),
+                    ->helperText(fn (string $operation) => $operation === 'create'
+                        ? 'Bagian URL, terisi otomatis dari nama. Setelah dibuat, mengubahnya memutus tautan lama.'
+                        : 'Bagian URL. Mengubahnya memutus tautan lama.'),
                 Select::make('category_id')->label('Kategori')->relationship('category', 'name')->required()->live()
                     ->disabledOn('edit')->helperText(fn (string $operation) => $operation === 'edit' ? 'Kategori menentukan kode referral, jadi tidak bisa diganti.' : null),
                 Select::make('area_id')->label('Area')->relationship('area', 'name', fn (Builder $query) => $query->orderBy('sort'))->required()->live(),
-                TextInput::make('hood')->label('Kawasan')->required()->maxLength(60)
+                TextInput::make('hood')->label('Kawasan')->maxLength(60)->dehydrateStateUsing(fn (?string $state) => (string) $state)
                     ->datalist(fn (Get $get) => $get('area_id') ? (Area::find($get('area_id'))?->hoods ?? []) : []),
-                CheckboxList::make('occasions')->label('Jenis acara')->required()->columns(3)->columnSpanFull()
+                Textarea::make('address')->label('Alamat')->required()->rows(2)->maxLength(300)->columnSpanFull()
+                    ->placeholder('Jl. …, nomor, kelurahan, kota')
+                    ->helperText('Alamat lengkap (jalan dan nomor). Tampil di bagian Lokasi halaman vendor.'),
+                CheckboxList::make('occasions')->label('Jenis acara')->required()->minItems(1)->columns(3)->columnSpanFull()
                     ->relationship('occasions', 'name', fn (Builder $query, Get $get) => $query->reorder()->orderBy('occasions.sort')
                         ->whereHas('categoryLinks', fn ($l) => $l->where('category_id', $get('category_id') ?: 0)))
-                    ->helperText('Hanya jenis acara yang menampilkan kategori ini. Yang pertama dipakai sebagai default tautan WhatsApp.'),
+                    ->helperText('Acara yang bisa ditangani vendor ini; tiap acara punya tautan vendor sendiri. Hanya jenis acara yang menampilkan kategori ini. Yang pertama dipakai sebagai default tautan WhatsApp.'),
             ]),
 
             Section::make('Foto')
-                ->description('Foto langsung masuk begitu selesai diunggah. Foto pertama jadi sampul di kartu vendor; seret untuk mengubah urutan. Urutan, keterangan dan penghapusan berlaku setelah Simpan.')
-                ->visibleOn('edit')
+                ->description(fn (string $operation) => $operation === 'create'
+                    ? 'Wajib minimal satu foto. Foto diunggah saat vendor dibuat; urutan dan keterangan bisa diatur setelahnya. Foto pertama jadi sampul di kartu vendor.'
+                    : 'Foto langsung masuk begitu selesai diunggah. Foto pertama jadi sampul di kartu vendor; seret untuk mengubah urutan. Urutan, keterangan dan penghapusan berlaku setelah Simpan.')
                 ->collapsible()
                 ->components([
                     Grid::make(['default' => 1, 'lg' => 2])->components([
@@ -140,9 +147,13 @@ class VendorResource extends Resource
                             ->maxFiles(config('media.vendor_max_photos'))
                             ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
                             ->helperText('Klik atau seret beberapa foto sekaligus (JPG, PNG, WebP; maks. 15 MB per foto).')
+                            // Saat membuat: foto wajib (unggahan atau link), disimpan bersama vendor.
+                            ->required(fn (string $operation, Get $get) => $operation === 'create' && blank(trim((string) $get('new_photo_urls'))))
                             ->live()
                             // Raw state memakai kunci yang sama dengan serverId FilePond (state biasa sudah dinomori ulang).
-                            ->afterStateUpdated(fn (FileUpload $component, $livewire) => $livewire->addPhotoFiles((array) $component->getRawState()))
+                            // Saat mengedit foto langsung disimpan; saat membuat belum ada vendornya, jadi menunggu Buat.
+                            ->afterStateUpdated(fn (FileUpload $component, $livewire, string $operation) => $operation === 'edit'
+                                ? $livewire->addPhotoFiles((array) $component->getRawState()) : null)
                             // Server mengirim kunci file yang sudah diproses; hanya file itu yang dibuang dari kotak unggah
                             // (diulang sebentar kalau FilePond belum menandainya selesai). File yang masih diunggah dibiarkan.
                             ->extraAlpineAttributes(['x-on:vendor-photos-processed.window' => 'const keys = $event.detail.keys || []; const clean = () => pond && pond.getFiles().filter((f) => keys.includes(f.serverId) && f.status === 5).forEach((f) => pond.removeFile(f.id)); clean(); setTimeout(clean, 500); setTimeout(clean, 1500)']),
@@ -151,12 +162,13 @@ class VendorResource extends Resource
                                 ->label('Atau tempel link gambar')
                                 ->rows(3)
                                 ->placeholder("https://…\nhttps://…")
-                                ->helperText('Satu link per baris.'),
+                                ->helperText(fn (string $operation) => $operation === 'create' ? 'Satu link per baris; diunduh saat vendor dibuat.' : 'Satu link per baris.'),
                             Actions::make([
                                 Action::make('addPhotoLinks')
                                     ->label('Tambah dari link')
                                     ->icon(Heroicon::OutlinedArrowDownTray)
                                     ->color('gray')
+                                    ->visible(fn (string $operation) => $operation === 'edit')
                                     ->action(function (Get $get, Set $set, $livewire) {
                                         $livewire->addPhotoLinks((string) $get('new_photo_urls'));
                                         $set('new_photo_urls', null);
@@ -165,6 +177,10 @@ class VendorResource extends Resource
                         ]),
                     ]),
                     Repeater::make('vendorPhotos')
+                        ->visibleOn('edit')
+                        // Wajib minimal satu foto; unggahan/link yang menunggu Simpan ikut dihitung.
+                        ->minItems(fn (Get $get) => blank($get('new_photos')) && blank(trim((string) $get('new_photo_urls'))) ? 1 : 0)
+                        ->validationAttribute('foto')
                         ->hiddenLabel()
                         ->relationship()
                         ->orderColumn('sort')
@@ -193,14 +209,12 @@ class VendorResource extends Resource
                     ->label(fn (Get $get) => match (self::cat($get)) {
                         'catering' => 'Minimum pax', 'eo' => 'Skala acara dari', default => 'Kapasitas dari'
                     })
-                    ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true))
-                    ->required(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
+                    ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
                 TextInput::make('cap_max')->numeric()->minValue(1)->gte('cap_min')
                     ->label(fn (Get $get) => match (self::cat($get)) {
                         'catering' => 'Maksimum pax per sesi', 'eo' => 'Skala acara sampai', default => 'Kapasitas sampai'
                     })
-                    ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true))
-                    ->required(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
+                    ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
                 TextInput::make('price')->label('Harga mulai')->numeric()->required()->minValue(0)
                     ->helperText(fn (Get $get) => self::category($get)?->priceUnitLabel()),
             ]),
@@ -212,7 +226,7 @@ class VendorResource extends Resource
                 ->visible(fn (Get $get) => filled($get('category_id')))
                 ->components([
                     Select::make('setting')->label('Suasana')->options(['indoor' => 'Indoor', 'outdoor' => 'Outdoor', 'both' => 'Indoor + outdoor'])
-                        ->visible(fn (Get $get) => self::cat($get) === 'venue')->required(fn (Get $get) => self::cat($get) === 'venue'),
+                        ->visible(fn (Get $get) => self::cat($get) === 'venue'),
                     ...self::specInputs(),
                     TextInput::make('parkir')->label('Parkir mobil')->numeric()->default(0)->minValue(0)
                         ->visible(fn (Get $get) => self::cat($get) === 'venue'),
@@ -278,36 +292,25 @@ class VendorResource extends Resource
             ]),
 
             Section::make('Teks halaman')
-                ->description('Semua teks di halaman vendor. Diisi dari template saat vendor dibuat; setelah itu bebas diedit. "Tulis ulang dari rincian" di atas menimpa semuanya.')
-                ->visibleOn('edit')
+                ->description('Semua teks di halaman vendor. Kolom yang dikosongkan saat membuat vendor diisi dari template; yang sudah kamu tulis tidak ditimpa. Setelah itu bebas diedit. "Tulis ulang dari rincian" (di halaman edit) menimpa semuanya.')
                 ->collapsible()
                 ->components([
                     Textarea::make('writeup')->label('Deskripsi')->rows(6)
                         ->helperText('Paragraf pertama jadi pembuka. Pisahkan paragraf dengan baris kosong.'),
                     TextInput::make('price_note')->label('Catatan harga')->maxLength(200)
                         ->helperText('Tampil di bawah harga: apa yang belum termasuk.'),
-                    Repeater::make('occasion_notes')->label('Panel per jenis acara')
-                        ->schema([
-                            Select::make('occasion')->label('Jenis acara')->required()->distinct()
-                                ->options(fn () => Occasion::orderBy('sort')->pluck('name', 'slug')),
-                            TextInput::make('title')->label('Judul panel')->required()->maxLength(80),
-                            Textarea::make('text')->label('Isi')->rows(3)->required()->columnSpanFull(),
-                        ])
-                        ->columns(2)->collapsible()->reorderable(false)->addActionLabel('Tambah panel')
-                        ->itemLabel(fn (array $state) => Occasion::where('slug', $state['occasion'] ?? '')->value('name'))
-                        ->helperText('Hanya panel untuk jenis acara yang dicentang di atas yang tampil.'),
                     Repeater::make('included')->label('Yang termasuk')
                         ->schema([
                             TextInput::make('label')->label('Poin')->required()->maxLength(120),
                             TextInput::make('note')->label('Keterangan')->maxLength(160),
                         ])
-                        ->columns(2)->reorderable()->addActionLabel('Tambah poin'),
+                        ->columns(2)->reorderable()->defaultItems(0)->addActionLabel('Tambah poin'),
                     Repeater::make('faqs')->label('Tanya jawab')
                         ->schema([
                             TextInput::make('q')->label('Pertanyaan')->required()->maxLength(160),
                             Textarea::make('a')->label('Jawaban')->required()->rows(2),
                         ])
-                        ->reorderable()->collapsible()->addActionLabel('Tambah pertanyaan')
+                        ->reorderable()->collapsible()->defaultItems(0)->addActionLabel('Tambah pertanyaan')
                         ->itemLabel(fn (array $state) => $state['q'] ?? null),
                 ]),
         ]);

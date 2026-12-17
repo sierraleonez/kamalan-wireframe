@@ -4,13 +4,64 @@ namespace App\Filament\Resources\Vendors\Pages;
 
 use App\Catalog\VendorText;
 use App\Filament\Resources\Vendors\VendorResource;
+use App\Support\VendorPhotos;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CreateVendor extends CreateRecord
 {
     protected static string $resource = VendorResource::class;
 
-    /** Vendor baru mulai dengan teks dari template, lalu dibuka di halaman edit. */
+    /** Teks halaman yang dikosongkan admin (null) diisi template; yang sudah ditulis tidak disentuh. */
+    private const TEXT_FIELDS = ['writeup', 'price_note', 'included', 'faqs'];
+
+    private array $uploads = [];
+
+    private string $urls = '';
+
+    protected function mutateFormDataBeforeCreate(array $data): array
+    {
+        $this->uploads = array_values(array_filter((array) ($data['new_photos'] ?? [])));
+        $this->urls = (string) ($data['new_photo_urls'] ?? '');
+        unset($data['new_photos'], $data['new_photo_urls'], $data['vendorPhotos']);
+
+        foreach (self::TEXT_FIELDS as $field) {
+            if (blank($data[$field] ?? null)) {
+                $data[$field] = null;
+            }
+        }
+
+        return $data;
+    }
+
+    /** Vendor dan foto pertamanya dibuat bersama: kalau tidak satu pun foto bisa disimpan, vendor tidak dibuat. */
+    protected function handleRecordCreation(array $data): Model
+    {
+        $errors = [];
+
+        $record = DB::transaction(function () use ($data, &$errors) {
+            $record = parent::handleRecordCreation($data);
+            [$added, $errors] = VendorPhotos::addFromForm($record, $this->uploads, $this->urls);
+            if (! $added) {
+                throw ValidationException::withMessages([
+                    'data.new_photos' => $errors ? implode(' ', $errors) : 'Tambahkan minimal satu foto.',
+                ]);
+            }
+
+            return $record;
+        });
+
+        if ($errors) {
+            Notification::make()->title('Sebagian foto tidak tersimpan')->body(implode("\n", $errors))->danger()->persistent()->send();
+        }
+
+        return $record;
+    }
+
+    /** Teks yang masih kosong diisi dari template; lalu dibuka di halaman edit. */
     protected function afterCreate(): void
     {
         VendorText::fill($this->record);
