@@ -90,13 +90,15 @@
         </div>
       </section>
 
+@if ($p['facilities'])
       <section class="blk">
-        <h2 class="display">Yang termasuk</h2>
+        <h2 class="display">Fasilitas</h2>
         <p>{{ $p['includedNote'] }}</p>
         <ul class="incl">
-          @foreach ($p['included'] as [$b, $rest])<li><i class="dot"></i><span><b>{{ $b }}</b> — {{ $rest }}</span></li>@endforeach
+          @foreach ($p['facilities'] as [$b, $rest])<li><i class="dot"></i><span><b>{{ $b }}</b>@if ($rest !== '') — {{ $rest }}@endif</span></li>@endforeach
         </ul>
       </section>
+@endif
 
       <section class="blk">
         <h2 class="display">Lokasi</h2>

@@ -6,7 +6,7 @@ use App\Catalog\Present as P;
 use App\Models\Vendor;
 
 /**
- * Mengisi teks halaman vendor (deskripsi, catatan harga, yang termasuk, FAQ)
+ * Mengisi teks halaman vendor (deskripsi, catatan harga, FAQ)
  * dan rincian kategori dari template, supaya tim mengedit teks yang benar-benar tampil.
  * Hanya kolom yang masih null yang diisi; teks yang sengaja dikosongkan tim tidak disentuh.
  */
@@ -19,7 +19,7 @@ final class VendorText
         $rows = Catalog::build()['vendors'];
         $n = 0;
         foreach (Vendor::all() as $vendor) {
-            if (isset($rows[$vendor->slug]) && self::apply($vendor, $rows[$vendor->slug], false)) {
+            if (isset($rows[$vendor->slug]) && self::apply($vendor, $rows[$vendor->slug], false, true)) {
                 $vendor->saveQuietly();
                 $n++;
             }
@@ -51,11 +51,14 @@ final class VendorText
     }
 
     /** @param  array  $v  vendor dalam bentuk Catalog */
-    private static function apply(Vendor $vendor, array $v, bool $overwrite): bool
+    private static function apply(Vendor $vendor, array $v, bool $overwrite, bool $backfillSpecs = false): bool
     {
-        $specs = array_replace(Specs::filled($v), array_filter($vendor->specs ?? [], fn ($x) => $x !== null));
-        $vendor->specs = $specs;
-        $v['specs'] = $specs;
+        // Rincian yang kosong tidak diisi default di database (kosong = tidak tampil di Fasilitas) dan tidak
+        // disebut sebagai fakta di teks template. Isi massal (migrasi lama, seeder) tetap menyimpan default.
+        $given = array_filter($vendor->specs ?? [], fn ($x) => $x !== null);
+        // Teks template hanya memakai angka yang diisi (kecuali isi massal lama, yang mengisi default dulu).
+        $v['specs'] = $backfillSpecs ? array_replace(Specs::filled($v), $given) : $given;
+        $vendor->specs = $v['specs'];
         $empty = fn (string $col) => $overwrite || $vendor->{$col} === null;
 
         if ($empty('writeup')) {
@@ -63,9 +66,6 @@ final class VendorText
         }
         if ($empty('price_note')) {
             $vendor->price_note = P::priceNote($v);
-        }
-        if ($empty('included')) {
-            $vendor->included = array_map(fn ($i) => ['label' => $i[0], 'note' => $i[1]], Copy::included($v));
         }
         if ($empty('faqs')) {
             $vendor->faqs = Copy::faqs($v);

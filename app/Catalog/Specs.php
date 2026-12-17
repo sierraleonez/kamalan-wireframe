@@ -63,6 +63,14 @@ final class Specs
         return self::fields($v['cat'])[$key]['default'] ?? null;
     }
 
+    /** Nilai yang benar-benar diisi (tanpa default), atau null. Dipakai untuk teks yang tidak boleh menyebut angka yang belum dikonfirmasi. */
+    public static function given(array $v, string $key): int|float|null
+    {
+        $value = $v['specs'][$key] ?? null;
+
+        return is_numeric($value) ? $value + 0 : null;
+    }
+
     /** Rincian lengkap untuk disimpan: nilai yang ada + default untuk yang belum diisi. */
     public static function filled(array $v): array
     {

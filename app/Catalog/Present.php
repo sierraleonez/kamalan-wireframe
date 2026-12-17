@@ -58,9 +58,13 @@ final class Present
         $area = Catalog::area($v['area'])['name'];
 
         return match ($v['cat']) {
-            'venue' => $v['cateringBebas']
-                ? 'Sewa venue '.self::num(Specs::get($v, 'duration_hours')).' jam, belum termasuk catering dan dekorasi'
-                : 'Sewa venue '.self::num(Specs::get($v, 'duration_hours')).' jam, belum termasuk dekorasi; catering dari rekanan dihitung terpisah',
+            'venue' => ($hours = Specs::given($v, 'duration_hours')) !== null
+                ? ($v['cateringBebas']
+                    ? 'Sewa venue '.self::num($hours).' jam, belum termasuk catering dan dekorasi'
+                    : 'Sewa venue '.self::num($hours).' jam, belum termasuk dekorasi; catering dari rekanan dihitung terpisah')
+                : ($v['cateringBebas']
+                    ? 'Belum termasuk catering dan dekorasi'
+                    : 'Belum termasuk dekorasi; catering dari rekanan dihitung terpisah'),
             'catering' => 'Per pax untuk menu standar, belum termasuk stall tambahan',
             'eo' => 'Jasa koordinasi, belum termasuk venue dan vendor lain',
             'souvenir' => 'Per pcs untuk desain standar, belum termasuk kemasan khusus dan ongkos kirim',
@@ -71,7 +75,9 @@ final class Present
     public static function capText(array $v, string $type): string
     {
         if ($v['cat'] === 'souvenir') {
-            return 'min. '.self::num(Specs::get($v, 'min_order')).' pcs';
+            $min = Specs::given($v, 'min_order');
+
+            return $min === null ? '' : 'min. '.self::num($min).' pcs';
         }
         [$min, $max] = [$v['cap'][0] ?? null, $v['cap'][1] ?? null];
         if ($min === null && $max === null) {

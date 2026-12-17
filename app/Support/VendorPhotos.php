@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Vendor;
 use App\Models\VendorPhoto;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use RuntimeException;
@@ -34,10 +35,12 @@ final class VendorPhotos
     public static function addUpload(Vendor $vendor, string $uploadPath): VendorPhoto
     {
         $disk = ImageStore::disk();
+        $bytes = $disk->get($uploadPath);
         try {
-            return self::addBytes($vendor, $disk->get($uploadPath));
+            return self::addBytes($vendor, $bytes);
         } finally {
-            $disk->delete($uploadPath);
+            // Di dalam transaksi: file baru dibuang setelah commit, jadi kalau di-rollback unggahan masih bisa dipakai ulang.
+            DB::afterCommit(fn () => $disk->delete($uploadPath));
         }
     }
 
@@ -62,10 +65,11 @@ final class VendorPhotos
                 $jobs[] = [basename($file), fn () => self::addUpload($vendor, $file)];
             } elseif ($file instanceof TemporaryUploadedFile && $file->exists()) {
                 $jobs[] = [$file->getClientOriginalName(), function () use ($vendor, $file) {
+                    $bytes = $file->get();
                     try {
-                        return self::addBytes($vendor, $file->get());
+                        return self::addBytes($vendor, $bytes);
                     } finally {
-                        $file->delete();
+                        DB::afterCommit(fn () => $file->delete());
                     }
                 }];
             }

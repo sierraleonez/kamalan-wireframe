@@ -467,7 +467,7 @@ final class Pages
             'occasions' => $occasions,
             'active' => $type,
             'includedNote' => 'Rincian dari pengelola, per September 2026.',
-            'included' => $v['included'] ?? Copy::included($v),
+            'facilities' => Copy::facilities($v),
             'location' => Copy::locationLine($v),
             'mapLabel' => P::place($v),
             'address' => $v['address'],

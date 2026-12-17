@@ -86,10 +86,18 @@ class AdminTest extends TestCase
         $this->get('/perayaan/venue/ballroom-kebayoran')->assertOk();
     }
 
-    /** Hanya isian wajib: nama, slug, kategori, area, jenis acara, alamat, harga, WhatsApp, dan foto. */
+    /** Sorotan yang wajib untuk venue. */
+    private function highlights(array $extra = []): array
+    {
+        return array_replace(['open_from' => '08:00', 'open_to' => '22:00', 'cap_max' => 300, 'setting' => 'both', 'specs' => ['duration_hours' => 6]], $extra);
+    }
+
+    /** Hanya isian wajib: nama, slug, kategori, area, jenis acara, alamat, harga, WhatsApp, foto (dan Sorotan untuk venue). */
     private function requiredOnly(array $extra = []): array
     {
-        return array_replace([
+        $venue = ($extra['category_id'] ?? Category::where('slug', 'venue')->value('id')) === Category::where('slug', 'venue')->value('id');
+
+        return array_replace($venue ? $this->highlights() : [], [
             'name' => 'Pendopo Cipete', 'slug' => 'pendopo-cipete', 'category_id' => Category::where('slug', 'venue')->value('id'), 'area_id' => 1,
             'occasions' => [Occasion::where('slug', 'wedding')->value('id')],
             'address' => 'Jl. Cipete Raya No. 12, Jakarta Selatan', 'price' => 30, 'wa' => '628120001111',
@@ -101,7 +109,7 @@ class AdminTest extends TestCase
     {
         Livewire::test(CreateVendor::class)
             ->fillForm($this->requiredOnly([
-                'hood' => 'Cilandak', 'cap_min' => 100, 'cap_max' => 250, 'setting' => 'both',
+                'hood' => 'Cilandak', 'cap_min' => 100, 'cap_max' => 250, 'setting' => 'both', 'specs' => ['duration_hours' => 6],
             ]))
             ->call('create')
             ->assertHasNoFormErrors();
@@ -111,7 +119,7 @@ class AdminTest extends TestCase
         $this->assertNotNull($v->faqs);
         $this->assertSame(6, $v->specs['duration_hours']);
         $this->assertCount(1, $v->vendorPhotos);
-        $this->get('/wedding/venue/pendopo-cipete')->assertOk()->assertSee('Pendopo Cipete')->assertSee('Boleh bawa catering sendiri?')
+        $this->get('/wedding/venue/pendopo-cipete')->assertOk()->assertSee('Pendopo Cipete')->assertSee('Kalau hujan bagaimana?')->assertDontSee('Boleh bawa catering sendiri?')
             ->assertSee('Jl. Cipete Raya No. 12, Jakarta Selatan');
         $this->get('/go/'.$v->ref.'?t=wedding&p=DETAIL')->assertRedirectContains('wa.me/628120001111');
     }
@@ -134,7 +142,7 @@ class AdminTest extends TestCase
         $v = Vendor::where('slug', 'minimal-'.$cat)->sole();
         $this->assertSame('', $v->hood);
         $this->assertNull($v->cap_min);
-        $this->assertNull($v->setting);
+        $this->assertSame($cat === 'venue' ? 'both' : null, $v->setting);
 
         // Halaman yang menampilkan vendor, dan halaman yang menyaringnya (kapasitas/suasana kosong: tersaring, tanpa galat).
         $shown = ['/wedding/'.$cat.'/minimal-'.$cat, '/wedding/'.$cat.'/jakarta-selatan'];
@@ -171,7 +179,8 @@ class AdminTest extends TestCase
             ->fillForm(['name' => 'Kosong', 'category_id' => Category::where('slug', 'venue')->value('id')])
             ->call('create')
             ->assertHasFormErrors(['area_id' => 'required', 'occasions' => 'required', 'price' => 'required', 'wa' => 'required', 'address' => 'required', 'new_photos' => 'required'])
-            ->assertHasNoFormErrors(['hood', 'cap_min', 'cap_max', 'setting']);
+            ->assertHasFormErrors(['open_from' => 'required', 'open_to' => 'required', 'cap_max' => 'required', 'setting' => 'required', 'specs.duration_hours' => 'required'])
+            ->assertHasNoFormErrors(['hood', 'cap_min']);
     }
 
     public function test_vendor_is_not_created_when_no_photo_can_be_saved(): void
@@ -211,7 +220,7 @@ class AdminTest extends TestCase
         $v = Vendor::where('slug', 'pendopo-cipete')->sole();
         $this->assertSame("Tulisan saya sendiri.\n\nParagraf kedua.", $v->writeup);
         $this->assertSame([['q' => 'Ada parkir?', 'a' => 'Ada, luas.']], $v->faqs);
-        $this->assertNotEmpty($v->included, 'yang dikosongkan diisi template');
+        $this->assertEmpty($v->included, 'Fasilitas bebas tidak diisi template');
         $this->assertNotEmpty($v->price_note);
         $this->get('/wedding/venue/pendopo-cipete')->assertSee('Tulisan saya sendiri.')->assertSee('Ada parkir?')->assertDontSee('Boleh bawa catering sendiri?');
     }
@@ -286,9 +295,9 @@ class AdminTest extends TestCase
             ->assertFormFieldIsVisible('specs.delivery_days')->assertFormFieldIsHidden('specs.setup_hours');
     }
 
-    public function test_venue_duration_updates_facts_and_rewrite_updates_text(): void
+    public function test_venue_minimum_hours_updates_facts_and_rewrite_updates_text(): void
     {
-        $this->get('/wedding/venue/ballroom-kebayoran')->assertSee('Sewa 6 jam');
+        $this->get('/wedding/venue/ballroom-kebayoran')->assertSee('Sewa venue 6 jam');
 
         Livewire::test(EditVendor::class, ['record' => 104])
             ->fillForm(['specs.duration_hours' => 8])
@@ -296,11 +305,11 @@ class AdminTest extends TestCase
             ->assertHasNoFormErrors();
 
         // Fakta langsung ikut; teks yang sudah disalin tetap sampai ditulis ulang.
-        $this->get('/wedding/venue/ballroom-kebayoran')->assertSee('8 jam')->assertSee('Sewa 6 jam');
+        $this->get('/wedding/venue/ballroom-kebayoran')->assertSeeInOrder(['Minimum jam sewa', '8 jam'])->assertSee('Sewa venue 6 jam');
 
         Livewire::test(EditVendor::class, ['record' => 104])->callAction('regenerate');
 
-        $this->get('/wedding/venue/ballroom-kebayoran')->assertSee('Sewa 8 jam')->assertDontSee('Sewa 6 jam');
+        $this->get('/wedding/venue/ballroom-kebayoran')->assertSee('Sewa venue 8 jam')->assertDontSee('Sewa venue 6 jam');
     }
 
     public function test_page_text_edits_show_on_the_site(): void
