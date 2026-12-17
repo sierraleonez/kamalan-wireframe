@@ -270,6 +270,11 @@ final class Catalog
             'hero' => $heroSlides[0] ?? null,
             'occasions' => array_filter($occasions->mapWithKeys(fn ($o) => [$o->slug => $photo($o)])->all()),
             'categories' => array_filter($categories->mapWithKeys(fn ($c) => [$c->slug => $photo($c)])->all()),
+            // Banner carousel di halaman daftar vendor per kategori; kategori tanpa foto tidak ada di sini.
+            'categoryHeroes' => array_filter($categories->mapWithKeys(fn ($c) => [$c->slug => [
+                'slides' => array_map(fn ($s) => ['url' => ImageStore::url($s['image']), 'alt' => $s['alt']], HeroSlides::fromJson($c->hero_slides ?? null)),
+                'interval' => HeroSlides::clampInterval($c->hero_interval ?? null),
+            ]])->all(), fn ($h) => $h['slides'] !== []),
         ];
 
         // Pilihan beranda (admin → Konten beranda): id tersimpan sebagai JSON, di sini jadi slug.

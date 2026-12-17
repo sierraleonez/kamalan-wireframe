@@ -7,7 +7,10 @@ use App\Filament\Support\PhotoField;
 use App\Models\Category;
 use BackedEnum;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use App\Support\HeroSlides;
+use App\Support\ImageStore;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -49,6 +52,18 @@ class CategoryResource extends Resource
             Section::make('Foto')
                 ->description('Kotak kategori di beranda dan di beranda tiap jenis acara. Dipotong persegi panjang pendek, jadi pilih foto yang objeknya di tengah. Tanpa foto, tampil ikon.')
                 ->components(PhotoField::make()),
+            Section::make('Banner')
+                ->description('Foto lebar di bagian atas halaman daftar vendor kategori ini (semua jenis acara). Satu foto tampil diam; lebih dari satu berganti otomatis dengan panah dan titik. Tanpa foto, tidak ada banner. Pilih foto landscape, minimal 1600 px lebarnya; sisi atas-bawah dipotong (rasio sekitar 21:7).')
+                ->components([
+                    Repeater::make('hero_slides')->label('Foto banner')
+                        ->schema(PhotoField::make('', true))
+                        ->reorderable()->collapsible()->maxItems(HeroSlides::MAX)->defaultItems(0)
+                        ->itemLabel(fn (array $state) => filled($state['image_alt'] ?? null) ? $state['image_alt'] : 'Foto')
+                        ->addActionLabel('Tambah foto'),
+                    TextInput::make('hero_interval')->label('Ganti foto tiap')
+                        ->numeric()->integer()->minValue(2)->maxValue(30)->suffix('detik')->default(HeroSlides::DEFAULT_INTERVAL)->required()
+                        ->helperText('Carousel berhenti sebentar saat kursor di atas foto. Pengunjung yang mematikan animasi di perangkatnya tidak melihat pergantian otomatis.'),
+                ]),
         ]);
     }
 
@@ -66,8 +81,69 @@ class CategoryResource extends Resource
                 TextColumn::make('vendors_count')->label('Vendor')->counts('vendors'),
             ])
             ->recordActions([
-                EditAction::make()->mutateDataUsing(fn (array $data, Category $record) => PhotoField::apply($data, 'kategori-'.$record->slug, 500, $record->image)),
+                EditAction::make()
+                    ->mutateRecordDataUsing(fn (array $data) => [
+                        'hero_slides' => array_map(fn ($s) => ['image' => $s['image'], 'image_url' => null, 'image_alt' => $s['alt']], HeroSlides::fromJson($data['hero_slides'] ?? null)),
+                        'hero_interval' => HeroSlides::clampInterval($data['hero_interval'] ?? null),
+                    ] + $data)
+                    ->mutateDataUsing(fn (array $data, Category $record) => self::saveCategory($data, $record))
+                    ->after(fn () => self::pruneStale()),
             ]);
+    }
+
+    /** File lama yang boleh dihapus setelah rekaman tersimpan (diisi saveBanner, dipakai ->after()). */
+    private static array $staleFiles = [];
+
+    /**
+     * Foto kategori + banner: yang sudah tersimpan tidak diproses ulang; unggahan atau link baru jadi WebP.
+     * Tidak ada yang dihapus di sini: kalau salah satu foto gagal (Halt), file baru yang sudah dibuat dibuang
+     * dan rekaman tetap menunjuk file lama yang utuh. File lama dihapus setelah simpan berhasil (pruneStale).
+     */
+    private static function saveCategory(array $data, Category $record): array
+    {
+        $oldMain = $record->image;
+        $oldSlides = array_column(HeroSlides::fromJson($record->hero_slides), 'image');
+        $created = [];
+        try {
+            $data = PhotoField::apply($data, 'kategori-'.$record->slug, 500, $oldMain, false);
+            if ($data['image'] && $data['image'] !== $oldMain) {
+                $created[] = $data['image'];
+            }
+            $slides = [];
+            foreach ($data['hero_slides'] ?? [] as $item) {
+                $path = PhotoField::path($item['image'] ?? null);
+                $keep = in_array($path, $oldSlides, true) ? $path : null;
+                $saved = PhotoField::apply($item, 'kategori-banner-'.$record->slug, 1600, $keep, false);
+                if ($saved['image'] && $saved['image'] !== $keep) {
+                    $created[] = $saved['image'];
+                }
+                if ($saved['image']) {
+                    $slides[] = ['image' => $saved['image'], 'alt' => (string) $saved['image_alt']];
+                }
+            }
+        } catch (\Throwable $e) {
+            foreach (array_diff($created, [$oldMain], $oldSlides) as $new) {
+                ImageStore::delete($new);
+            }
+            throw $e;
+        }
+        $data['hero_slides'] = $slides ?: null;
+        $data['hero_interval'] = HeroSlides::clampInterval($data['hero_interval'] ?? null);
+        // Berkas yang sama bisa dipakai beberapa foto (isi identik), jadi hapus hanya yang tak dipakai lagi.
+        self::$staleFiles = array_values(array_diff(
+            array_filter([$oldMain, ...$oldSlides]),
+            array_filter([$data['image'], ...array_column($slides, 'image')]),
+        ));
+
+        return $data;
+    }
+
+    private static function pruneStale(): void
+    {
+        foreach (self::$staleFiles as $path) {
+            ImageStore::delete($path);
+        }
+        self::$staleFiles = [];
     }
 
     public static function getPages(): array

@@ -57,9 +57,10 @@ final class PhotoField
 
     /**
      * Proses isian sebelum disimpan: link → unduh, unggahan baru → WebP, foto lama dihapus kalau diganti.
+     * Dengan $deleteOld = false, foto lama tidak disentuh (pemanggil menghapusnya setelah data tersimpan).
      * Mengembalikan data dengan 'image' berisi path akhir dan 'image_url' dibuang.
      */
-    public static function apply(array $data, string $name, int $maxWidth, ?string $old): array
+    public static function apply(array $data, string $name, int $maxWidth, ?string $old, bool $deleteOld = true): array
     {
         $new = self::path($data['image'] ?? null);
         $url = trim((string) ($data['image_url'] ?? ''));
@@ -76,7 +77,7 @@ final class PhotoField
             throw new Halt;
         }
 
-        if ($new !== $old) {
+        if ($deleteOld && $new !== $old) {
             ImageStore::delete($old);
         }
         unset($data['image_url']);

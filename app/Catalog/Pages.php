@@ -226,6 +226,7 @@ final class Pages
             'cat' => $cat,
             'area' => $area,
             'crumb' => P::crumb($crumb),
+            'banner' => Catalog::image('categoryHeroes', $cat),
             'eyebrow' => count($base).' '.mb_strtolower($catName).' · '.$where,
             'h1' => $h1Noun.' di '.$where,
             'intro' => $zero ? null : Copy::listingIntro($type, $cat, $area, count($base)),
