@@ -39,15 +39,15 @@ class ThemeToggleTest extends TestCase
 
     public function test_coming_soon_screen_has_the_button_and_script(): void
     {
-        \App\Models\Setting::query()->updateOrCreate(['key' => 'site.coming_soon'], ['value' => json_encode(['enabled' => true, 'title' => 'Segera', 'text' => 'Tunggu'])]);
-        \App\Catalog\Catalog::flush();
-        $html = $this->get('/?segera-hadir=1')->getContent();
-        if (str_contains($html, 'soon-copy')) {
-            $this->assertStringContainsString('data-theme-btn', $html);
-            $this->assertStringContainsString('kamalan-theme', $html);
-        } else {
-            $this->markTestSkipped('Layar Segera hadir tidak aktif lewat pengaturan ini.');
-        }
+        $this->actingAs(\App\Models\User::factory()->create());
+        \Livewire\Livewire::test(\App\Filament\Pages\ComingSoonSettings::class)
+            ->fillForm(['enabled' => true, 'title' => 'Sebentar lagi!', 'text' => 'Kami sedang bersiap.', 'launch' => ''])
+            ->call('save')->assertHasNoFormErrors();
+        auth()->logout();
+        $html = $this->get('/')->getContent();
+        $this->assertStringContainsString('soon-copy', $html);
+        $this->assertStringContainsString('data-theme-btn', $html);
+        $this->assertStringContainsString('kamalan-theme', $html);
     }
 
     public function test_every_dark_rule_is_guarded_by_media_and_has_a_forced_dark_twin(): void

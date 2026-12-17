@@ -35,6 +35,7 @@
     if (e.target.closest && e.target.closest('[data-theme-btn]')) { window.kamalanTheme.set(NEXT[get()]); sync(); }
   });
   d.addEventListener('DOMContentLoaded', sync);
-  d.addEventListener('livewire:navigated', sync);
+  d.addEventListener('livewire:navigating', function (e) { e.detail.onSwap(function () { apply(get()); sync(); }); });
+  d.addEventListener('livewire:navigated', function () { apply(get()); sync(); });
 })(document);
 </script>
