@@ -27,6 +27,15 @@ class CategoryBannerTest extends TestCase
         return ['image' => ['f'.$name => UploadedFile::fake()->image($name.'.jpg', 1800 + strlen($alt) * 10, 700)], 'image_url' => null, 'image_alt' => $alt];
     }
 
+    private function png(int $w, int $h): string
+    {
+        $im = imagecreatetruecolor($w, $h);
+        ob_start();
+        imagepng($im);
+
+        return ob_get_clean();
+    }
+
     private function save(Category $c, array $slides, int $interval = 4): void
     {
         Livewire::test(ManageCategories::class)
@@ -116,19 +125,26 @@ class CategoryBannerTest extends TestCase
         $venue->update(['image' => $main]);
         $slide = $venue->fresh()->hero_slides[0]['image'];
 
-        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response('nope', 404)]);
-        $form = Livewire::test(ManageCategories::class)->mountTableAction('edit', $venue);
-        $keys = array_keys($form->get('mountedActions.0.data.hero_slides'));
-        $form->set('mountedActions.0.data.hero_slides.'.$keys[0].'.image_alt', 'Diubah')
-            ->set('mountedActions.0.data.hero_slides.new', ['image' => [], 'image_url' => 'https://example.test/x.jpg', 'image_alt' => 'Rusak'])
-            ->set('mountedActions.0.data.image', [])
-            ->callMountedTableAction();
+        \Illuminate\Support\Facades\Http::fake([
+            'example.test/good.png' => \Illuminate\Support\Facades\Http::response($this->png(900, 600), 200),
+            '*' => \Illuminate\Support\Facades\Http::response('nope', 404),
+        ]);
+        Livewire::test(ManageCategories::class)->callTableAction('edit', $venue, data: [
+            'image' => null, 'image_url' => 'https://example.test/good.png', 'image_alt' => 'y', 'hero_interval' => 5,
+            'hero_slides' => [
+                'k' => ['image' => ['u' => $slide], 'image_url' => null, 'image_alt' => 'Diubah'],
+                'new' => ['image' => [], 'image_url' => 'https://example.test/x.jpg', 'image_alt' => 'Rusak'],
+            ],
+        ]);
 
         $venue->refresh();
         $this->assertSame($main, $venue->image);
         $this->assertSame([['image' => $slide, 'alt' => 'Ballroom']], $venue->hero_slides);
         Storage::disk('public')->assertExists([$main, $slide]);
-        $this->assertCount(2, Storage::disk('public')->allFiles(ImageStore::DIR));
+        // Filament's own raw upload (content/uploads/*) is not ours to clean; media:prune handles it. Everything else is original.
+        $files = array_values(array_filter(Storage::disk('public')->allFiles(ImageStore::DIR), fn ($f) => ! str_starts_with($f, ImageStore::DIR.'/uploads/')));
+        $this->assertEqualsCanonicalizing([$main, $slide], $files);
+        $this->assertSame([], array_values(array_filter($files, fn ($f) => str_contains($f, 'kategori-venue-') && $f !== $main)));
     }
 
     public function test_identical_duplicate_slide_survives_when_other_copy_is_removed(): void

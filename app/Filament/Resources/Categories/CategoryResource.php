@@ -7,7 +7,6 @@ use App\Filament\Support\PhotoField;
 use App\Models\Category;
 use BackedEnum;
 use Filament\Actions\EditAction;
-use Filament\Support\Exceptions\Halt;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use App\Support\HeroSlides;
@@ -122,7 +121,7 @@ class CategoryResource extends Resource
                     $slides[] = ['image' => $saved['image'], 'alt' => (string) $saved['image_alt']];
                 }
             }
-        } catch (Halt $e) {
+        } catch (\Throwable $e) {
             foreach (array_diff($created, [$oldMain], $oldSlides) as $new) {
                 ImageStore::delete($new);
             }
