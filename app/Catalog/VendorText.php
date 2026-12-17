@@ -53,11 +53,12 @@ final class VendorText
     /** @param  array  $v  vendor dalam bentuk Catalog */
     private static function apply(Vendor $vendor, array $v, bool $overwrite, bool $backfillSpecs = false): bool
     {
-        // Rincian yang kosong tidak diisi default di database (kosong = tidak tampil di Fasilitas); default hanya
-        // dipakai untuk membentuk teks template. Isi massal (migrasi lama, seeder) tetap menyimpan default.
+        // Rincian yang kosong tidak diisi default di database (kosong = tidak tampil di Fasilitas) dan tidak
+        // disebut sebagai fakta di teks template. Isi massal (migrasi lama, seeder) tetap menyimpan default.
         $given = array_filter($vendor->specs ?? [], fn ($x) => $x !== null);
-        $v['specs'] = array_replace(Specs::filled($v), $given);
-        $vendor->specs = $backfillSpecs ? $v['specs'] : $given;
+        // Teks template hanya memakai angka yang diisi (kecuali isi massal lama, yang mengisi default dulu).
+        $v['specs'] = $backfillSpecs ? array_replace(Specs::filled($v), $given) : $given;
+        $vendor->specs = $v['specs'];
         $empty = fn (string $col) => $overwrite || $vendor->{$col} === null;
 
         if ($empty('writeup')) {

@@ -104,15 +104,15 @@ class VendorHighlightsTest extends TestCase
     {
         $this->venue()->update(['open_from' => '08:00', 'open_to' => '22:30', 'cap_min' => 100, 'cap_max' => 450, 'setting' => 'both', 'specs' => ['duration_hours' => 5]]);
         $this->assertSame([
-            ['Jam operasional', '08.00–22.30'], ['Kapasitas maksimal', '450 orang'], ['Tipe', 'Indoor + outdoor'], ['Minimum jam sewa', '5 jam'],
+            ['Jam operasional', '08.00–22.30'], ['Kapasitas', '100–450 orang'], ['Tipe', 'Indoor + outdoor'], ['Minimum jam sewa', '5 jam'],
         ], $this->facts());
 
-        // Hanya yang terisi: tanpa jam operasional dan tanpa jam sewa, tanpa baris kosong; cap_min tidak ikut.
+        // Hanya yang terisi: tanpa jam operasional dan tanpa jam sewa, tanpa baris kosong.
         $this->venue()->update(['open_from' => null, 'open_to' => null, 'specs' => []]);
-        $this->assertSame([['Kapasitas maksimal', '450 orang'], ['Tipe', 'Indoor + outdoor']], $this->facts());
+        $this->assertSame([['Kapasitas', '100–450 orang'], ['Tipe', 'Indoor + outdoor']], $this->facts());
 
-        // Jam operasional baru tampil kalau dari dan sampai sama-sama ada.
-        $this->venue()->update(['open_from' => '08:00']);
+        // Hanya kapasitas maksimal: "Kapasitas maksimal". Jam operasional baru tampil kalau dari dan sampai sama-sama ada.
+        $this->venue()->update(['open_from' => '08:00', 'cap_min' => null]);
         $this->assertSame([['Kapasitas maksimal', '450 orang'], ['Tipe', 'Indoor + outdoor']], $this->facts());
     }
 
@@ -123,7 +123,7 @@ class VendorHighlightsTest extends TestCase
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertSame([['Jam operasional', '07.30–23.00'], ['Kapasitas maksimal', '250 orang'], ['Tipe', 'Outdoor'], ['Minimum jam sewa', '4 jam']], $this->facts());
+        $this->assertSame([['Jam operasional', '07.30–23.00'], ['Kapasitas', '100–250 orang'], ['Tipe', 'Outdoor'], ['Minimum jam sewa', '4 jam']], $this->facts());
     }
 
     public function test_non_venue_without_highlights_keeps_its_category_facts(): void
@@ -136,7 +136,46 @@ class VendorHighlightsTest extends TestCase
         $this->assertNotContains('Jam operasional', array_column($before, 0));
 
         $vendor->update(['open_from' => '10:00', 'open_to' => '23:00']);
-        $this->assertSame([['Jam operasional', '10.00–23.00']], $this->facts('/wedding/hiburan/'.$slug));
+        // Dengan sorotan: sorotan dulu, lalu fakta bawaan kategori.
+        $after = $this->facts('/wedding/hiburan/'.$slug);
+        $this->assertSame(['Jam operasional', '10.00–23.00'], $after[0]);
+        $this->assertSame($before, array_slice($after, 1));
+    }
+
+    public function test_catering_and_eo_keep_their_category_facts_next_to_the_highlights(): void
+    {
+        // Vendor demo punya cap_max; sebelumnya itu menghapus Halal dan Minimum dari kotak fakta.
+        $catering = Vendor::where('slug', 'boga-mahardika')->sole();
+        $catering->update(['cap_min' => 150, 'cap_max' => 1000, 'halal' => true]);
+        $facts = $this->facts('/wedding/catering/boga-mahardika');
+        $this->assertSame(['Kapasitas', '150–1.000 pax'], $facts[0]);
+        $this->assertContains(['Halal', 'Bersertifikat'], $facts);
+        $this->assertNotContains('Minimum', array_column($facts, 0), 'sudah tercakup rentang kapasitas');
+        $this->assertNotContains('Maksimum', array_column($facts, 0));
+
+        $catering->update(['cap_min' => null]);
+        $facts = $this->facts('/wedding/catering/boga-mahardika');
+        $this->assertSame(['Kapasitas maksimal', '1.000 pax'], $facts[0]);
+        $this->assertContains(['Halal', 'Bersertifikat'], $facts);
+        $this->assertNotContains('Maksimum', array_column($facts, 0));
+
+        $eo = Vendor::where('slug', 'gita-event')->sole();
+        $eo->update(['cap_min' => null, 'cap_max' => 800, 'av' => true, 'pkp' => true]);
+        $facts = $this->facts('/wedding/eo/gita-event');
+        $this->assertSame(['Kapasitas maksimal', '800 orang'], $facts[0]);
+        $this->assertContains(['Sound & lighting', 'Milik sendiri'], $facts);
+        $this->assertContains(['Faktur pajak', 'Bisa'], $facts);
+        $this->assertNotContains('Skala acara', array_column($facts, 0));
+    }
+
+    public function test_overnight_hours_render_as_entered(): void
+    {
+        Livewire::test(EditVendor::class, ['record' => 104])
+            ->fillForm(['open_from' => '22:00', 'open_to' => '02:00'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertContains(['Jam operasional', '22.00–02.00'], $this->facts());
     }
 
     // ---- Fasilitas ---------------------------------------------------------
@@ -237,6 +276,9 @@ class VendorHighlightsTest extends TestCase
         $done = $this->venue();
         // Vendor demo semuanya belum lengkap; lengkapi semua dulu, lalu bolongi tiga.
         Vendor::query()->update(['address' => 'Jl. Contoh No. 1']);
+        Vendor::whereHas('category', fn ($q) => $q->where('slug', 'venue'))->get()->each->update([
+            'open_from' => '08:00', 'open_to' => '22:00', 'setting' => 'indoor', 'cap_max' => 300, 'specs' => ['duration_hours' => 6],
+        ]);
         VendorPhoto::insert(Vendor::whereDoesntHave('vendorPhotos')->pluck('id')->map(fn ($id) => ['vendor_id' => $id, 'path' => 'content/vendors/'.$id.'/seed', 'width' => 900, 'height' => 600, 'sort' => 1])->all());
         [$a, $b, $c] = Vendor::where('id', '!=', 104)->orderBy('id')->limit(3)->pluck('id')->all();
         $noAddress = Vendor::findOrFail($a);
@@ -257,6 +299,17 @@ class VendorHighlightsTest extends TestCase
             ->assertTableColumnStateSet('incomplete', true, $noBoth);
 
         $this->assertSame([], VendorResource::missing($done->loadCount('vendorPhotos')));
+
+        // Venue: Sorotan wajib yang kosong juga membuatnya "belum lengkap" (daftar dan filter sejalan).
+        $done->update(['open_from' => null, 'setting' => null, 'cap_max' => null, 'specs' => []]);
+        $this->assertSame(['jam operasional', 'kapasitas maksimal', 'tipe', 'minimum jam sewa'], VendorResource::missing($done->fresh()->loadCount('vendorPhotos')));
+        Livewire::test(ListVendors::class)->filterTable('incomplete', true)->assertCanSeeTableRecords([$done, $noAddress])->assertCountTableRecords(4);
+        $done->update(['open_from' => '08:00', 'setting' => 'indoor', 'cap_max' => 300, 'specs' => ['duration_hours' => 6]]);
+        Livewire::test(ListVendors::class)->filterTable('incomplete', true)->assertCountTableRecords(3);
+        $done->update(['specs' => ['corkage' => 25]]);   // tanpa minimum jam sewa saja
+        $this->assertSame(['minimum jam sewa'], VendorResource::missing($done->fresh()->loadCount('vendorPhotos')));
+        Livewire::test(ListVendors::class)->filterTable('incomplete', true)->assertCountTableRecords(4);
+        $done->update(['specs' => ['duration_hours' => 6]]);
         $this->assertSame(['alamat'], VendorResource::missing($noAddress->loadCount('vendorPhotos')));
         $this->assertSame(['foto'], VendorResource::missing($noPhoto->loadCount('vendorPhotos')));
         $this->assertSame(['alamat', 'foto'], VendorResource::missing($noBoth->loadCount('vendorPhotos')));
@@ -355,5 +408,75 @@ class VendorHighlightsTest extends TestCase
     {
         return array_replace(['name' => 'Sorot Baru', 'slug' => 'sorot-baru', 'category_id' => Category::where('slug', 'hiburan')->value('id'), 'area_id' => 1,
             'occasions' => [Occasion::where('slug', 'wedding')->value('id')], 'address' => 'Jl. Sorot 1', 'price' => 10, 'wa' => '628120001111'], $extra);
+    }
+
+    // ---- Rincian kosong tidak jadi fakta -------------------------------------
+
+    public function test_new_vendor_with_blank_specs_states_no_unconfirmed_figures(): void
+    {
+        Livewire::test(CreateVendor::class)
+            ->fillForm($this->newVendorData(['category_id' => Category::where('slug', 'venue')->value('id'), 'open_from' => '08:00', 'open_to' => '22:00',
+                'cap_max' => 300, 'setting' => 'indoor', 'specs' => ['duration_hours' => 6], 'new_photos' => [UploadedFile::fake()->image('a.jpg', 800, 600)]]))
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $v = Vendor::where('slug', 'sorot-baru')->sole();
+        $this->assertSame(['duration_hours' => 6], $v->specs);
+        $texts = $v->price_note.' '.json_encode($v->faqs, JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Sewa venue 6 jam', $v->price_note);
+        $this->assertStringNotContainsString('DP', $texts);
+        $this->assertStringNotContainsString('25 rb', $texts);
+        $this->assertStringNotContainsString('rb per pax', $texts);
+
+        // Tanpa minimum jam sewa pun, catatan harga tidak menyebut jam.
+        $page = $this->get('/wedding/venue/sorot-baru')->assertOk();
+        $this->assertStringNotContainsString('DP ', strip_tags($page->getContent()));
+        $this->assertSame([], $this->facilities('/wedding/venue/sorot-baru'));
+    }
+
+    public function test_texts_skip_lines_for_blank_specs_but_backfilled_vendors_are_unchanged(): void
+    {
+        $row = ['specs' => [], 'cat' => 'souvenir'] + Catalog::vendor('ballroom-kebayoran');
+        $this->assertSame('', Present::capText($row, 'wedding'));
+        $this->assertSame(['Pengiriman'], array_column(\App\Catalog\Copy::facts(['cap' => null, 'setting' => null, 'hours' => null] + $row), 0));
+        $this->assertSame(['Bisa cetak nama dan tanggal acara?'], array_column(\App\Catalog\Copy::faqs($row), 'q'));
+
+        $row['specs'] = ['min_order' => 50, 'production_days' => 10];
+        $this->assertSame('min. 50 pcs', Present::capText($row, 'wedding'));
+        $this->assertContains('Berapa lama produksinya?', array_column(\App\Catalog\Copy::faqs($row), 'q'));
+    }
+
+    // ---- Daftar "Yang termasuk" lama -------------------------------------------
+
+    public function test_migration_clears_template_lists_and_keeps_hand_edited_ones(): void
+    {
+        $template = [
+            ['label' => 'Sewa 6 jam', 'note' => 'termasuk waktu loading dan bongkar'],
+            ['label' => 'Kapasitas', 'note' => '180 round table · 240 teater · 300 berdiri'],
+            ['label' => 'Sound system dan lighting dasar', 'note' => 'untuk band atau presentasi besar, bawa vendor AV'],
+            ['label' => 'Parkir 40 mobil', 'note' => 'ditambah 2 bus'],
+            ['label' => 'Catering dari 4 rekanan', 'note' => 'atau bawa sendiri dengan biaya 25 rb / pax'],
+            ['label' => 'Overtime Rp 3,6 jt / jam', 'note' => 'di luar 6 jam sewa'],
+        ];
+        $venue = $this->venue();
+        $venue->update(['cap_min' => 100, 'cap_max' => 300, 'price' => 45, 'av' => false, 'parkir' => 40, 'bus' => 2, 'catering_bebas' => false,
+            'specs' => ['duration_hours' => 6, 'corkage' => 25, 'overtime' => 3.6], 'included' => $template]);
+
+        $edited = Vendor::where('slug', 'boga-mahardika')->sole();
+        $edited->update(['included' => [['label' => 'Minimum 150 pax', 'note' => 'diedit tim']]]);
+        $other = Vendor::where('slug', 'gita-event')->sole();
+        $other->update(['included' => [['label' => 'Rapat teknis dan rundown', 'note' => 'dua kali sebelum hari-H']]]);   // tidak sama utuh
+        $stale = Vendor::where('slug', 'taman-cilandak')->sole();
+        $stale->update(['included' => $template]);   // template dari angka lain: tidak cocok
+
+        $migration = require database_path('migrations/2026_12_17_000004_clear_template_included_lists.php');
+        $migration->up();
+        $migration->up();   // aman diulang
+
+        $this->assertNull($venue->fresh()->getRawOriginal('included'));
+        $this->assertSame([['label' => 'Minimum 150 pax', 'note' => 'diedit tim']], $edited->fresh()->included);
+        $this->assertNotNull($other->fresh()->included);
+        $this->assertNotNull($stale->fresh()->included);
+        $this->get(self::PAGE)->assertDontSee('Sewa 6 jam');
     }
 }

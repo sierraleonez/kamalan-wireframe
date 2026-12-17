@@ -67,13 +67,30 @@ class VendorResource extends Resource
         return $occ ? url('/'.$occ->slug.'/'.$v->category->slug.'/'.$v->slug) : null;
     }
 
-    /** Yang belum diisi dan perlu dilengkapi tim: alamat dan foto (vendor lama belum punya). */
+    /**
+     * Yang belum diisi dan perlu dilengkapi tim: alamat, foto, dan untuk venue Sorotan yang wajib
+     * (vendor lama belum punya). Filter "Belum lengkap" (incompleteQuery) harus sejalan dengan ini.
+     */
     public static function missing(Vendor $v): array
     {
+        $venue = $v->category?->slug === 'venue';
+
         return array_values(array_filter([
             blank(trim((string) $v->address)) ? 'alamat' : null,
             ($v->vendor_photos_count ?? $v->vendorPhotos->count()) === 0 ? 'foto' : null,
+            $venue && (blank($v->open_from) || blank($v->open_to)) ? 'jam operasional' : null,
+            $venue && blank($v->cap_max) ? 'kapasitas maksimal' : null,
+            $venue && blank($v->setting) ? 'tipe' : null,
+            $venue && blank($v->specs['duration_hours'] ?? null) ? 'minimum jam sewa' : null,
         ]));
+    }
+
+    public static function incompleteQuery(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNull('address')->orWhere('address', '')->orWhereDoesntHave('vendorPhotos')
+            ->orWhere(fn (Builder $w) => $w->whereHas('category', fn (Builder $c) => $c->where('slug', 'venue'))
+                ->where(fn (Builder $x) => $x->whereNull('open_from')->orWhereNull('open_to')->orWhereNull('cap_max')
+                    ->orWhereNull('setting')->orWhere('setting', '')->orWhereNull('specs->duration_hours'))));
     }
 
     /** Kategori yang punya kapasitas (min/maks). */
@@ -387,7 +404,7 @@ class VendorResource extends Resource
                 SelectFilter::make('area')->label('Area')->relationship('area', 'name'),
                 SelectFilter::make('occasions')->label('Jenis acara')->relationship('occasions', 'name'),
                 Filter::make('incomplete')->label('Belum lengkap')->toggle()
-                    ->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q->whereNull('address')->orWhere('address', '')->orWhereDoesntHave('vendorPhotos'))),
+                    ->query(fn (Builder $query) => self::incompleteQuery($query)),
                 TernaryFilter::make('promoted')->label('Dipromosikan'),
                 SelectFilter::make('verification')->label('Verifikasi')
                     ->options(['active' => 'Verified', 'recheck' => 'Perlu dicek ulang (habis ≤ 30 hari)', 'none' => 'Belum Verified'])

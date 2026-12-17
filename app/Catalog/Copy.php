@@ -62,7 +62,7 @@ final class Copy
         if ($v['cat'] === 'souvenir') {
             return [
                 $v['name'].' membuat souvenir dari '.$place.'. Kami melihat langsung contoh produk dan kemasannya sebelum memasukkannya ke katalog.',
-                'Minimum pesan '.P::num(Specs::get($v, 'min_order')).' pcs dengan waktu produksi sekitar '.P::num(Specs::get($v, 'production_days')).' hari. Minta contoh fisik dan foto produk yang sudah jadi sebelum DP.',
+                self::souvenirTerms($v).'Minta contoh fisik dan foto produk yang sudah jadi sebelum DP.',
             ];
         }
 
@@ -74,14 +74,38 @@ final class Copy
         ];
     }
 
+    /** Kalimat minimum pesan dan waktu produksi souvenir, hanya dari angka yang diisi. */
+    private static function souvenirTerms(array $v): string
+    {
+        $min = Specs::given($v, 'min_order');
+        $days = Specs::given($v, 'production_days');
+        $parts = array_filter([$min !== null ? 'minimum pesan '.P::num($min).' pcs' : null, $days !== null ? 'waktu produksi sekitar '.P::num($days).' hari' : null]);
+
+        return $parts ? ucfirst(implode(' dengan ', $parts)).'. ' : '';
+    }
+
     /** Fakta ringkas untuk strip fakta: [label, nilai]. */
     public static function facts(array $v): array
     {
-        // Sorotan yang diisi admin menggantikan fakta bawaan; kalau belum ada yang diisi, fakta bawaan kategori dipakai.
-        if ($highlights = self::highlights($v)) {
+        // Venue: sorotan yang diisi admin menggantikan fakta bawaan. Kategori lain: sorotan lebih dulu, lalu fakta
+        // bawaan kategori (tanpa yang sudah dicakup sorotan kapasitas).
+        $highlights = self::highlights($v);
+        if ($highlights && $v['cat'] === 'venue') {
             return $highlights;
         }
+        if ($highlights) {
+            $hasCap = in_array('Kapasitas', array_column($highlights, 0), true) || in_array('Kapasitas maksimal', array_column($highlights, 0), true);
+            $dup = $hasCap ? ['Minimum', 'Maksimum', 'Skala acara'] : [];
+            $rest = array_values(array_filter(self::categoryFacts($v), fn ($f) => ! in_array($f[0], $dup, true)));
 
+            return array_merge($highlights, $rest);
+        }
+
+        return self::categoryFacts($v);
+    }
+
+    private static function categoryFacts(array $v): array
+    {
         [$min, $max] = [$v['cap'][0] ?? null, $v['cap'][1] ?? null];
 
         return match ($v['cat']) {
@@ -90,18 +114,18 @@ final class Copy
                     : ($min !== null ? ['Kapasitas', 'min. '.P::num($min)] : ($max !== null ? ['Kapasitas', 's.d. '.P::num($max)] : null)),
                 $v['setting'] ? ['Suasana', P::settingText($v['setting'])] : null,
                 ['Parkir', $v['parkir'].' mobil'],
-                ['Jam sewa', P::num(Specs::get($v, 'duration_hours')).' jam'],
+                Specs::given($v, 'duration_hours') !== null ? ['Jam sewa', P::num(Specs::given($v, 'duration_hours')).' jam'] : null,
             ])),
             'catering' => array_values(array_filter([
                 $min !== null ? ['Minimum', P::num($min).' pax'] : null,
                 $max !== null ? ['Maksimum', P::num($max).' pax'] : null,
                 ['Halal', $v['halal'] ? 'Bersertifikat' : 'Belum'],
             ])),
-            'souvenir' => [
-                ['Minimum pesan', P::num(Specs::get($v, 'min_order')).' pcs'],
-                ['Waktu produksi', '± '.P::num(Specs::get($v, 'production_days')).' hari'],
+            'souvenir' => array_values(array_filter([
+                Specs::given($v, 'min_order') !== null ? ['Minimum pesan', P::num(Specs::given($v, 'min_order')).' pcs'] : null,
+                Specs::given($v, 'production_days') !== null ? ['Waktu produksi', '± '.P::num(Specs::given($v, 'production_days')).' hari'] : null,
                 ['Pengiriman', 'Jabodetabek'],
-            ],
+            ])),
             'eo' => array_values(array_filter([
                 $max !== null ? ['Skala acara', 's.d. '.P::num($max)] : null,
                 ['Sound & lighting', $v['av'] ? 'Milik sendiri' : 'Sewa'],
@@ -110,9 +134,10 @@ final class Copy
             default => array_values(array_filter([
                 $v['hood'] !== '' ? ['Basis', $v['hood']] : null,
                 ['Area layanan', 'Jabodetabek'],
-                ['Durasi standar', Specs::range($v, 'duration_min', 'duration_max', 'jam')],
-                Specs::get($v, 'setup_hours') !== null ? ['Waktu pasang', P::num(Specs::get($v, 'setup_hours')).' jam'] : null,
-                Specs::get($v, 'delivery_days') !== null ? ['Hasil jadi', P::num(Specs::get($v, 'delivery_days')).' hari'] : null,
+                Specs::given($v, 'duration_min') !== null || Specs::given($v, 'duration_max') !== null
+                    ? ['Durasi standar', self::durationText($v)] : null,
+                Specs::given($v, 'setup_hours') !== null ? ['Waktu pasang', P::num(Specs::given($v, 'setup_hours')).' jam'] : null,
+                Specs::given($v, 'delivery_days') !== null ? ['Hasil jadi', P::num(Specs::given($v, 'delivery_days')).' hari'] : null,
             ])),
         };
     }
@@ -123,12 +148,14 @@ final class Copy
      */
     public static function highlights(array $v): array
     {
+        $min = $v['cap'][0] ?? null;
         $max = $v['cap'][1] ?? null;
         $hours = $v['specs']['duration_hours'] ?? null;
+        $unit = $v['cat'] === 'catering' ? ' pax' : ' orang';
 
         return array_values(array_filter([
             ($v['hours'] ?? null) ? ['Jam operasional', $v['hours']] : null,
-            $max !== null ? ['Kapasitas maksimal', P::num($max).($v['cat'] === 'catering' ? ' pax' : ' orang')] : null,
+            $max !== null ? ($min !== null ? ['Kapasitas', P::num($min).'–'.P::num($max).$unit] : ['Kapasitas maksimal', P::num($max).$unit]) : null,
             $v['setting'] ? ['Tipe', P::settingText($v['setting'])] : null,
             $hours ? ['Minimum jam sewa', P::num($hours).' jam'] : null,
         ]));
@@ -184,7 +211,7 @@ final class Copy
             if ($spec('duration_min') || $spec('duration_max')) {
                 $a = $spec('duration_min');
                 $b = $spec('duration_max');
-                $L[] = ['Durasi standar', ($a && $b ? self::range($a, $b) : ($a ? 'Mulai '.P::num($a) : 'Sampai '.P::num($b))).' jam, tambahan jam dihitung per jam'];
+                $L[] = ['Durasi standar', self::durationText($v).', tambahan jam dihitung per jam'];
             }
             $n('setup_hours') && $L[] = ['Waktu pasang', $n('setup_hours').' jam'];
             $n('delivery_days') && $L[] = ['Hasil jadi', 'Dalam '.$n('delivery_days').' hari'];
@@ -202,6 +229,15 @@ final class Copy
         }
 
         return $L;
+    }
+
+    /** "3–4 jam" dari angka yang diisi: dua-duanya, atau salah satu ("mulai", "sampai"). */
+    private static function durationText(array $v): string
+    {
+        $a = Specs::given($v, 'duration_min');
+        $b = Specs::given($v, 'duration_max');
+
+        return ($a !== null && $b !== null ? self::range($a, $b) : ($a !== null ? 'Mulai '.P::num($a) : 'Sampai '.P::num($b))).' jam';
     }
 
     private static function range(int|float $a, int|float $b): string
@@ -224,26 +260,30 @@ final class Copy
     public static function faqs(array $v): array
     {
         $area = Catalog::area($v['area'])['name'];
+        // Angka hanya dari rincian yang diisi; pertanyaan yang jawabannya butuh angka kosong dilewati.
+        $g = fn (string $k) => Specs::given($v, $k);
+        $dp = $g('dp_percent');
         $pairs = match ($v['cat']) {
             'venue' => [
-                ['Boleh bawa catering sendiri?', $v['cateringBebas'] ? 'Boleh, tanpa biaya tambahan.' : 'Boleh dengan biaya '.P::num(Specs::get($v, 'corkage')).' rb per pax. Tanpa biaya kalau memakai salah satu dari empat rekanan.'],
-                ['Berapa DP dan kapan pelunasan?', 'DP '.P::num(Specs::get($v, 'dp_percent')).'% untuk mengunci tanggal, pelunasan paling lambat 14 hari sebelum acara.'],
+                $v['cateringBebas'] ? ['Boleh bawa catering sendiri?', 'Boleh, tanpa biaya tambahan.']
+                    : ($g('corkage') !== null ? ['Boleh bawa catering sendiri?', 'Boleh dengan biaya '.P::num($g('corkage')).' rb per pax. Tanpa biaya kalau memakai salah satu dari empat rekanan.'] : null),
+                $dp !== null ? ['Berapa DP dan kapan pelunasan?', 'DP '.P::num($dp).'% untuk mengunci tanggal, pelunasan paling lambat 14 hari sebelum acara.'] : null,
                 ! $v['setting'] ? null : [$v['setting'] === 'indoor' ? 'Ada ruang transit?' : 'Kalau hujan bagaimana?', $v['setting'] === 'indoor'
                     ? ($v['transit'] ? 'Ada, satu ruang dengan kamar mandi.' : 'Tidak ada. Biasanya tamu utama memakai kamar hotel terdekat.')
                     : ($v['setting'] === 'both' ? 'Acara bisa pindah ke ruang dalam yang bersebelahan.' : 'Tidak ada area indoor yang muat seluruh tamu. Sebagian besar acara di sini memasang tenda dari awal.')],
             ],
             'catering' => [
-                ['Bisa tes rasa?', 'Bisa, gratis untuk '.P::num($tasting = (int) Specs::get($v, 'tasting_people')).' orang, bayar untuk orang '.($tasting === 2 ? 'ketiga' : 'ke-'.($tasting + 1)).' dan seterusnya.'],
+                $g('tasting_people') !== null ? ['Bisa tes rasa?', 'Bisa, gratis untuk '.P::num($tasting = (int) $g('tasting_people')).' orang, bayar untuk orang '.($tasting === 2 ? 'ketiga' : 'ke-'.($tasting + 1)).' dan seterusnya.'] : null,
                 ($v['cap'][0] ?? null) !== null ? ['Berapa minimum pesan?', 'Minimum '.P::num($v['cap'][0]).' pax.'] : null,
-                ['Termasuk pramusaji?', 'Termasuk, satu pramusaji untuk setiap '.P::num(Specs::get($v, 'waiter_ratio')).' tamu.'],
+                $g('waiter_ratio') !== null ? ['Termasuk pramusaji?', 'Termasuk, satu pramusaji untuk setiap '.P::num($g('waiter_ratio')).' tamu.'] : null,
             ],
             'souvenir' => [
                 ['Bisa cetak nama dan tanggal acara?', 'Bisa, termasuk satu kali revisi desain. Kirim nama, tanggal, dan warna tema lewat WhatsApp.'],
-                ['Berapa minimum pesan?', 'Minimum '.P::num(Specs::get($v, 'min_order')).' pcs.'],
-                ['Berapa lama produksinya?', 'Sekitar '.P::num(Specs::get($v, 'production_days')).' hari setelah desain disetujui dan DP '.P::num(Specs::get($v, 'dp_percent')).'% masuk. Pesan lebih awal menjelang musim nikah.'],
+                $g('min_order') !== null ? ['Berapa minimum pesan?', 'Minimum '.P::num($g('min_order')).' pcs.'] : null,
+                $g('production_days') !== null ? ['Berapa lama produksinya?', 'Sekitar '.P::num($g('production_days')).' hari setelah desain disetujui'.($dp !== null ? ' dan DP '.P::num($dp).'% masuk' : '').'. Pesan lebih awal menjelang musim nikah.'] : null,
             ],
             default => [
-                ['Berapa DP?', 'DP '.P::num(Specs::get($v, 'dp_percent')).'% saat tanda jadi.'],
+                $dp !== null ? ['Berapa DP?', 'DP '.P::num($dp).'% saat tanda jadi.'] : null,
                 ['Melayani di luar '.$area.'?', 'Ya, seluruh Jabodetabek. Transport dihitung terpisah.'],
                 ['Berapa lama sebelumnya harus pesan?', 'Idealnya 2–3 bulan sebelum acara.'],
             ],

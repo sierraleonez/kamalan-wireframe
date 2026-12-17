@@ -119,7 +119,7 @@ class AdminTest extends TestCase
         $this->assertNotNull($v->faqs);
         $this->assertSame(6, $v->specs['duration_hours']);
         $this->assertCount(1, $v->vendorPhotos);
-        $this->get('/wedding/venue/pendopo-cipete')->assertOk()->assertSee('Pendopo Cipete')->assertSee('Boleh bawa catering sendiri?')
+        $this->get('/wedding/venue/pendopo-cipete')->assertOk()->assertSee('Pendopo Cipete')->assertSee('Kalau hujan bagaimana?')->assertDontSee('Boleh bawa catering sendiri?')
             ->assertSee('Jl. Cipete Raya No. 12, Jakarta Selatan');
         $this->get('/go/'.$v->ref.'?t=wedding&p=DETAIL')->assertRedirectContains('wa.me/628120001111');
     }
