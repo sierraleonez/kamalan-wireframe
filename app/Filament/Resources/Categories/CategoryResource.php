@@ -7,6 +7,7 @@ use App\Filament\Support\PhotoField;
 use App\Models\Category;
 use BackedEnum;
 use Filament\Actions\EditAction;
+use Filament\Support\Exceptions\Halt;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use App\Support\HeroSlides;
@@ -86,29 +87,64 @@ class CategoryResource extends Resource
                         'hero_slides' => array_map(fn ($s) => ['image' => $s['image'], 'image_url' => null, 'image_alt' => $s['alt']], HeroSlides::fromJson($data['hero_slides'] ?? null)),
                         'hero_interval' => HeroSlides::clampInterval($data['hero_interval'] ?? null),
                     ] + $data)
-                    ->mutateDataUsing(fn (array $data, Category $record) => self::saveBanner(PhotoField::apply($data, 'kategori-'.$record->slug, 500, $record->image), $record)),
+                    ->mutateDataUsing(fn (array $data, Category $record) => self::saveCategory($data, $record))
+                    ->after(fn () => self::pruneStale()),
             ]);
     }
 
-    /** Foto banner: yang sudah tersimpan tidak diproses ulang; unggahan atau link baru jadi WebP; yang dibuang dihapus. */
-    private static function saveBanner(array $data, Category $record): array
+    /** File lama yang boleh dihapus setelah rekaman tersimpan (diisi saveBanner, dipakai ->after()). */
+    private static array $staleFiles = [];
+
+    /**
+     * Foto kategori + banner: yang sudah tersimpan tidak diproses ulang; unggahan atau link baru jadi WebP.
+     * Tidak ada yang dihapus di sini: kalau salah satu foto gagal (Halt), file baru yang sudah dibuat dibuang
+     * dan rekaman tetap menunjuk file lama yang utuh. File lama dihapus setelah simpan berhasil (pruneStale).
+     */
+    private static function saveCategory(array $data, Category $record): array
     {
-        $old = array_column(HeroSlides::fromJson($record->hero_slides), 'image');
-        $slides = [];
-        foreach ($data['hero_slides'] ?? [] as $item) {
-            $path = PhotoField::path($item['image'] ?? null);
-            $saved = PhotoField::apply($item, 'kategori-banner-'.$record->slug, 1600, in_array($path, $old, true) ? $path : null);
-            if ($saved['image']) {
-                $slides[] = ['image' => $saved['image'], 'alt' => (string) $saved['image_alt']];
+        $oldMain = $record->image;
+        $oldSlides = array_column(HeroSlides::fromJson($record->hero_slides), 'image');
+        $created = [];
+        try {
+            $data = PhotoField::apply($data, 'kategori-'.$record->slug, 500, $oldMain, false);
+            if ($data['image'] && $data['image'] !== $oldMain) {
+                $created[] = $data['image'];
             }
-        }
-        foreach (array_diff($old, array_column($slides, 'image')) as $removed) {
-            ImageStore::delete($removed);
+            $slides = [];
+            foreach ($data['hero_slides'] ?? [] as $item) {
+                $path = PhotoField::path($item['image'] ?? null);
+                $keep = in_array($path, $oldSlides, true) ? $path : null;
+                $saved = PhotoField::apply($item, 'kategori-banner-'.$record->slug, 1600, $keep, false);
+                if ($saved['image'] && $saved['image'] !== $keep) {
+                    $created[] = $saved['image'];
+                }
+                if ($saved['image']) {
+                    $slides[] = ['image' => $saved['image'], 'alt' => (string) $saved['image_alt']];
+                }
+            }
+        } catch (Halt $e) {
+            foreach (array_diff($created, [$oldMain], $oldSlides) as $new) {
+                ImageStore::delete($new);
+            }
+            throw $e;
         }
         $data['hero_slides'] = $slides ?: null;
         $data['hero_interval'] = HeroSlides::clampInterval($data['hero_interval'] ?? null);
+        // Berkas yang sama bisa dipakai beberapa foto (isi identik), jadi hapus hanya yang tak dipakai lagi.
+        self::$staleFiles = array_values(array_diff(
+            array_filter([$oldMain, ...$oldSlides]),
+            array_filter([$data['image'], ...array_column($slides, 'image')]),
+        ));
 
         return $data;
+    }
+
+    private static function pruneStale(): void
+    {
+        foreach (self::$staleFiles as $path) {
+            ImageStore::delete($path);
+        }
+        self::$staleFiles = [];
     }
 
     public static function getPages(): array

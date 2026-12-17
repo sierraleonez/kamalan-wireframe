@@ -107,4 +107,44 @@ class CategoryBannerTest extends TestCase
         Storage::disk('public')->assertExists($path);
         Storage::disk('public')->assertMissing(ImageStore::DIR.'/orphan.webp');
     }
+
+    public function test_failed_banner_link_keeps_previous_photos_on_disk_and_in_record(): void
+    {
+        $venue = Category::where('slug', 'venue')->sole();
+        $this->save($venue, ['a' => $this->slide('a', 'Ballroom')]);
+        Storage::disk('public')->put($main = ImageStore::DIR.'/kategori-venue-old.webp', 'x');
+        $venue->update(['image' => $main]);
+        $slide = $venue->fresh()->hero_slides[0]['image'];
+
+        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response('nope', 404)]);
+        $form = Livewire::test(ManageCategories::class)->mountTableAction('edit', $venue);
+        $keys = array_keys($form->get('mountedActions.0.data.hero_slides'));
+        $form->set('mountedActions.0.data.hero_slides.'.$keys[0].'.image_alt', 'Diubah')
+            ->set('mountedActions.0.data.hero_slides.new', ['image' => [], 'image_url' => 'https://example.test/x.jpg', 'image_alt' => 'Rusak'])
+            ->set('mountedActions.0.data.image', [])
+            ->callMountedTableAction();
+
+        $venue->refresh();
+        $this->assertSame($main, $venue->image);
+        $this->assertSame([['image' => $slide, 'alt' => 'Ballroom']], $venue->hero_slides);
+        Storage::disk('public')->assertExists([$main, $slide]);
+        $this->assertCount(2, Storage::disk('public')->allFiles(ImageStore::DIR));
+    }
+
+    public function test_identical_duplicate_slide_survives_when_other_copy_is_removed(): void
+    {
+        $venue = Category::where('slug', 'venue')->sole();
+        $same = fn () => ['image' => ['f' => UploadedFile::fake()->image('d.jpg', 1900, 700)], 'image_url' => null, 'image_alt' => 'Sama'];
+        $this->save($venue, ['a' => $same(), 'b' => $same()]);
+        $slides = $venue->fresh()->hero_slides;
+        $this->assertCount(2, $slides);
+        $this->assertSame($slides[0]['image'], $slides[1]['image']);
+
+        $form = Livewire::test(ManageCategories::class)->mountTableAction('edit', $venue);
+        $keys = array_keys($form->get('mountedActions.0.data.hero_slides'));
+        $form->set('mountedActions.0.data.hero_slides', [$keys[0] => $form->get('mountedActions.0.data.hero_slides.'.$keys[0])])
+            ->callMountedTableAction()->assertHasNoTableActionErrors();
+        Storage::disk('public')->assertExists($slides[0]['image']);
+        $this->assertSame($slides[0]['image'], $venue->fresh()->hero_slides[0]['image']);
+    }
 }
