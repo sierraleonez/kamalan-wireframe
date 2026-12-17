@@ -179,6 +179,9 @@ final class Catalog
                 'cap' => $v->cap_min === null && $v->cap_max === null ? null
                     : [$v->cap_min === null ? null : (int) $v->cap_min, $v->cap_max === null ? null : (int) $v->cap_max],
                 'price' => (int) $v->price,
+                // Jam operasional "08.00–22.00": hanya kalau dari dan sampai sama-sama diisi.
+                'hours' => ($v->open_from ?? null) && ($v->open_to ?? null)
+                    ? str_replace(':', '.', substr((string) $v->open_from, 0, 5)).'–'.str_replace(':', '.', substr((string) $v->open_to, 0, 5)) : null,
                 'setting' => $v->setting,
                 'types' => array_map(fn ($o) => $o->slug, $vt),
                 'promoted' => (bool) $v->promoted,

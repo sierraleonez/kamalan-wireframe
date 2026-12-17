@@ -40,25 +40,22 @@ class CreateVendor extends CreateRecord
     /** Vendor dan foto pertamanya dibuat bersama: kalau tidak satu pun foto bisa disimpan, vendor tidak dibuat. */
     protected function handleRecordCreation(array $data): Model
     {
-        $errors = [];
-
-        $record = DB::transaction(function () use ($data, &$errors) {
+        return DB::transaction(function () use ($data) {
             $record = parent::handleRecordCreation($data);
+            // Unggahan sementara dibuang (di VendorPhotos) dan pemberitahuan dikirim hanya setelah commit;
+            // kalau transaksi di-rollback, unggahan tetap ada untuk dicoba lagi.
             [$added, $errors] = VendorPhotos::addFromForm($record, $this->uploads, $this->urls);
             if (! $added) {
                 throw ValidationException::withMessages([
                     'data.new_photos' => $errors ? implode(' ', $errors) : 'Tambahkan minimal satu foto.',
                 ]);
             }
+            if ($errors) {
+                DB::afterCommit(fn () => Notification::make()->title('Sebagian foto tidak tersimpan')->body(implode("\n", $errors))->danger()->persistent()->send());
+            }
 
             return $record;
         });
-
-        if ($errors) {
-            Notification::make()->title('Sebagian foto tidak tersimpan')->body(implode("\n", $errors))->danger()->persistent()->send();
-        }
-
-        return $record;
     }
 
     /** Teks yang masih kosong diisi dari template; lalu dibuka di halaman edit. */
