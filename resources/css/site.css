@@ -727,9 +727,10 @@ html:has(.viewer[open]){overflow:hidden}
 .soon-launch span{font-family:var(--sans);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--text-3)}
 .soon-contact{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
 .soon-contact .cicon{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--navy);color:#fff;transition:opacity .2s}
-:root[data-theme="dark"] .soon-contact .cicon,:root:not([data-theme="light"]) .soon-contact .cicon{background:var(--sky);color:var(--navy)}
+:root:not([data-theme="light"]) .soon-contact .cicon{@media (prefers-color-scheme: dark){background:var(--sky);color:var(--navy)}}
 .soon-contact .cicon:hover{opacity:.85}
-.soon-contact .cicon:focus-visible{outline:2px solid var(--sky);outline-offset:3px}
+.soon-contact .cicon:focus-visible{outline:2px solid var(--navy);outline-offset:3px}
+:root:not([data-theme="light"]) .soon-contact .cicon:focus-visible{@media (prefers-color-scheme: dark){outline-color:var(--sky)}}
 .soon-addr{flex-basis:100%;font-size:14px;color:var(--text-3);white-space:pre-line}
 .soon-art{border-radius:var(--r-xl);overflow:hidden;aspect-ratio:4/3}
 @media(min-width:900px){.soon-art{aspect-ratio:11/10}}

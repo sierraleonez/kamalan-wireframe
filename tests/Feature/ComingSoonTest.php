@@ -53,6 +53,16 @@ class ComingSoonTest extends TestCase
             ->assertSee('<span class="soon-addr">Jl. Melati No. 1</span>', false);
     }
 
+    /** Warna sky untuk ikon kontak hanya boleh di blok prefers-color-scheme: dark (tema terang tetap navy). */
+    public function test_contact_icon_sky_colours_are_dark_mode_only(): void
+    {
+        $css = file_get_contents(base_path('resources/css/site.css'));
+
+        $this->assertSame(1, preg_match('/:root:not\(\[data-theme="light"\]\) \.soon-contact \.cicon\{@media \(prefers-color-scheme: dark\)\{background:var\(--sky\)/', $css));
+        $this->assertSame(1, preg_match('/:root:not\(\[data-theme="light"\]\) \.soon-contact \.cicon:focus-visible\{@media \(prefers-color-scheme: dark\)\{outline-color:var\(--sky\)/', $css));
+        $this->assertSame(0, preg_match('/\.soon-contact \.cicon\{background:var\(--sky\)/', $css));
+    }
+
     public function test_admins_see_the_site_with_a_reminder_and_can_preview(): void
     {
         $this->turnOn(['show_contact' => false]);
