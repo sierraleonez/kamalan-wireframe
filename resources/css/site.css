@@ -384,13 +384,39 @@ section.blk{padding:34px 0;border-top:1px solid var(--line-soft)}
 section.blk:first-of-type{border-top:none;padding-top:0}
 .blk-intro{margin-bottom:22px}
 
-/* Kotak fakta: satu kolom label (selebar label terpanjang) + satu kolom nilai, jadi semua nilai
-   mulai di garis vertikal yang sama. Garis 1px dari latar grid di celah. */
-.facts{display:grid;grid-template-columns:minmax(min-content,max-content) minmax(0,1fr);gap:1px;background:var(--line-soft);border:1px solid var(--line-soft);border-radius:var(--r-md);overflow:hidden;margin:26px 0 34px}
+/* Kotak fakta: baris label (judul) di atas, baris nilai di bawahnya, tiap fakta satu kolom
+   sama lebar seperti tabel. Garis 1px dari latar grid di celah. */
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line-soft);border:1px solid var(--line-soft);border-radius:var(--r-md);overflow:hidden;margin:26px 0 34px}
+.facts[data-n="1"]{grid-template-columns:minmax(0,1fr)}
+.facts[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.facts[data-n="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.facts[data-n="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.facts[data-n="5"]{grid-template-columns:repeat(5,minmax(0,1fr))}
+.facts[data-n="6"]{grid-template-columns:repeat(6,minmax(0,1fr))}
 .fact{display:contents}
-.fact .k,.fact .v{background:var(--band);padding:16px 18px}
-.fact .k{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);align-self:center}
+/* Urutan DOM k,V per fakta: k ke baris 1, v ke baris 2, keduanya di kolom yang sama. */
+.fact:nth-child(1)>.k,.fact:nth-child(1)>.v{grid-column:1}
+.fact:nth-child(2)>.k,.fact:nth-child(2)>.v{grid-column:2}
+.fact:nth-child(3)>.k,.fact:nth-child(3)>.v{grid-column:3}
+.fact:nth-child(4)>.k,.fact:nth-child(4)>.v{grid-column:4}
+.fact:nth-child(5)>.k,.fact:nth-child(5)>.v{grid-column:5}
+.fact:nth-child(6)>.k,.fact:nth-child(6)>.v{grid-column:6}
+.fact .k{grid-row:1}
+.fact .v{grid-row:2}
+.fact .k,.fact .v{background:var(--band);padding:16px 18px;text-align:center}
+.fact .k{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);align-self:stretch;display:flex;align-items:center;justify-content:center}
 .fact .v{font-family:var(--serif);font-size:19px;line-height:1.2}
+/* Di layar sempit grid 1 kolom: tiap fakta jadi sepasang label + nilai. */
+@media(max-width:700px){
+  .facts[data-n]{grid-template-columns:minmax(0,1fr)}
+  .fact:nth-child(n)>.k,.fact:nth-child(n)>.v{grid-column:1}
+  .fact:nth-child(1)>.k{grid-row:1}.fact:nth-child(1)>.v{grid-row:2}
+  .fact:nth-child(2)>.k{grid-row:3}.fact:nth-child(2)>.v{grid-row:4}
+  .fact:nth-child(3)>.k{grid-row:5}.fact:nth-child(3)>.v{grid-row:6}
+  .fact:nth-child(4)>.k{grid-row:7}.fact:nth-child(4)>.v{grid-row:8}
+  .fact:nth-child(5)>.k{grid-row:9}.fact:nth-child(5)>.v{grid-row:10}
+  .fact:nth-child(6)>.k{grid-row:11}.fact:nth-child(6)>.v{grid-row:12}
+}
 
 /* ---------- paket harga (pratinjau) ---------- */
 .pkg-view{position:relative;border-radius:var(--r-lg);overflow:hidden;aspect-ratio:16/10;background:var(--tint);border:1px solid var(--line-soft)}

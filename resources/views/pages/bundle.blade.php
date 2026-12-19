@@ -16,7 +16,7 @@
         <p class="eyebrow">{{ $p['eyebrow'] }}</p>
         <h1 class="display">{{ $p['name'] }}</h1>
         <p class="lead">Disusun oleh @if ($p['eo'])<a href="{{ $p['eo']['href'] }}" wire:navigate style="border-bottom:1px solid var(--line)">{{ $p['eo']['name'] }}</a>@else EO @endif. {{ $p['lead'] }}</p>
-        <div class="facts">
+        <div class="facts" data-n="{{ count($p['facts']) }}">
           @foreach ($p['facts'] as [$k, $val])<div class="fact"><div class="k">{{ $k }}</div><div class="v">{{ $val }}</div></div>@endforeach
         </div>
       </section>
