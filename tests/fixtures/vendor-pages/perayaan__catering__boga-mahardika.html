@@ -9,7 +9,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Kamalan Event Hub">
 <meta property="og:title" content="Boga Mahardika — Kamalan Event Hub">
-<meta property="og:description" content="Boga Mahardika — Kemang, min. 150 pax, mulai Rp 95 rb/pax. Lihat di Kamalan:">
+<meta property="og:description" content="Boga Mahardika — Kemang, min. 150 pax, mulai Rp 95 rb. Lihat di Kamalan:">
 <meta property="og:url" content="https://kamalan.eventaries.cloud/perayaan/catering/boga-mahardika">
 <meta property="og:image" content="https://kamalan.eventaries.cloud/brand/og.png">
 <meta property="og:image:width" content="1200">
@@ -86,6 +86,23 @@
           <li><i class="dot"></i><span><b>Pramusaji</b> — Satu pramusaji untuk setiap 25 tamu</span></li><li><i class="dot"></i><span><b>Tes rasa</b> — Gratis untuk 2 orang</span></li><li><i class="dot"></i><span><b>Halal</b> — Bersertifikat halal</span></li><li><i class="dot"></i><span><b>Faktur pajak</b> — Bisa diterbitkan (PKP)</span></li><li><i class="dot"></i><span><b>DP</b> — 30% untuk mengunci tanggal</span></li>        </ul>
       </section>
 
+
+
+<dialog class="viewer" id="pkg-viewer" onclick="this.close()" style="justify-content:center;align-items:center;text-align:center" ontouchend="this.close()">
+  <button type="button" class="viewer-x" onclick="document.getElementById('pkg-viewer').close()" aria-label="Tutup" style="position:absolute;top:12px;right:16px">×</button>
+  <img id="pkg-viewer-img" style="max-width:90vw;max-height:90vh;border-radius:8px;object-fit:contain">
+  <p id="pkg-viewer-cap" style="color:rgba(255,255,255,.85);font-size:14.5px;margin-top:12px;display:none"></p>
+</dialog>
+<script>
+function openLightbox(url, caption) {
+  document.getElementById('pkg-viewer-img').src = url;
+  const cap = document.getElementById('pkg-viewer-cap');
+  if (caption) { cap.textContent = caption; cap.style.display = ''; }
+  else { cap.style.display = 'none'; }
+  document.getElementById('pkg-viewer').showModal();
+}
+</script>
+
       <section class="blk">
         <h2 class="display">Lokasi</h2>
         <p>Di Kemang, Jakarta Selatan. Titik drop-off dan akses loading dikirim pengelola lewat WhatsApp setelah tanggal dikonfirmasi.</p>
@@ -132,17 +149,17 @@
     <aside>
       <div class="cta-card">
   <div class="price-k">Mulai dari</div>
-  <div class="price">Rp 95 rb / pax</div>
+  <div class="price">Rp 95 ribu</div>
   <div class="price-n">Per pax untuk menu standar, belum termasuk stall tambahan</div>
 
   <a class="btn btn-orange btn-block" :href="wa" href="/go/CTR-0520?t=perayaan&amp;p=DETAIL" target="_blank" rel="noopener">Hubungi via WhatsApp</a>
   <button type="button" class="btn btn-line btn-block save" x-data="{ k: 'v:perayaan:boga-mahardika' }" @click="$store.saved.toggle(k)"
     :aria-pressed="$store.saved.has(k)" aria-pressed="false" aria-label="Simpan Boga Mahardika"><span class="heart" x-text="$store.saved.has(k) ? '♥' : '♡'">♡</span> <span class="save-label" x-text="$store.saved.has(k) ? 'Tersimpan' : 'Simpan'">Simpan</span></button>
-  <div style="margin-top:10px"><div class="share" x-data="shareButton(JSON.parse('{\u0022url\u0022:\u0022https:\\\/\\\/kamalan.eventaries.cloud\\\/perayaan\\\/catering\\\/boga-mahardika\u0022,\u0022title\u0022:\u0022Boga Mahardika\u0022,\u0022text\u0022:\u0022Boga Mahardika \\u2014 Kemang, min. 150 pax, mulai Rp 95 rb\\\/pax. Lihat di Kamalan:\u0022,\u0022wa\u0022:\u0022https:\\\/\\\/wa.me\\\/?text=Boga%20Mahardika%20%E2%80%94%20Kemang%2C%20min.%20150%20pax%2C%20mulai%20Rp%2095%20rb%2Fpax.%20Lihat%20di%20Kamalan%3A%20https%3A%2F%2Fkamalan.eventaries.cloud%2Fperayaan%2Fcatering%2Fboga-mahardika\u0022}'))" @click.outside="open = false" @keydown.escape="open = false">
+  <div style="margin-top:10px"><div class="share" x-data="shareButton(JSON.parse('{\u0022url\u0022:\u0022https:\\\/\\\/kamalan.eventaries.cloud\\\/perayaan\\\/catering\\\/boga-mahardika\u0022,\u0022title\u0022:\u0022Boga Mahardika\u0022,\u0022text\u0022:\u0022Boga Mahardika \\u2014 Kemang, min. 150 pax, mulai Rp 95 rb. Lihat di Kamalan:\u0022,\u0022wa\u0022:\u0022https:\\\/\\\/wa.me\\\/?text=Boga%20Mahardika%20%E2%80%94%20Kemang%2C%20min.%20150%20pax%2C%20mulai%20Rp%2095%20rb.%20Lihat%20di%20Kamalan%3A%20https%3A%2F%2Fkamalan.eventaries.cloud%2Fperayaan%2Fcatering%2Fboga-mahardika\u0022}'))" @click.outside="open = false" @keydown.escape="open = false">
   <button type="button" class="btn btn-line btn-block share-btn" @click="start()" aria-haspopup="true" :aria-expanded="open" aria-expanded="false">↗ Bagikan</button>
   <div class="share-pop" x-show="open" x-cloak role="dialog" aria-label="Bagikan halaman ini">
     <span class="k">Bagikan ke teman</span>
-    <a class="btn btn-line btn-block btn-sm" :href="shareWa" href="https://wa.me/?text=Boga%20Mahardika%20%E2%80%94%20Kemang%2C%20min.%20150%20pax%2C%20mulai%20Rp%2095%20rb%2Fpax.%20Lihat%20di%20Kamalan%3A%20https%3A%2F%2Fkamalan.eventaries.cloud%2Fperayaan%2Fcatering%2Fboga-mahardika" target="_blank" rel="noopener" @click="open = false">WhatsApp</a>
+    <a class="btn btn-line btn-block btn-sm" :href="shareWa" href="https://wa.me/?text=Boga%20Mahardika%20%E2%80%94%20Kemang%2C%20min.%20150%20pax%2C%20mulai%20Rp%2095%20rb.%20Lihat%20di%20Kamalan%3A%20https%3A%2F%2Fkamalan.eventaries.cloud%2Fperayaan%2Fcatering%2Fboga-mahardika" target="_blank" rel="noopener" @click="open = false">WhatsApp</a>
     <button type="button" class="btn btn-line btn-block btn-sm" @click="copy()" x-text="copied ? 'Tersalin ✓' : 'Salin tautan'">Salin tautan</button>
     <input class="share-url" type="text" readonly :value="shareUrl" value="https://kamalan.eventaries.cloud/perayaan/catering/boga-mahardika" aria-label="Tautan halaman" x-ref="url" @focus="$event.target.select()">
   </div>
@@ -173,7 +190,7 @@
     <div class="body">
     <a class="nm card-link" href="/perayaan/catering/dapur-asmara" wire:navigate>Dapur Asmara</a>
     <div class="mt">Cilandak · min. 50 pax · halal</div>
-    <div class="pr">Mulai Rp 150 rb/pax</div>
+    <div class="pr">Mulai Rp 150 rb</div>
   </div>
   <a class="go" href="/go/CTR-0525?t=perayaan&amp;p=DETAIL" target="_blank" rel="noopener">WhatsApp</a>
 </article>
@@ -184,7 +201,7 @@
     <div class="body">
     <a class="nm card-link" href="/perayaan/catering/boga-candra" wire:navigate>Boga Candra</a>
     <div class="mt">Jagakarsa · min. 200 pax · halal</div>
-    <div class="pr">Mulai Rp 150 rb/pax</div>
+    <div class="pr">Mulai Rp 150 rb</div>
   </div>
   <a class="go" href="/go/CTR-0531?t=perayaan&amp;p=DETAIL" target="_blank" rel="noopener">WhatsApp</a>
 </article>
@@ -195,7 +212,7 @@
     <div class="body">
     <a class="nm card-link" href="/perayaan/catering/catering-kirana" wire:navigate>Catering Kirana</a>
     <div class="mt">Grogol · min. 200 pax · halal</div>
-    <div class="pr">Mulai Rp 95 rb/pax</div>
+    <div class="pr">Mulai Rp 95 rb</div>
   </div>
   <a class="go" href="/go/CTR-0586?t=perayaan&amp;p=DETAIL" target="_blank" rel="noopener">WhatsApp</a>
 </article>
@@ -206,7 +223,7 @@
     <div class="body">
     <a class="nm card-link" href="/perayaan/catering/boga-dharma" wire:navigate>Boga Dharma</a>
     <div class="mt">Cibinong · min. 150 pax · halal</div>
-    <div class="pr">Mulai Rp 95 rb/pax</div>
+    <div class="pr">Mulai Rp 95 rb</div>
   </div>
   <a class="go" href="/go/CTR-0728?t=perayaan&amp;p=DETAIL" target="_blank" rel="noopener">WhatsApp</a>
 </article>
@@ -215,7 +232,7 @@
 
 </div>
 <div class="mbar">
-  <div class="mp"><div class="k">Mulai dari</div><div class="v">Rp 95 rb/pax</div></div>
+  <div class="mp"><div class="k">Mulai dari</div><div class="v">Rp 95 rb</div></div>
   <a class="btn btn-orange" :href="wa" href="/go/CTR-0520?t=perayaan&amp;p=DETAIL" target="_blank" rel="noopener">Hubungi via WhatsApp</a>
 </div>
 </div>

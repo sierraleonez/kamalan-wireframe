@@ -100,6 +100,36 @@
       </section>
 @endif
 
+@if ($p['packages'])
+      <section class="blk">
+        <h2 class="display">Paket harga</h2>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">
+          @foreach ($p['packages'] as $pkg)
+                      <div>
+                        <img src="{{ $pkg['url'] }}" alt="{{ $pkg['caption'] ?: 'Paket harga' }}" loading="lazy" style="width:100%;border-radius:8px;background:#e4e4e7;cursor:pointer" decoding="async" onclick="openLightbox('{{ $pkg['url'] }}', '{{ $pkg['caption'] ?: '' }}')">
+                        @if ($pkg['caption'])<p style="font-size:13px;color:#52525b;margin-top:4px;text-align:center">{{ $pkg['caption'] }}</p>@endif
+                      </div>
+                     @endforeach
+        </div>
+      </section>
+@endif
+
+{{-- Lightbox untuk gambar paket --}}
+<dialog class="viewer" id="pkg-viewer" onclick="this.close()" style="justify-content:center;align-items:center;text-align:center" ontouchend="this.close()">
+  <button type="button" class="viewer-x" onclick="document.getElementById('pkg-viewer').close()" aria-label="Tutup" style="position:absolute;top:12px;right:16px">×</button>
+  <img id="pkg-viewer-img" style="max-width:90vw;max-height:90vh;border-radius:8px;object-fit:contain">
+  <p id="pkg-viewer-cap" style="color:rgba(255,255,255,.85);font-size:14.5px;margin-top:12px;display:none"></p>
+</dialog>
+<script>
+function openLightbox(url, caption) {
+  document.getElementById('pkg-viewer-img').src = url;
+  const cap = document.getElementById('pkg-viewer-cap');
+  if (caption) { cap.textContent = caption; cap.style.display = ''; }
+  else { cap.style.display = 'none'; }
+  document.getElementById('pkg-viewer').showModal();
+}
+</script>
+
       <section class="blk">
         <h2 class="display">Lokasi</h2>
         <p>{{ $p['location'] }}</p>

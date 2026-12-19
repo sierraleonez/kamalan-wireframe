@@ -86,6 +86,23 @@
           <li><i class="dot"></i><span><b>Rapat teknis</b> — dua kali sebelum hari-H</span></li><li><i class="dot"></i><span><b>Kru hari-H</b> — 4–10 orang, tergantung skala</span></li><li><i class="dot"></i><span><b>Sound &amp; lighting</b> — Milik sendiri, tanpa vendor AV tambahan</span></li><li><i class="dot"></i><span><b>Faktur pajak</b> — Bisa diterbitkan (PKP)</span></li><li><i class="dot"></i><span><b>DP</b> — 30% untuk mengunci tanggal</span></li>        </ul>
       </section>
 
+
+
+<dialog class="viewer" id="pkg-viewer" onclick="this.close()" style="justify-content:center;align-items:center;text-align:center" ontouchend="this.close()">
+  <button type="button" class="viewer-x" onclick="document.getElementById('pkg-viewer').close()" aria-label="Tutup" style="position:absolute;top:12px;right:16px">×</button>
+  <img id="pkg-viewer-img" style="max-width:90vw;max-height:90vh;border-radius:8px;object-fit:contain">
+  <p id="pkg-viewer-cap" style="color:rgba(255,255,255,.85);font-size:14.5px;margin-top:12px;display:none"></p>
+</dialog>
+<script>
+function openLightbox(url, caption) {
+  document.getElementById('pkg-viewer-img').src = url;
+  const cap = document.getElementById('pkg-viewer-cap');
+  if (caption) { cap.textContent = caption; cap.style.display = ''; }
+  else { cap.style.display = 'none'; }
+  document.getElementById('pkg-viewer').showModal();
+}
+</script>
+
       <section class="blk">
         <h2 class="display">Lokasi</h2>
         <p>Di Kemang, Jakarta Selatan. Titik drop-off dan akses loading dikirim pengelola lewat WhatsApp setelah tanggal dikonfirmasi.</p>

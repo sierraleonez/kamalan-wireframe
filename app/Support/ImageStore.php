@@ -92,6 +92,7 @@ final class ImageStore
             ->merge(Category::pluck('hero_slides')->flatMap(fn ($s) => array_column(HeroSlides::fromJson($s), 'image')))
             ->merge(VendorPhoto::all()->flatMap->files())
             ->merge(\App\Models\ReviewPhoto::all()->flatMap->files())
+            ->merge(\App\Models\VendorPackage::all()->pluck('path'))
             ->filter()->unique()->values();
     }
 

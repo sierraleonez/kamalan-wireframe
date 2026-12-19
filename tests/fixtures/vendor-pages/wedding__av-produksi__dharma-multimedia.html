@@ -9,7 +9,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Kamalan Event Hub">
 <meta property="og:title" content="Dharma Multimedia — Kamalan Event Hub">
-<meta property="og:description" content="Dharma Multimedia — Jagakarsa, mulai Rp 25 jt/hari. Lihat di Kamalan:">
+<meta property="og:description" content="Dharma Multimedia — Jagakarsa, mulai Rp 25 jt. Lihat di Kamalan:">
 <meta property="og:url" content="https://kamalan.eventaries.cloud/wedding/av-produksi/dharma-multimedia">
 <meta property="og:image" content="https://kamalan.eventaries.cloud/brand/og.png">
 <meta property="og:image:width" content="1200">
@@ -86,6 +86,23 @@
           <li><i class="dot"></i><span><b>Durasi standar</b> — 3–4 jam, tambahan jam dihitung per jam</span></li><li><i class="dot"></i><span><b>Faktur pajak</b> — Bisa diterbitkan (PKP)</span></li><li><i class="dot"></i><span><b>DP</b> — 30% untuk mengunci tanggal</span></li>        </ul>
       </section>
 
+
+
+<dialog class="viewer" id="pkg-viewer" onclick="this.close()" style="justify-content:center;align-items:center;text-align:center" ontouchend="this.close()">
+  <button type="button" class="viewer-x" onclick="document.getElementById('pkg-viewer').close()" aria-label="Tutup" style="position:absolute;top:12px;right:16px">×</button>
+  <img id="pkg-viewer-img" style="max-width:90vw;max-height:90vh;border-radius:8px;object-fit:contain">
+  <p id="pkg-viewer-cap" style="color:rgba(255,255,255,.85);font-size:14.5px;margin-top:12px;display:none"></p>
+</dialog>
+<script>
+function openLightbox(url, caption) {
+  document.getElementById('pkg-viewer-img').src = url;
+  const cap = document.getElementById('pkg-viewer-cap');
+  if (caption) { cap.textContent = caption; cap.style.display = ''; }
+  else { cap.style.display = 'none'; }
+  document.getElementById('pkg-viewer').showModal();
+}
+</script>
+
       <section class="blk">
         <h2 class="display">Lokasi</h2>
         <p>Di Jagakarsa, Jakarta Selatan. Titik drop-off dan akses loading dikirim pengelola lewat WhatsApp setelah tanggal dikonfirmasi.</p>
@@ -132,17 +149,17 @@
     <aside>
       <div class="cta-card">
   <div class="price-k">Mulai dari</div>
-  <div class="price">Rp 25 juta / hari</div>
+  <div class="price">Rp 25 juta</div>
   <div class="price-n">Harga dasar, belum termasuk transport di luar Jakarta Selatan</div>
 
   <a class="btn btn-orange btn-block" :href="wa" href="/go/AVP-1337?t=wedding&amp;p=DETAIL" target="_blank" rel="noopener">Hubungi via WhatsApp</a>
   <button type="button" class="btn btn-line btn-block save" x-data="{ k: 'v:wedding:dharma-multimedia' }" @click="$store.saved.toggle(k)"
     :aria-pressed="$store.saved.has(k)" aria-pressed="false" aria-label="Simpan Dharma Multimedia"><span class="heart" x-text="$store.saved.has(k) ? '♥' : '♡'">♡</span> <span class="save-label" x-text="$store.saved.has(k) ? 'Tersimpan' : 'Simpan'">Simpan</span></button>
-  <div style="margin-top:10px"><div class="share" x-data="shareButton(JSON.parse('{\u0022url\u0022:\u0022https:\\\/\\\/kamalan.eventaries.cloud\\\/wedding\\\/av-produksi\\\/dharma-multimedia\u0022,\u0022title\u0022:\u0022Dharma Multimedia\u0022,\u0022text\u0022:\u0022Dharma Multimedia \\u2014 Jagakarsa, mulai Rp 25 jt\\\/hari. Lihat di Kamalan:\u0022,\u0022wa\u0022:\u0022https:\\\/\\\/wa.me\\\/?text=Dharma%20Multimedia%20%E2%80%94%20Jagakarsa%2C%20mulai%20Rp%2025%20jt%2Fhari.%20Lihat%20di%20Kamalan%3A%20https%3A%2F%2Fkamalan.eventaries.cloud%2Fwedding%2Fav-produksi%2Fdharma-multimedia\u0022}'))" @click.outside="open = false" @keydown.escape="open = false">
+  <div style="margin-top:10px"><div class="share" x-data="shareButton(JSON.parse('{\u0022url\u0022:\u0022https:\\\/\\\/kamalan.eventaries.cloud\\\/wedding\\\/av-produksi\\\/dharma-multimedia\u0022,\u0022title\u0022:\u0022Dharma Multimedia\u0022,\u0022text\u0022:\u0022Dharma Multimedia \\u2014 Jagakarsa, mulai Rp 25 jt. Lihat di Kamalan:\u0022,\u0022wa\u0022:\u0022https:\\\/\\\/wa.me\\\/?text=Dharma%20Multimedia%20%E2%80%94%20Jagakarsa%2C%20mulai%20Rp%2025%20jt.%20Lihat%20di%20Kamalan%3A%20https%3A%2F%2Fkamalan.eventaries.cloud%2Fwedding%2Fav-produksi%2Fdharma-multimedia\u0022}'))" @click.outside="open = false" @keydown.escape="open = false">
   <button type="button" class="btn btn-line btn-block share-btn" @click="start()" aria-haspopup="true" :aria-expanded="open" aria-expanded="false">↗ Bagikan</button>
   <div class="share-pop" x-show="open" x-cloak role="dialog" aria-label="Bagikan halaman ini">
     <span class="k">Bagikan ke teman</span>
-    <a class="btn btn-line btn-block btn-sm" :href="shareWa" href="https://wa.me/?text=Dharma%20Multimedia%20%E2%80%94%20Jagakarsa%2C%20mulai%20Rp%2025%20jt%2Fhari.%20Lihat%20di%20Kamalan%3A%20https%3A%2F%2Fkamalan.eventaries.cloud%2Fwedding%2Fav-produksi%2Fdharma-multimedia" target="_blank" rel="noopener" @click="open = false">WhatsApp</a>
+    <a class="btn btn-line btn-block btn-sm" :href="shareWa" href="https://wa.me/?text=Dharma%20Multimedia%20%E2%80%94%20Jagakarsa%2C%20mulai%20Rp%2025%20jt.%20Lihat%20di%20Kamalan%3A%20https%3A%2F%2Fkamalan.eventaries.cloud%2Fwedding%2Fav-produksi%2Fdharma-multimedia" target="_blank" rel="noopener" @click="open = false">WhatsApp</a>
     <button type="button" class="btn btn-line btn-block btn-sm" @click="copy()" x-text="copied ? 'Tersalin ✓' : 'Salin tautan'">Salin tautan</button>
     <input class="share-url" type="text" readonly :value="shareUrl" value="https://kamalan.eventaries.cloud/wedding/av-produksi/dharma-multimedia" aria-label="Tautan halaman" x-ref="url" @focus="$event.target.select()">
   </div>
@@ -173,7 +190,7 @@
     <div class="body">
     <a class="nm card-link" href="/wedding/av-produksi/arunika-multimedia" wire:navigate>Arunika Multimedia</a>
     <div class="mt">Kebayoran Baru</div>
-    <div class="pr">Mulai Rp 29 jt/hari</div>
+    <div class="pr">Mulai Rp 29 jt</div>
   </div>
   <a class="go" href="/go/AVP-1340?t=wedding&amp;p=DETAIL" target="_blank" rel="noopener">WhatsApp</a>
 </article>
@@ -184,7 +201,7 @@
     <div class="body">
     <a class="nm card-link" href="/wedding/av-produksi/karsa-sound-dan-light" wire:navigate>Karsa Sound &amp; Light</a>
     <div class="mt">Tebet</div>
-    <div class="pr">Mulai Rp 31 jt/hari</div>
+    <div class="pr">Mulai Rp 31 jt</div>
   </div>
   <a class="go" href="/go/AVP-1332?t=wedding&amp;p=DETAIL" target="_blank" rel="noopener">WhatsApp</a>
 </article>
@@ -195,7 +212,7 @@
     <div class="body">
     <a class="nm card-link" href="/wedding/av-produksi/sekar-production" wire:navigate>Sekar Production</a>
     <div class="mt">Sentul</div>
-    <div class="pr">Mulai Rp 24 jt/hari</div>
+    <div class="pr">Mulai Rp 24 jt</div>
   </div>
   <a class="go" href="/go/AVP-1426?t=wedding&amp;p=DETAIL" target="_blank" rel="noopener">WhatsApp</a>
 </article>
@@ -206,7 +223,7 @@
     <div class="body">
     <a class="nm card-link" href="/wedding/av-produksi/sagara-multimedia" wire:navigate>Sagara Multimedia</a>
     <div class="mt">Cibinong</div>
-    <div class="pr">Mulai Rp 22 jt/hari</div>
+    <div class="pr">Mulai Rp 22 jt</div>
   </div>
   <a class="go" href="/go/AVP-1435?t=wedding&amp;p=DETAIL" target="_blank" rel="noopener">WhatsApp</a>
 </article>
@@ -215,7 +232,7 @@
 
 </div>
 <div class="mbar">
-  <div class="mp"><div class="k">Mulai dari</div><div class="v">Rp 25 jt/hari</div></div>
+  <div class="mp"><div class="k">Mulai dari</div><div class="v">Rp 25 jt</div></div>
   <a class="btn btn-orange" :href="wa" href="/go/AVP-1337?t=wedding&amp;p=DETAIL" target="_blank" rel="noopener">Hubungi via WhatsApp</a>
 </div>
 </div>

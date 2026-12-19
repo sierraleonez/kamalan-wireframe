@@ -410,10 +410,13 @@ final class Pages
         if ($v['setting']) {
             $tags[] = P::settingText($v['setting']);
         }
-        foreach ([['cateringBebas', 'Catering bebas'], ['transit', 'Ruang transit'], ['av', 'AV in-house'], ['halal', 'Halal']] as [$k, $label]) {
+        foreach ([['cateringBebas', 'Catering bebas'], ['transit', 'Ruang transit'], ['av', 'AV in-house']] as [$k, $label]) {
             if (! empty($v[$k])) {
                 $tags[] = $label;
             }
+        }
+        if (($v['halal'] ?? 'unknown') === 'certified') {
+            $tags[] = 'Halal';
         }
         if ($v['bus'] >= 3 && $v['cat'] === 'venue') {
             $tags[] = 'Parkir bus';
@@ -468,6 +471,7 @@ final class Pages
             'active' => $type,
             'includedNote' => 'Rincian dari pengelola, per September 2026.',
             'facilities' => Copy::facilities($v),
+            'packages' => $v['packages'] ?? [],
             'location' => Copy::locationLine($v),
             'mapLabel' => P::place($v),
             'address' => $v['address'],

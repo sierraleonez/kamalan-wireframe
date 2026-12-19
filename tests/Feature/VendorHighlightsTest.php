@@ -73,7 +73,7 @@ class VendorHighlightsTest extends TestCase
     public function test_highlights_are_required_for_venue_only(): void
     {
         $base = ['name' => 'Sorot Baru', 'slug' => 'sorot-baru', 'area_id' => 1, 'occasions' => [Occasion::where('slug', 'wedding')->value('id')],
-            'address' => 'Jl. Sorot 1', 'price' => 10, 'wa' => '628120001111', 'new_photos' => [UploadedFile::fake()->image('a.jpg', 800, 600)]];
+            'address' => 'Jl. Sorot 1', 'price' => '10.000.000', 'wa' => '628120001111', 'new_photos' => [UploadedFile::fake()->image('a.jpg', 800, 600)]];
 
         Livewire::test(CreateVendor::class)
             ->fillForm($base + ['category_id' => Category::where('slug', 'venue')->value('id')])
@@ -146,7 +146,7 @@ class VendorHighlightsTest extends TestCase
     {
         // Vendor demo punya cap_max; sebelumnya itu menghapus Halal dan Minimum dari kotak fakta.
         $catering = Vendor::where('slug', 'boga-mahardika')->sole();
-        $catering->update(['cap_min' => 150, 'cap_max' => 1000, 'halal' => true]);
+        $catering->update(['cap_min' => 150, 'cap_max' => 1000, 'halal' => 'certified']);
         $facts = $this->facts('/wedding/catering/boga-mahardika');
         $this->assertSame(['Kapasitas', '150–1.000 pax'], $facts[0]);
         $this->assertContains(['Halal', 'Bersertifikat'], $facts);
@@ -213,12 +213,37 @@ class VendorHighlightsTest extends TestCase
     public function test_other_categories_have_their_own_lines(): void
     {
         $catering = Vendor::where('slug', 'boga-mahardika')->sole();
-        $catering->update(['halal' => true, 'pkp' => false, 'specs' => ['waiter_ratio' => 20, 'tasting_people' => 3]]);
+        $catering->update(['halal' => 'certified', 'pkp' => false, 'specs' => ['waiter_ratio' => 20, 'tasting_people' => 3]]);
         $this->assertSame([['Pramusaji', 'Satu pramusaji untuk setiap 20 tamu'], ['Tes rasa', 'Gratis untuk 3 orang'], ['Halal', 'Bersertifikat halal']],
             $this->facilities('/wedding/catering/boga-mahardika'));
 
-        $catering->update(['halal' => false]);
+        $catering->update(['halal' => 'unknown']);
         $this->assertSame([['Pramusaji', 'Satu pramusaji untuk setiap 20 tamu'], ['Tes rasa', 'Gratis untuk 3 orang']], $this->facilities('/wedding/catering/boga-mahardika'));
+    }
+
+    public function test_catering_type_and_service_style_show_in_facilities_and_highlights(): void
+    {
+        $catering = Vendor::where('slug', 'boga-mahardika')->sole();
+        $catering->update(['catering_type' => 'Prasmanan', 'service_style' => ['Buffet', 'Stall']]);
+
+        $this->assertContains(['Gaya layanan', 'Buffet, Stall'], $this->facts('/wedding/catering/boga-mahardika'));
+        $this->assertContains(['Tipe katering', 'Prasmanan'], $this->facilities('/wedding/catering/boga-mahardika'));
+    }
+
+    public function test_admin_can_fill_catering_type_and_service_style(): void
+    {
+        $this->completeVendor(520);
+
+        Livewire::test(EditVendor::class, ['record' => 520])
+            ->assertFormFieldExists('catering_type')
+            ->assertFormFieldExists('service_style')
+            ->fillForm(['catering_type' => 'Box', 'service_style' => ['Self service', 'Buffet']])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $catering = Vendor::find(520);
+        $this->assertSame('Box', $catering->catering_type);
+        $this->assertSame(['Self service', 'Buffet'], $catering->service_style);
     }
 
     public function test_free_form_points_come_after_the_derived_lines(): void
@@ -407,7 +432,7 @@ class VendorHighlightsTest extends TestCase
     private function newVendorData(array $extra = []): array
     {
         return array_replace(['name' => 'Sorot Baru', 'slug' => 'sorot-baru', 'category_id' => Category::where('slug', 'hiburan')->value('id'), 'area_id' => 1,
-            'occasions' => [Occasion::where('slug', 'wedding')->value('id')], 'address' => 'Jl. Sorot 1', 'price' => 10, 'wa' => '628120001111'], $extra);
+            'occasions' => [Occasion::where('slug', 'wedding')->value('id')], 'address' => 'Jl. Sorot 1', 'price' => '10.000.000', 'wa' => '628120001111'], $extra);
     }
 
     // ---- Rincian kosong tidak jadi fakta -------------------------------------
@@ -459,7 +484,7 @@ class VendorHighlightsTest extends TestCase
             ['label' => 'Overtime Rp 3,6 jt / jam', 'note' => 'di luar 6 jam sewa'],
         ];
         $venue = $this->venue();
-        $venue->update(['cap_min' => 100, 'cap_max' => 300, 'price' => 45, 'av' => false, 'parkir' => 40, 'bus' => 2, 'catering_bebas' => false,
+        $venue->update(['cap_min' => 100, 'cap_max' => 300, 'price' => 45000000, 'av' => false, 'parkir' => 40, 'bus' => 2, 'catering_bebas' => false,
             'specs' => ['duration_hours' => 6, 'corkage' => 25, 'overtime' => 3.6], 'included' => $template]);
 
         $edited = Vendor::where('slug', 'boga-mahardika')->sole();

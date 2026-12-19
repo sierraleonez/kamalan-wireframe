@@ -24,6 +24,7 @@ use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ViewField;
 use Filament\Resources\Resource;
+use Filament\Support\RawJs;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
@@ -109,6 +110,7 @@ class VendorResource extends Resource
             $keys += Specs::fields($slug);
         }
         unset($keys['duration_hours']); // "Minimum jam sewa" ada di Sorotan
+        // "Minimal durasi" hiburan ada di Sorotan
         $keys += array_splice($keys, array_search('dp_percent', array_keys($keys), true), 1); // DP paling akhir
 
         return array_map(fn (string $key) => TextInput::make('specs.'.$key)
@@ -116,6 +118,7 @@ class VendorResource extends Resource
             ->label(fn (Get $get) => Specs::fields(self::cat($get) ?? '')[$key]['label'] ?? $key)
             ->suffix(fn (Get $get) => Specs::fields(self::cat($get) ?? '')[$key]['unit'] ?? null)
             ->visible(fn (Get $get) => isset(Specs::fields(self::cat($get) ?? '')[$key])
+                && ! ($key === 'duration_min' && self::cat($get) === 'hiburan')
                 && ! ($key === 'corkage' && $get('catering_bebas')))
             ->helperText(match ($key) {
                 'overtime' => 'Kosongkan kalau tidak ditampilkan.',
@@ -131,11 +134,10 @@ class VendorResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->columns(1)->components([
+            // 1. Dasar (termasuk kontak)
             Section::make('Dasar')->columns(2)->components([
                 TextInput::make('name')->label('Nama')->required()->maxLength(120)
                     ->live(debounce: 400)
-                    // Saat membuat: slug mengikuti nama selama admin belum mengubahnya sendiri
-                    // (kosong, atau masih sama dengan slug dari nama sebelumnya). Saat mengedit tidak pernah berubah.
                     ->afterStateUpdated(function (Get $get, Set $set, ?string $state, ?string $old, string $operation) {
                         if ($operation === 'create' && (blank($get('slug')) || $get('slug') === Str::slug((string) $old))) {
                             $set('slug', Str::slug((string) $state));
@@ -157,8 +159,181 @@ class VendorResource extends Resource
                     ->relationship('occasions', 'name', fn (Builder $query, Get $get) => $query->reorder()->orderBy('occasions.sort')
                         ->whereHas('categoryLinks', fn ($l) => $l->where('category_id', $get('category_id') ?: 0)))
                     ->helperText('Acara yang bisa ditangani vendor ini; tiap acara punya tautan vendor sendiri. Hanya jenis acara yang menampilkan kategori ini. Yang pertama dipakai sebagai default tautan WhatsApp.'),
+                // Kontak sebagai sub-bagian
+                Section::make('Kontak')->columns(3)->columnSpanFull()->compact()->components([
+                    TextInput::make('wa')->label('WhatsApp')->required()->regex('/^62\d{8,13}$/')->helperText('Format 628…, tanpa + atau spasi.'),
+                    TextInput::make('ig')->label('Instagram')->dehydrateStateUsing(fn (?string $state) => (string) $state)->maxLength(60)->placeholder('@nama'),
+                    TextInput::make('web')->label('Situs web')->dehydrateStateUsing(fn (?string $state) => (string) $state)->maxLength(120),
+                    TextInput::make('ref')->label('Kode referral')->disabled()->dehydrated(false)->visibleOn('edit')
+                        ->helperText('Dipakai di pesan WhatsApp. Tetap selamanya.'),
+                ]),
             ]),
 
+            // 2. Sorotan (termasuk kapasitas dan harga)
+            Section::make('Sorotan')
+                ->description(fn (Get $get) => 'Mengisi kotak fakta di bagian atas halaman vendor; hanya yang terisi yang tampil.'
+                    .(self::cat($get) === 'venue' ? ' Untuk venue keempatnya wajib.' : ' Boleh dikosongkan; kalau semua kosong, kotak fakta bawaan kategori dipakai.'))
+                ->columns(3)->visible(fn (Get $get) => filled($get('category_id')))
+                ->components([
+                    Grid::make(2)->components([
+                        TimePicker::make('open_from')->label('Jam buka')->seconds(false)
+                            ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_to'))),
+                        TimePicker::make('open_to')->label('Jam tutup')->seconds(false)
+                            ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_from'))),
+                    ])->columnSpan(1),
+                    TextInput::make('cap_max')->numeric()->minValue(1)
+                        ->rules([fn (Get $get) => function (string $attribute, mixed $value, \Closure $fail) use ($get) {
+                            if (filled($get('cap_min')) && filled($value) && (float) $value < (float) $get('cap_min')) {
+                                $fail('Kapasitas maksimal tidak boleh lebih kecil dari kapasitas minimum.');
+                            }
+                        }])
+                        ->label('Kapasitas maksimal')
+                        ->required(fn (Get $get) => self::cat($get) === 'venue')
+                        ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
+                    Select::make('setting')->label('Tipe')->options(['indoor' => 'Indoor', 'outdoor' => 'Outdoor', 'both' => 'Indoor + outdoor'])
+                        ->required(fn (Get $get) => self::cat($get) === 'venue')
+                        ->visible(fn (Get $get) => self::cat($get) !== 'hiburan'),
+                    TextInput::make('entertainment_type')->label('Tipe')->maxLength(60)
+                        ->datalist(['Band', 'DJ', 'MC', 'Singer'])
+                        ->placeholder('Pilih atau ketik, mis. Band')
+                        ->visible(fn (Get $get) => self::cat($get) === 'hiburan'),
+                    TextInput::make('specs.duration_min')->label('Minimal durasi')->numeric()->minValue(1)->suffix('jam')
+                        ->visible(fn (Get $get) => self::cat($get) === 'hiburan')
+                        ->helperText('Durasi sewa minimum yang sudah termasuk di harga mulai.'),
+                    TextInput::make('service_area')->label('Area layanan')->maxLength(120)
+                        ->placeholder('mis. Jabodetabek, Bandung')
+                        ->visible(fn (Get $get) => self::cat($get) === 'hiburan'),
+                    Select::make('halal')->label('Halal')->options([
+                        'certified' => 'Bersertifikat',
+                        'no' => 'Belum',
+                        'unknown' => 'Tidak diketahui',
+                    ])->visible(fn (Get $get) => self::cat($get) === 'catering'),
+                    CheckboxList::make('service_style')->label('Gaya layanan')->gridDirection('row')
+                        ->options([
+                            'Self service' => 'Self service',
+                            'Buffet' => 'Buffet',
+                            'Full service' => 'Full service',
+                            'Stall' => 'Stall',
+                        ])->visible(fn (Get $get) => self::cat($get) === 'catering'),
+                    TextInput::make('specs.duration_hours')->label('Minimum jam sewa')->numeric()->minValue(1)->suffix('jam')
+                        ->required()->visible(fn (Get $get) => self::cat($get) === 'venue')
+                        ->helperText('Lama sewa dasar yang sudah termasuk di harga mulai.'),
+                    TextInput::make('cap_min')->numeric()->minValue(1)
+                        ->label(fn (Get $get) => match (self::cat($get)) {
+                            'catering' => 'Minimum pax', 'eo' => 'Skala acara dari', default => 'Kapasitas dari'
+                        })
+                        ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
+                    TextInput::make('price')->label('Harga mulai')->required()
+                        ->mask(RawJs::make(<<<'JS'
+                            $input.replace(/[^0-9]/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+                        JS))
+                        ->dehydrateStateUsing(fn ($state) => (int) str_replace('.', '', $state))
+                        ->formatStateUsing(fn ($state) => $state ? number_format((int) $state, 0, ',', '.') : ''),
+                    TextInput::make('price_note')->label('Catatan harga')->maxLength(200)->columnSpanFull()
+                        ->placeholder('mis. Belum termasuk catering dan dekorasi')
+                        ->helperText('Tampil di bawah harga di halaman vendor.'),
+                ]),
+
+            // 3. Teks halaman (deskripsi wajib)
+            Section::make('Teks halaman')
+                ->description('Semua teks di halaman vendor. Kolom yang dikosongkan saat membuat vendor diisi dari template; yang sudah kamu tulis tidak ditimpa. Setelah itu bebas diedit. "Tulis ulang dari rincian" (di halaman edit) menimpa semuanya.')
+                ->collapsible()
+                ->components([
+                    Textarea::make('writeup')->label('Deskripsi')->rows(6)
+                        ->helperText('Paragraf pertama jadi pembuka. Pisahkan paragraf dengan baris kosong.'),
+                    Repeater::make('faqs')->label('Tanya jawab')
+                        ->schema([
+                            TextInput::make('q')->label('Pertanyaan')->required()->maxLength(160),
+                            Textarea::make('a')->label('Jawaban')->required()->rows(2),
+                        ])
+                        ->reorderable()->collapsible()->defaultItems(0)->addActionLabel('Tambah pertanyaan')
+                        ->itemLabel(fn (array $state) => $state['q'] ?? null),
+                ]),
+
+            // 4. Fasilitas (termasuk paket harga)
+            Section::make('Fasilitas')
+                ->heading(fn (Get $get) => 'Fasilitas '.(self::category($get)?->name ?? ''))
+                ->description('Isian di bawah tampil otomatis sebagai poin Fasilitas di halaman vendor, tapi hanya yang terisi atau dinyalakan. Poin bebas ada di daftar paling bawah. Kalau semuanya kosong, bagian Fasilitas disembunyikan.')
+                ->columns(3)
+                ->visible(fn (Get $get) => filled($get('category_id')))
+                ->components([
+                    ...self::specInputs(),
+                    TextInput::make('catering_type')->label('Tipe katering')->maxLength(60)
+                        ->placeholder('mis. Prasmanan, Box, Buffet')
+                        ->helperText('Kosongkan kalau tidak ditampilkan di Fasilitas.')
+                        ->visible(fn (Get $get) => self::cat($get) === 'catering'),
+                    TextInput::make('parkir')->label('Parkir mobil')->numeric()->default(0)->minValue(0)->helperText('0 = tidak ditampilkan.')
+                        ->visible(fn (Get $get) => self::cat($get) === 'venue'),
+                    TextInput::make('bus')->numeric()->default(0)->minValue(0)
+                        ->label(fn (Get $get) => self::cat($get) === 'eo' ? 'Parkir bus di venue rekanan' : 'Parkir bus')
+                        ->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'eo'], true)),
+                    Grid::make(3)->columnSpanFull()->components([
+                        Toggle::make('rooftop')->label('Rooftop')->visible(fn (Get $get) => self::cat($get) === 'venue'),
+                        Toggle::make('transit')->label('Ada ruang transit')->visible(fn (Get $get) => self::cat($get) === 'venue'),
+                        Toggle::make('catering_bebas')->label('Catering bebas')->live()->visible(fn (Get $get) => self::cat($get) === 'venue'),
+                        Toggle::make('av')->label('Sound & lighting sendiri')->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'eo'], true)),
+                        Toggle::make('pkp')->label('PKP (faktur pajak)'),
+                    ]),
+                    Repeater::make('included')->label('Poin fasilitas lain')->columnSpanFull()
+                        ->helperText('Tampil di bawah poin otomatis, dengan format "poin — keterangan".')
+                        ->schema([
+                            TextInput::make('label')->label('Poin')->required()->maxLength(120),
+                            TextInput::make('note')->label('Keterangan')->maxLength(160),
+                        ])
+                        ->columns(2)->reorderable()->defaultItems(0)->addActionLabel('Tambah poin'),
+                    Section::make('Paket harga')
+                        ->description('Gambar paket harga (paket pricing) vendor.')
+                        ->collapsible()->collapsed()
+                        ->columnSpanFull()
+                        ->schema([
+                            Grid::make(['default' => 1, 'lg' => 2])->schema([
+                                FileUpload::make('new_package_photos')
+                                    ->label('Tambah gambar paket')
+                                    ->multiple()->image()->storeFiles(false)
+                                    ->maxSize(15 * 1024)
+                                    ->maxFiles(config('media.vendor_max_photos', 30))
+                                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
+                                    ->helperText('Klik atau seret beberapa gambar paket (JPG, PNG, WebP; maks. 15 MB per gambar).'),
+                                Group::make([
+                                    Textarea::make('new_package_urls')
+                                        ->label('Atau tempel link gambar')
+                                        ->rows(3)
+                                        ->placeholder("https://…\nhttps://…")
+                                        ->helperText('Satu link per baris.'),
+                                    Actions::make([
+                                        Action::make('addPackageLinks')
+                                            ->label('Tambah dari link')
+                                            ->icon(Heroicon::OutlinedArrowDownTray)
+                                            ->color('gray')
+                                            ->visible(fn (string $operation) => $operation === 'edit')
+                                            ->action(function (Get $get, Set $set, $livewire) {
+                                                $livewire->addPackageLinks((string) $get('new_package_urls'));
+                                                $set('new_package_urls', null);
+                                            }),
+                                    ])->key('package-link-actions'),
+                                ]),
+                            ]),
+                            Repeater::make('vendorPackages')
+                                ->visibleOn('edit')
+                                ->hiddenLabel()
+                                ->relationship()
+                                ->orderColumn('sort')
+                                ->reorderable()
+                                ->addable(false)
+                                ->grid(['default' => 1, 'md' => 2, 'xl' => 3])
+                                ->itemLabel(fn (array $state) => filled($state['caption'] ?? null) ? $state['caption'] : 'Gambar paket')
+                                ->schema([
+                                    ViewField::make('preview')
+                                        ->view('filament.vendor-package-preview')
+                                        ->dehydrated(false),
+                                    TextInput::make('caption')
+                                        ->label('Keterangan')->maxLength(160)
+                                        ->placeholder('mis. Paket Hemat, Paket Premium'),
+                                ]),
+                        ]),
+                ]),
+
+            // 5. Foto
             Section::make('Foto')
                 ->description(fn (string $operation) => $operation === 'create'
                     ? 'Wajib minimal satu foto. Foto diunggah saat vendor dibuat; urutan dan keterangan bisa diatur setelahnya. Foto pertama jadi sampul di kartu vendor.'
@@ -175,15 +350,10 @@ class VendorResource extends Resource
                             ->maxFiles(config('media.vendor_max_photos'))
                             ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
                             ->helperText('Klik atau seret beberapa foto sekaligus (JPG, PNG, WebP; maks. 15 MB per foto).')
-                            // Saat membuat: foto wajib (unggahan atau link), disimpan bersama vendor.
                             ->required(fn (string $operation, Get $get) => $operation === 'create' && blank(trim((string) $get('new_photo_urls'))))
                             ->live()
-                            // Raw state memakai kunci yang sama dengan serverId FilePond (state biasa sudah dinomori ulang).
-                            // Saat mengedit foto langsung disimpan; saat membuat belum ada vendornya, jadi menunggu Buat.
                             ->afterStateUpdated(fn (FileUpload $component, $livewire, string $operation) => $operation === 'edit'
                                 ? $livewire->addPhotoFiles((array) $component->getRawState()) : null)
-                            // Server mengirim kunci file yang sudah diproses; hanya file itu yang dibuang dari kotak unggah
-                            // (diulang sebentar kalau FilePond belum menandainya selesai). File yang masih diunggah dibiarkan.
                             ->extraAlpineAttributes(['x-on:vendor-photos-processed.window' => 'const keys = $event.detail.keys || []; const clean = () => pond && pond.getFiles().filter((f) => keys.includes(f.serverId) && f.status === 5).forEach((f) => pond.removeFile(f.id)); clean(); setTimeout(clean, 500); setTimeout(clean, 1500)']),
                         Group::make([
                             Textarea::make('new_photo_urls')
@@ -206,7 +376,6 @@ class VendorResource extends Resource
                     ]),
                     Repeater::make('vendorPhotos')
                         ->visibleOn('edit')
-                        // Wajib minimal satu foto; unggahan/link yang menunggu Simpan ikut dihitung.
                         ->minItems(fn (Get $get) => blank($get('new_photos')) && blank(trim((string) $get('new_photo_urls'))) ? 1 : 0)
                         ->validationAttribute('foto')
                         ->hiddenLabel()
@@ -232,86 +401,7 @@ class VendorResource extends Resource
                         ]),
                 ]),
 
-            Section::make('Sorotan')
-                ->description(fn (Get $get) => 'Mengisi kotak fakta di bagian atas halaman vendor; hanya yang terisi yang tampil.'
-                    .(self::cat($get) === 'venue' ? ' Untuk venue keempatnya wajib.' : ' Boleh dikosongkan; kalau semua kosong, kotak fakta bawaan kategori dipakai.'))
-                ->columns(3)->visible(fn (Get $get) => filled($get('category_id')))
-                ->components([
-                    Grid::make(2)->components([
-                        TimePicker::make('open_from')->label('Jam buka')->seconds(false)
-                            ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_to'))),
-                        TimePicker::make('open_to')->label('Jam tutup')->seconds(false)
-                            ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_from'))),
-                    ])->columnSpan(1),
-                    TextInput::make('cap_max')->numeric()->minValue(1)
-                        // Hanya dibandingkan kalau kapasitas minimum diisi (gte() menolak minimum yang kosong).
-                        ->rules([fn (Get $get) => function (string $attribute, mixed $value, \Closure $fail) use ($get) {
-                            if (filled($get('cap_min')) && filled($value) && (float) $value < (float) $get('cap_min')) {
-                                $fail('Kapasitas maksimal tidak boleh lebih kecil dari kapasitas minimum.');
-                            }
-                        }])
-                        ->label('Kapasitas maksimal')
-                        ->required(fn (Get $get) => self::cat($get) === 'venue')
-                        ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true))
-                        ->helperText('Kapasitas minimum (opsional) ada di bagian Kapasitas dan harga.'),
-                    Select::make('setting')->label('Tipe')->options(['indoor' => 'Indoor', 'outdoor' => 'Outdoor', 'both' => 'Indoor + outdoor'])
-                        ->required(fn (Get $get) => self::cat($get) === 'venue'),
-                    TextInput::make('specs.duration_hours')->label('Minimum jam sewa')->numeric()->minValue(1)->suffix('jam')
-                        ->required()->visible(fn (Get $get) => self::cat($get) === 'venue')
-                        ->helperText('Lama sewa dasar yang sudah termasuk di harga mulai.'),
-                ]),
-
-            Section::make('Kapasitas dan harga')->columns(3)->visible(fn (Get $get) => filled($get('category_id')))->components([
-                TextInput::make('cap_min')->numeric()->minValue(1)
-                    ->label(fn (Get $get) => match (self::cat($get)) {
-                        'catering' => 'Minimum pax', 'eo' => 'Skala acara dari', default => 'Kapasitas dari'
-                    })
-                    ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
-                TextInput::make('price')->label('Harga mulai')->numeric()->required()->minValue(0)
-                    ->helperText(fn (Get $get) => self::category($get)?->priceUnitLabel()),
-            ]),
-
-            Section::make('Fasilitas')
-                ->heading(fn (Get $get) => 'Fasilitas '.(self::category($get)?->name ?? ''))
-                ->description('Isian di bawah tampil otomatis sebagai poin Fasilitas di halaman vendor, tapi hanya yang terisi atau dinyalakan. Poin bebas ada di daftar paling bawah. Kalau semuanya kosong, bagian Fasilitas disembunyikan.')
-                ->columns(3)
-                ->visible(fn (Get $get) => filled($get('category_id')))
-                ->components([
-                    ...self::specInputs(),
-                    TextInput::make('parkir')->label('Parkir mobil')->numeric()->default(0)->minValue(0)->helperText('0 = tidak ditampilkan.')
-                        ->visible(fn (Get $get) => self::cat($get) === 'venue'),
-                    TextInput::make('bus')->numeric()->default(0)->minValue(0)
-                        ->label(fn (Get $get) => self::cat($get) === 'eo' ? 'Parkir bus di venue rekanan' : 'Parkir bus')
-                        ->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'eo'], true)),
-                    Grid::make(3)->columnSpanFull()->components([
-                        Toggle::make('rooftop')->label('Rooftop')->visible(fn (Get $get) => self::cat($get) === 'venue'),
-                        Toggle::make('transit')->label('Ada ruang transit')->visible(fn (Get $get) => self::cat($get) === 'venue'),
-                        Toggle::make('catering_bebas')->label('Catering bebas')->live()->visible(fn (Get $get) => self::cat($get) === 'venue'),
-                        Toggle::make('halal')->label('Sertifikat halal')->visible(fn (Get $get) => self::cat($get) === 'catering'),
-                        Toggle::make('av')->label('Sound & lighting sendiri')->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'eo'], true)),
-                        Toggle::make('pkp')->label('PKP (faktur pajak)'),
-                    ]),
-                    Repeater::make('included')->label('Poin fasilitas lain')->columnSpanFull()
-                        ->helperText('Tampil di bawah poin otomatis, dengan format "poin — keterangan".')
-                        ->schema([
-                            TextInput::make('label')->label('Poin')->required()->maxLength(120),
-                            TextInput::make('note')->label('Keterangan')->maxLength(160),
-                        ])
-                        ->columns(2)->reorderable()->defaultItems(0)->addActionLabel('Tambah poin'),
-                ]),
-
-            Section::make('Penempatan')->columns(3)->components([
-                Toggle::make('promoted')->label('Dipromosikan')->helperText('Ditandai di kartu dan diutamakan di beranda.'),
-                TextInput::make('rank')->label('Urutan editor')->numeric()->default(1)->minValue(0)
-                    ->helperText('Makin kecil makin atas di listing.'),
-                TextInput::make('photos')->label('Jumlah foto')->numeric()->default(0)->minValue(0),
-            ]),
-
-            Section::make('Statistik')
-                ->description('Kunjungan halaman dan simpan dari Umami; klik WhatsApp dihitung di server (tetap akurat walau ada ad blocker). Admin tidak ikut dihitung.')
-                ->visibleOn('edit')->collapsible()
-                ->components([ViewField::make('stats')->view('filament.vendor-stats')->dehydrated(false)]),
-
+            // 6. Verifikasi
             Section::make('Verifikasi')
                 ->description('Badge Verified (centang setelah nama) tampil otomatis kalau keempat cek dicentang, berlaku 12 bulan sejak tanggal cek. NIB dan catatan tidak tampil di situs.')
                 ->collapsible()
@@ -340,30 +430,19 @@ class VendorResource extends Resource
                     Textarea::make('verify_note')->label('Catatan internal')->rows(2)->columnSpanFull(),
                 ]),
 
-            Section::make('Kontak')->columns(3)->components([
-                TextInput::make('wa')->label('WhatsApp')->required()->regex('/^62\d{8,13}$/')->helperText('Format 628…, tanpa + atau spasi.'),
-                TextInput::make('ig')->label('Instagram')->dehydrateStateUsing(fn (?string $state) => (string) $state)->maxLength(60)->placeholder('@nama'),
-                TextInput::make('web')->label('Situs web')->dehydrateStateUsing(fn (?string $state) => (string) $state)->maxLength(120),
-                TextInput::make('ref')->label('Kode referral')->disabled()->dehydrated(false)->visibleOn('edit')
-                    ->helperText('Dipakai di pesan WhatsApp. Tetap selamanya.'),
+            // 7. Penempatan
+            Section::make('Penempatan')->columns(3)->components([
+                Toggle::make('promoted')->label('Dipromosikan')->helperText('Ditandai di kartu dan diutamakan di beranda.'),
+                TextInput::make('rank')->label('Urutan editor')->numeric()->default(1)->minValue(0)
+                    ->helperText('Makin kecil makin atas di listing.'),
+                TextInput::make('photos')->label('Jumlah foto')->numeric()->default(0)->minValue(0),
             ]),
 
-            Section::make('Teks halaman')
-                ->description('Semua teks di halaman vendor. Kolom yang dikosongkan saat membuat vendor diisi dari template; yang sudah kamu tulis tidak ditimpa. Setelah itu bebas diedit. "Tulis ulang dari rincian" (di halaman edit) menimpa semuanya.')
-                ->collapsible()
-                ->components([
-                    Textarea::make('writeup')->label('Deskripsi')->rows(6)
-                        ->helperText('Paragraf pertama jadi pembuka. Pisahkan paragraf dengan baris kosong.'),
-                    TextInput::make('price_note')->label('Catatan harga')->maxLength(200)
-                        ->helperText('Tampil di bawah harga: apa yang belum termasuk.'),
-                    Repeater::make('faqs')->label('Tanya jawab')
-                        ->schema([
-                            TextInput::make('q')->label('Pertanyaan')->required()->maxLength(160),
-                            Textarea::make('a')->label('Jawaban')->required()->rows(2),
-                        ])
-                        ->reorderable()->collapsible()->defaultItems(0)->addActionLabel('Tambah pertanyaan')
-                        ->itemLabel(fn (array $state) => $state['q'] ?? null),
-                ]),
+            // Statistik (hanya edit)
+            Section::make('Statistik')
+                ->description('Kunjungan halaman dan simpan dari Umami; klik WhatsApp dihitung di server (tetap akurat walau ada ad blocker). Admin tidak ikut dihitung.')
+                ->visibleOn('edit')->collapsible()
+                ->components([ViewField::make('stats')->view('filament.vendor-stats')->dehydrated(false)]),
         ]);
     }
 

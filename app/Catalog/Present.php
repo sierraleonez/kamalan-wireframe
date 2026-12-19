@@ -28,28 +28,38 @@ final class Present
         return Catalog::category($v['cat'])['unit'];
     }
 
-    /** Harga singkat untuk kartu: "Rp 45 jt", "Rp 95 rb/pax". */
+    /** Harga singkat: "Rp 1 jt", "Rp 95 rb", "Rp 3 M". */
     public static function priceFrom(array $v): string
     {
-        return 'Rp '.$v['price'].match (self::unit($v)) {
-            'pax' => ' rb/pax',
-            'pcs' => ' rb/pcs',
-            'hari' => ' jt/hari',
-            'acara' => ' jt/acara',
-            default => ' jt',
-        };
+        return self::formatPrice((int) $v['price'], short: true);
     }
 
-    /** Harga panjang untuk kotak CTA: "Rp 45 juta", "Rp 95 rb / pax". */
+    /** Harga panjang: "Rp 1 juta", "Rp 95 ribu". */
     public static function priceLong(array $v): string
     {
-        return 'Rp '.$v['price'].match (self::unit($v)) {
-            'pax' => ' rb / pax',
-            'pcs' => ' rb / pcs',
-            'hari' => ' juta / hari',
-            'acara' => ' juta / acara',
-            default => ' juta',
-        };
+        return self::formatPrice((int) $v['price'], short: false);
+    }
+
+    /** Format angka rupiah penuh ke teks. */
+    private static function formatPrice(int $price, bool $short): string
+    {
+        if ($price >= 1_000_000_000) {
+            $val = $price / 1_000_000_000;
+
+            return 'Rp '.self::num($val).($short ? ' M' : ' milyar');
+        }
+        if ($price >= 1_000_000) {
+            $val = $price / 1_000_000;
+
+            return 'Rp '.self::num($val).($short ? ' jt' : ' juta');
+        }
+        if ($price >= 1_000) {
+            $val = $price / 1_000;
+
+            return 'Rp '.self::num($val).($short ? ' rb' : ' ribu');
+        }
+
+        return 'Rp '.self::num($price);
     }
 
     /** Yang belum termasuk: harga tidak pernah tampil tanpa pengecualiannya. */
@@ -136,7 +146,7 @@ final class Present
         } elseif ($v['cat'] === 'eo' && $type === 'corporate') {
             $e[] = $v['av'] ? 'AV in-house' : 'AV sewa';
             $e[] = $v['pkp'] ? 'PKP' : 'non-PKP';
-        } elseif ($v['cat'] === 'catering' && $v['halal']) {
+        } elseif ($v['cat'] === 'catering' && $v['halal'] === 'certified') {
             $e[] = 'halal';
         }
 
@@ -145,7 +155,9 @@ final class Present
 
     public static function bundlePrice(array $b): string
     {
-        return $b['perHead'] ? 'Rp '.$b['priceMin'].' rb / peserta' : 'Rp '.$b['priceMin'].' – '.$b['priceMax'].' jt';
+        $min = $b['perHead'] ? 'Rp '.self::num($b['priceMin']).' rb / peserta' : 'Rp '.self::num($b['priceMin']).' – '.self::num($b['priceMax']).' jt';
+
+        return $min;
     }
 
     /** Gradien placeholder foto, stabil per slug. */

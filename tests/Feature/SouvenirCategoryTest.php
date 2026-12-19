@@ -26,7 +26,7 @@ class SouvenirCategoryTest extends TestCase
     {
         $v = Vendor::create([
             'slug' => 'kriya-souvenir', 'name' => 'Kriya Souvenir', 'category_id' => Category::where('slug', 'souvenir')->value('id'),
-            'area_id' => 1, 'hood' => 'Kemang', 'price' => 15, 'wa' => '628120000001', 'specs' => ['min_order' => 100, 'production_days' => 14],
+            'area_id' => 1, 'hood' => 'Kemang', 'price' => 15000, 'wa' => '628120000001', 'specs' => ['min_order' => 100, 'production_days' => 14],
         ]);
         $v->occasions()->sync([1]);
         Catalog::flush();
@@ -50,7 +50,7 @@ class SouvenirCategoryTest extends TestCase
 
         $this->get('/wedding')->assertSee('/wedding/souvenir', false);
         $this->get('/wedding/souvenir')->assertOk()->assertSee('Souvenir pernikahan')->assertSee('Kriya Souvenir')
-            ->assertSee('15 rb/pcs')->assertSee('min. 100 pcs');
+            ->assertSee('15 rb')->assertSee('min. 100 pcs');
         $this->get('/wedding/souvenir/kriya-souvenir')->assertOk()->assertSee('Minimum pesan')->assertSee('Waktu produksi')
             ->assertSee('Per pcs untuk desain standar');
     }

@@ -47,7 +47,11 @@ final class Copy
                 $v['name'].' berdapur di '.$place.'. Kami mencicipi menu prasmanan dan dua stall mereka saat berkunjung.',
                 ($min !== null ? 'Minimum '.P::num($min).' pax' : 'Tanpa minimum pesan yang kami catat')
                     .($max !== null ? ' dan sanggup sampai '.P::num($max).' porsi dalam satu sesi' : '').'. '
-                    .($v['halal'] ? 'Sertifikat halal masih berlaku saat kami datang.' : 'Belum bersertifikat halal; tanyakan langsung soal bahan.'),
+                    .match ($v['halal'] ?? 'unknown') {
+                        'certified' => 'Sertifikat halal masih berlaku saat kami datang.',
+                        'no' => 'Belum bersertifikat halal; tanyakan langsung soal bahan.',
+                        default => 'Status sertifikat halal belum dikonfirmasi.',
+                    },
             ];
         }
 
@@ -94,8 +98,13 @@ final class Copy
             return $highlights;
         }
         if ($highlights) {
-            $hasCap = in_array('Kapasitas', array_column($highlights, 0), true) || in_array('Kapasitas maksimal', array_column($highlights, 0), true);
-            $dup = $hasCap ? ['Minimum', 'Maksimum', 'Skala acara'] : [];
+            $labels = array_column($highlights, 0);
+            $hasCap = in_array('Kapasitas', $labels, true) || in_array('Kapasitas maksimal', $labels, true);
+            $dup = array_values(array_unique(array_merge(
+                $labels,
+                $hasCap ? ['Minimum', 'Maksimum', 'Skala acara'] : [],
+                in_array('Minimal durasi', $labels, true) ? ['Durasi standar'] : [],
+            )));
             $rest = array_values(array_filter(self::categoryFacts($v), fn ($f) => ! in_array($f[0], $dup, true)));
 
             return array_merge($highlights, $rest);
@@ -119,7 +128,7 @@ final class Copy
             'catering' => array_values(array_filter([
                 $min !== null ? ['Minimum', P::num($min).' pax'] : null,
                 $max !== null ? ['Maksimum', P::num($max).' pax'] : null,
-                ['Halal', $v['halal'] ? 'Bersertifikat' : 'Belum'],
+                $v['halal'] === 'unknown' ? null : ['Halal', $v['halal'] === 'certified' ? 'Bersertifikat' : 'Belum'],
             ])),
             'souvenir' => array_values(array_filter([
                 Specs::given($v, 'min_order') !== null ? ['Minimum pesan', P::num(Specs::given($v, 'min_order')).' pcs'] : null,
@@ -156,7 +165,11 @@ final class Copy
         return array_values(array_filter([
             ($v['hours'] ?? null) ? ['Jam operasional', $v['hours']] : null,
             $max !== null ? ($min !== null ? ['Kapasitas', P::num($min).'–'.P::num($max).$unit] : ['Kapasitas maksimal', P::num($max).$unit]) : null,
-            $v['setting'] ? ['Tipe', P::settingText($v['setting'])] : null,
+            $v['setting'] && $v['cat'] !== 'hiburan' ? ['Tipe', P::settingText($v['setting'])] : null,
+            ($v['cat'] === 'hiburan' && ($v['entertainmentType'] ?? null)) ? ['Tipe', $v['entertainmentType']] : null,
+            ($v['cat'] === 'hiburan' && ($d = Specs::given($v, 'duration_min')) !== null) ? ['Minimal durasi', P::num($d).' jam'] : null,
+            ($v['cat'] === 'hiburan' && ($v['serviceArea'] ?? null)) ? ['Area layanan', $v['serviceArea']] : null,
+            ($v['serviceStyle'] ?? []) ? ['Gaya layanan', implode(', ', $v['serviceStyle'])] : null,
             $hours ? ['Minimum jam sewa', P::num($hours).' jam'] : null,
         ]));
     }
@@ -188,13 +201,20 @@ final class Copy
                 $L[] = ['Bawa catering sendiri', 'Dikenakan biaya Rp '.$n('corkage').' rb per pax'];
             }
             if ($x = $spec('overtime')) {
-                $L[] = ['Overtime', 'Rp '.(fmod($x, 1.0) == 0.0 ? (string) (int) $x : str_replace('.', ',', (string) $x)).' jt per jam di luar jam sewa'];
+                // overtime bisa dalam jutaan (lama) atau full rupiah (baru)
+                $val = $x > 1000 ? $x / 1_000_000 : $x;
+                $label = 'Rp '.\App\Catalog\Present::num($val);
+                if (fmod($val, 1.0) !== 0.0) {
+                    $label = 'Rp '.str_replace('.', ',', sprintf('%.1f', $val));
+                }
+                $L[] = ['Overtime', $label.' jt per jam di luar jam sewa'];
             }
         }
         if ($in('catering')) {
+            ($v['cateringType'] ?? null) && $L[] = ['Tipe katering', $v['cateringType']];
             $n('waiter_ratio') && $L[] = ['Pramusaji', 'Satu pramusaji untuk setiap '.$n('waiter_ratio').' tamu'];
             $n('tasting_people') && $L[] = ['Tes rasa', 'Gratis untuk '.$n('tasting_people').' orang'];
-            $v['halal'] && $L[] = ['Halal', 'Bersertifikat halal'];
+            $v['halal'] === 'certified' && $L[] = ['Halal', 'Bersertifikat halal'];
         }
         if ($in('eo')) {
             $spec('meetings') && $L[] = ['Rapat teknis', self::times((int) $spec('meetings')).' sebelum hari-H'];
@@ -312,7 +332,11 @@ final class Copy
                 $s[] = 'Kami hitung kapasitasnya '.P::num($v['cap'][0]).'–'.P::num($v['cap'][1]).' '.P::guestWord($type).'.';
             }
         } elseif ($v['cat'] === 'catering') {
-            $s[] = $v['halal'] ? 'Sertifikat halal masih berlaku.' : 'Belum bersertifikat halal.';
+            match ($v['halal'] ?? 'unknown') {
+                'certified' => $s[] = 'Sertifikat halal masih berlaku.',
+                'no' => $s[] = 'Belum bersertifikat halal.',
+                default => null,
+            };
             if (isset($v['cap'][1])) {
                 $s[] = 'Sanggup sampai '.P::num($v['cap'][1]).' porsi sekali antar.';
             }

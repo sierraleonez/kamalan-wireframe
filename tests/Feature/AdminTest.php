@@ -64,12 +64,37 @@ class AdminTest extends TestCase
         $this->get('/wedding/venue/jakarta-selatan')->assertSee('Rp 45 jt');
 
         Livewire::test(EditVendor::class, ['record' => 104])
-            ->fillForm(['price' => 47])
+            ->fillForm(['price' => '47.000.000'])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertSame(47, Vendor::find(104)->price);
+        $this->assertSame(47000000, Vendor::find(104)->price);
         $this->get('/wedding/venue/jakarta-selatan')->assertSee('Rp 47 jt');
+    }
+
+    public function test_package_photo_upload_on_edit_saves_once(): void
+    {
+        $this->assertCount(0, Vendor::find(104)->vendorPackages);
+
+        Livewire::test(EditVendor::class, ['record' => 104])
+            ->fillForm(['new_package_photos' => [UploadedFile::fake()->image('paket.jpg', 800, 600)]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertCount(1, Vendor::find(104)->vendorPackages);
+    }
+
+    public function test_package_photo_upload_on_create(): void
+    {
+        Livewire::test(CreateVendor::class)
+            ->fillForm($this->requiredOnly([
+                'new_package_photos' => [UploadedFile::fake()->image('paket.jpg', 800, 600)],
+            ]))
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $v = Vendor::where('slug', 'pendopo-cipete')->sole();
+        $this->assertCount(1, $v->vendorPackages);
     }
 
     public function test_occasion_change_in_admin_updates_vendor_urls(): void
@@ -100,7 +125,7 @@ class AdminTest extends TestCase
         return array_replace($venue ? $this->highlights() : [], [
             'name' => 'Pendopo Cipete', 'slug' => 'pendopo-cipete', 'category_id' => Category::where('slug', 'venue')->value('id'), 'area_id' => 1,
             'occasions' => [Occasion::where('slug', 'wedding')->value('id')],
-            'address' => 'Jl. Cipete Raya No. 12, Jakarta Selatan', 'price' => 30, 'wa' => '628120001111',
+            'address' => 'Jl. Cipete Raya No. 12, Jakarta Selatan', 'price' => '30.000.000', 'wa' => '628120001111',
             'new_photos' => [UploadedFile::fake()->image('depan.jpg', 1600, 1000)],
         ], $extra);
     }

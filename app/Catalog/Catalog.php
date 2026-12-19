@@ -149,6 +149,9 @@ final class Catalog
         $photosOf = Schema::hasTable('vendor_photos')
             ? DB::table('vendor_photos')->orderBy('sort')->orderBy('id')->get()->groupBy('vendor_id')
             : collect();
+        $packagesOf = Schema::hasTable('vendor_packages')
+            ? DB::table('vendor_packages')->orderBy('sort')->orderBy('id')->get()->groupBy('vendor_id')
+            : collect();
         $sizes = array_keys(config('media.vendor_sizes'));
 
         $vendors = [];
@@ -183,6 +186,13 @@ final class Catalog
                 'hours' => ($v->open_from ?? null) && ($v->open_to ?? null)
                     ? str_replace(':', '.', substr((string) $v->open_from, 0, 5)).'–'.str_replace(':', '.', substr((string) $v->open_to, 0, 5)) : null,
                 'setting' => $v->setting,
+                'serviceStyle' => array_values(array_filter(
+                    array_map(fn ($s) => trim((string) $s), (array) (is_string($v->service_style) ? json_decode($v->service_style, true) : $v->service_style)),
+                    fn ($s) => $s !== ''
+                )),
+                'cateringType' => filled($v->catering_type) ? trim((string) $v->catering_type) : null,
+                'entertainmentType' => filled($v->entertainment_type ?? null) ? trim((string) $v->entertainment_type) : null,
+                'serviceArea' => filled($v->service_area ?? null) ? trim((string) $v->service_area) : null,
                 'types' => array_map(fn ($o) => $o->slug, $vt),
                 'promoted' => (bool) $v->promoted,
                 'rank' => (int) $v->rank,
@@ -193,7 +203,7 @@ final class Catalog
                 'bus' => (int) $v->bus,
                 'av' => (bool) $v->av,
                 'pkp' => (bool) $v->pkp,
-                'halal' => (bool) $v->halal,
+                'halal' => $v->halal ?? 'unknown',
                 'id' => (int) $v->id,
                 'slug' => $v->slug,
                 'ref' => $v->ref,
@@ -208,6 +218,7 @@ final class Catalog
                 'writeup' => $v->writeup,
                 'images' => array_map(fn ($ph) => array_combine($sizes, array_map(fn ($sz) => ImageStore::url($ph->path.'-'.$sz.'.webp'), $sizes))
                     + ['caption' => (string) $ph->caption, 'width' => (int) $ph->width, 'height' => (int) $ph->height], ($photosOf[$v->id] ?? collect())->all()),
+                'packages' => array_map(fn ($pk) => ['url' => ImageStore::url($pk->path), 'caption' => (string) $pk->caption], ($packagesOf[$v->id] ?? collect())->all()),
                 'specs' => $v->specs === null ? [] : json_decode($v->specs, true),
                 // Teks yang diedit di admin; null = pakai template (Copy, Present).
                 'priceNote' => $v->price_note,

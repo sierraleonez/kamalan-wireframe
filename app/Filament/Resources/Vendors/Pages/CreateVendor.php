@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Vendors\Pages;
 
 use App\Catalog\VendorText;
 use App\Filament\Resources\Vendors\VendorResource;
+use App\Support\VendorPackages;
 use App\Support\VendorPhotos;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
@@ -18,6 +19,10 @@ class CreateVendor extends CreateRecord
     /** Teks halaman yang dikosongkan admin (null) diisi template; yang sudah ditulis tidak disentuh. */
     private const TEXT_FIELDS = ['writeup', 'price_note', 'included', 'faqs'];
 
+    private array $packageUploads = [];
+
+    private string $packageUrls = '';
+
     private array $uploads = [];
 
     private string $urls = '';
@@ -26,7 +31,14 @@ class CreateVendor extends CreateRecord
     {
         $this->uploads = array_values(array_filter((array) ($data['new_photos'] ?? [])));
         $this->urls = (string) ($data['new_photo_urls'] ?? '');
+        $this->packageUploads = array_values(array_filter((array) ($data['new_package_photos'] ?? [])));
+        $this->packageUrls = (string) ($data['new_package_urls'] ?? '');
         unset($data['new_photos'], $data['new_photo_urls'], $data['vendorPhotos']);
+        unset($data['new_package_photos'], $data['new_package_urls'], $data['vendorPackages']);
+
+        if (! isset($data['halal']) || blank($data['halal'])) {
+            $data['halal'] = 'unknown';
+        }
 
         foreach (self::TEXT_FIELDS as $field) {
             if (blank($data[$field] ?? null)) {
@@ -58,10 +70,19 @@ class CreateVendor extends CreateRecord
         });
     }
 
-    /** Teks yang masih kosong diisi dari template; lalu dibuka di halaman edit. */
+    /** Teks yang masih kosong diisi dari template; lalu simpan gambar paket dan dibuka di halaman edit. */
     protected function afterCreate(): void
     {
         VendorText::fill($this->record);
+        if ($this->packageUploads || trim($this->packageUrls) !== '') {
+            [$added, $errors] = VendorPackages::addFromForm($this->record, $this->packageUploads, $this->packageUrls);
+            if ($errors) {
+                Notification::make()->title('Sebagian gambar paket tidak tersimpan')
+                    ->body(implode("\n", $errors))->danger()->persistent()->send();
+            }
+            $this->packageUploads = [];
+            $this->packageUrls = '';
+        }
     }
 
     protected function getRedirectUrl(): string

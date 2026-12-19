@@ -25,11 +25,11 @@ class Vendor extends Model
             'verify_wa' => 'boolean',
             'verified_on' => 'date',
             'rooftop' => 'boolean',
+            'service_style' => 'array',
             'catering_bebas' => 'boolean',
             'transit' => 'boolean',
             'av' => 'boolean',
             'pkp' => 'boolean',
-            'halal' => 'boolean',
             'specs' => 'array',
             'included' => 'array',
             'faqs' => 'array',
@@ -82,6 +82,11 @@ class Vendor extends Model
     public function reviews(): HasMany
     {
         return $this->hasMany(Review::class);
+    }
+
+    public function vendorPackages(): HasMany
+    {
+        return $this->hasMany(VendorPackage::class)->orderBy('sort')->orderBy('id');
     }
 
     /** Badge Verified berlaku sampai (null kalau cek belum lengkap). */

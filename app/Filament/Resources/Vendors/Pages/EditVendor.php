@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Vendors\Pages;
 
 use App\Catalog\VendorText;
 use App\Filament\Resources\Vendors\VendorResource;
+use App\Support\VendorPackages;
 use App\Support\VendorPhotos;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -43,16 +44,23 @@ class EditVendor extends EditRecord
 
     private string $pendingUrls = '';
 
+    private array $pendingPackageUploads = [];
+
+    private string $pendingPackageUrls = '';
+
     protected function mutateFormDataBeforeSave(array $data): array
     {
         $this->pendingUploads = array_values(array_filter((array) ($data['new_photos'] ?? [])));
         $this->pendingUrls = (string) ($data['new_photo_urls'] ?? '');
+        $this->pendingPackageUploads = array_values(array_filter((array) ($data['new_package_photos'] ?? [])));
+        $this->pendingPackageUrls = (string) ($data['new_package_urls'] ?? '');
         unset($data['new_photos'], $data['new_photo_urls']);
+        unset($data['new_package_photos'], $data['new_package_urls']);
 
         return $data;
     }
 
-    /** Teks yang masih kosong diisi template. Lalu sisa foto baru. */
+    /** Teks yang masih kosong diisi template. Lalu sisa foto baru dan gambar paket. */
     protected function afterSave(): void
     {
         VendorText::fill($this->record);
@@ -62,8 +70,16 @@ class EditVendor extends EditRecord
         if (trim($this->pendingUrls) !== '') {
             $this->addPhotoLinks($this->pendingUrls, refresh: false);
         }
+        if ($this->pendingPackageUploads) {
+            $this->addPackageFiles($this->pendingPackageUploads, refresh: false);
+        }
+        if (trim($this->pendingPackageUrls) !== '') {
+            $this->addPackageLinks($this->pendingPackageUrls, refresh: false);
+        }
         $this->pendingUploads = [];
         $this->pendingUrls = '';
+        $this->pendingPackageUploads = [];
+        $this->pendingPackageUrls = '';
         // Isi ulang seluruh form dari database: teks yang baru diisi dan daftar foto ikut tampil.
         $this->record->refresh();
         $this->fillForm();
@@ -91,6 +107,73 @@ class EditVendor extends EditRecord
             // Kunci state = serverId di FilePond: kotak unggah membuang file yang sudah diproses.
             $this->dispatch('vendor-photos-processed', keys: array_map('strval', array_keys($files)));
         }
+    }
+
+    /** Dipanggil dari `afterStateUpdated` FileUpload gambar paket: langsung simpan. */
+    public function addPackageFiles(array $files, bool $refresh = true): void
+    {
+        $files = array_filter($files, fn ($f) => is_string($f) || ($f instanceof TemporaryUploadedFile && $f->exists()));
+        $this->addPackages(array_map(fn ($file) => [
+            is_string($file) ? basename($file) : $file->getClientOriginalName(),
+            function () use ($file) {
+                if (is_string($file)) {
+                    return VendorPackages::addUpload($this->record, $file);
+                }
+                try {
+                    return VendorPackages::addBytes($this->record, $file->get());
+                } finally {
+                    $file->delete();
+                }
+            },
+        ], $files), $refresh);
+        if ($files) {
+            $this->dispatch('vendor-packages-processed', keys: array_map('strval', array_keys($files)));
+        }
+    }
+
+    /** Tombol "Tambah dari link" untuk gambar paket. */
+    public function addPackageLinks(string $text, bool $refresh = true): void
+    {
+        $urls = array_values(array_filter(array_map('trim', preg_split('/\\R/', $text))));
+        $this->addPackages(array_map(fn ($url) => [$url, fn () => VendorPackages::addUrl($this->record, $url)], $urls), $refresh);
+    }
+
+    /** @param  list<array{0:string, 1:callable}>  $jobs  [label, tambah] */
+    private function addPackages(array $jobs, bool $refresh): void
+    {
+        $added = 0;
+        $errors = [];
+        foreach ($jobs as [$label, $add]) {
+            try {
+                $add();
+                $added++;
+            } catch (RuntimeException $e) {
+                $errors[] = $label.': '.$e->getMessage();
+            }
+        }
+        if ($added) {
+            Notification::make()->title($added.' gambar paket ditambahkan')->success()->send();
+            if ($refresh) {
+                $this->appendNewPackagesToList();
+            }
+        }
+        if ($errors) {
+            Notification::make()->title('Sebagian gambar paket tidak tersimpan')->body(implode("\n", $errors))->danger()->persistent()->send();
+        }
+    }
+
+    /** Tambahkan gambar paket baru ke daftar tanpa membuang urutan/keterangan yang belum disimpan. */
+    private function appendNewPackagesToList(): void
+    {
+        $list = $this->form->getComponent(fn ($c) => $c instanceof Repeater && $c->getName() === 'vendorPackages', withHidden: true);
+        if (! $list) {
+            return;
+        }
+        $current = (array) $list->getRawState();
+        $list->clearCachedExistingRecords();
+        $list->fillFromRelationship();
+        $fresh = (array) $list->getRawState();
+        $list->state($current + array_diff_key($fresh, $current));
     }
 
     /** Tombol "Tambah dari link": satu link per baris. */

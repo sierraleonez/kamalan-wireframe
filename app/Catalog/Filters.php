@@ -20,27 +20,28 @@ final class Filters
         ['id' => '500-plus', 'label' => '500+', 'min' => 500, 'max' => 100000],
     ];
 
+    /** Price bands in full rupiah. */
     private const PRICE_BANDS = [
         'total' => [
-            ['id' => 'lt30', 'label' => 'di bawah 30 jt', 'min' => 0, 'max' => 29.99],
-            ['id' => '30-50', 'label' => '30–50 jt', 'min' => 30, 'max' => 50],
-            ['id' => '50-80', 'label' => '50–80 jt', 'min' => 50, 'max' => 80],
-            ['id' => '80-plus', 'label' => '80 jt ke atas', 'min' => 80, 'max' => 100000],
+            ['id' => 'lt30', 'label' => 'di bawah 30 jt', 'min' => 0, 'max' => 29_999_999],
+            ['id' => '30-50', 'label' => '30–50 jt', 'min' => 30_000_000, 'max' => 50_000_000],
+            ['id' => '50-80', 'label' => '50–80 jt', 'min' => 50_000_000, 'max' => 80_000_000],
+            ['id' => '80-plus', 'label' => '80 jt ke atas', 'min' => 80_000_000, 'max' => 100_000_000_000],
         ],
         'pax' => [
-            ['id' => 'lt75', 'label' => 'di bawah 75 rb/pax', 'min' => 0, 'max' => 74.99],
-            ['id' => '75-120', 'label' => '75–120 rb/pax', 'min' => 75, 'max' => 120],
-            ['id' => '120-plus', 'label' => '120 rb/pax ke atas', 'min' => 120, 'max' => 100000],
+            ['id' => 'lt75', 'label' => 'di bawah 75 rb', 'min' => 0, 'max' => 74_999],
+            ['id' => '75-120', 'label' => '75–120 rb', 'min' => 75_000, 'max' => 120_000],
+            ['id' => '120-plus', 'label' => '120 rb ke atas', 'min' => 120_000, 'max' => 100_000_000],
         ],
         'pcs' => [
-            ['id' => 'lt10', 'label' => 'di bawah 10 rb/pcs', 'min' => 0, 'max' => 9.99],
-            ['id' => '10-25', 'label' => '10–25 rb/pcs', 'min' => 10, 'max' => 25],
-            ['id' => '25-plus', 'label' => '25 rb/pcs ke atas', 'min' => 25, 'max' => 100000],
+            ['id' => 'lt10', 'label' => 'di bawah 10 rb', 'min' => 0, 'max' => 9_999],
+            ['id' => '10-25', 'label' => '10–25 rb', 'min' => 10_000, 'max' => 25_000],
+            ['id' => '25-plus', 'label' => '25 rb ke atas', 'min' => 25_000, 'max' => 100_000_000],
         ],
         'small' => [
-            ['id' => 'lt15', 'label' => 'di bawah 15 jt', 'min' => 0, 'max' => 14.99],
-            ['id' => '15-30', 'label' => '15–30 jt', 'min' => 15, 'max' => 30],
-            ['id' => '30-plus', 'label' => '30 jt ke atas', 'min' => 30, 'max' => 100000],
+            ['id' => 'lt15', 'label' => 'di bawah 15 jt', 'min' => 0, 'max' => 14_999_999],
+            ['id' => '15-30', 'label' => '15–30 jt', 'min' => 15_000_000, 'max' => 30_000_000],
+            ['id' => '30-plus', 'label' => '30 jt ke atas', 'min' => 30_000_000, 'max' => 100_000_000_000],
         ],
     ];
 
@@ -110,7 +111,7 @@ final class Filters
         }
 
         if ($type !== 'corporate' && $cat === 'catering') {
-            $f[] = self::flag('halal', 'Halal bersertifikat', 'Fasilitas', fn ($v) => (bool) $v['halal']);
+            $f[] = self::flag('halal', 'Halal bersertifikat', 'Fasilitas', fn ($v) => $v['halal'] === 'certified');
         }
 
         if ($type === 'corporate') {
@@ -124,7 +125,7 @@ final class Filters
                 $f[] = self::flag('bus', 'Venue rekanan dengan parkir bus', 'Syarat', fn ($v) => $v['bus'] > 0);
             }
             if ($cat === 'catering') {
-                $f[] = self::flag('halal', 'Halal bersertifikat', 'Syarat', fn ($v) => (bool) $v['halal']);
+                $f[] = self::flag('halal', 'Halal bersertifikat', 'Syarat', fn ($v) => $v['halal'] === 'certified');
             }
             $f[] = self::flag('pkp', 'Faktur pajak (PKP)', 'Syarat', fn ($v) => (bool) $v['pkp']);
         }
