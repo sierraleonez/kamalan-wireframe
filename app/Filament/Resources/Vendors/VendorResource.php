@@ -102,10 +102,10 @@ class VendorResource extends Resource
      * mengganti daftar per kategori di halaman Kategori (kolom JSON categories.highlights);
      * default di sini dipakai kalau daftar itu kosong.
      *
-     * - dekorasi: tipe Indoor / Outdoor / both (setting) + area layanan (service_area) +
-     *   instalasi include / tidak (decor_installation) + kustomisasi bisa / tidak (decor_customization).
-     * - beauty: tipe MUA / sewa pakaian / Salon (styling_type, teks bebas + pilihan) + home service (home_service).
-     * - hiburan: tipe Band / DJ / MC / Singer (entertainment_type, teks bebas + pilihan) + area layanan.
+     * - dekorasi: area layanan (service_area) + tipe Indoor / Outdoor / both (setting) +
+     *   pemasangan termasuk / tidak (decor_installation) + kustomisasi ya / tidak (decor_customization).
+     * - beauty: tipe MUA / sewa pakaian / Salon (styling_type, teks bebas + pilihan) + area layanan + home service.
+     * - hiburan: tipe Band / DJ / MC / Singer (entertainment_type, teks bebas + pilihan) + minimal durasi + area layanan.
      */
     public const HIGHLIGHT_OPTIONS = [
         'dekorasi' => ['setting' => ['indoor' => 'Indoor', 'outdoor' => 'Outdoor', 'both' => 'Indoor + outdoor']],
@@ -216,40 +216,47 @@ class VendorResource extends Resource
                         ->label('Kapasitas maksimal')
                         ->required(fn (Get $get) => self::cat($get) === 'venue')
                         ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
-                    Select::make('setting')->label('Tipe')
-                        ->options(fn (Get $get) => self::highlightOptions(self::category($get))['setting']
-                            ?? ['indoor' => 'Indoor', 'outdoor' => 'Outdoor', 'both' => 'Indoor + outdoor'])
-                        ->required(fn (Get $get) => self::cat($get) === 'venue')
-                        ->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'dekorasi'], true)),
-                    TextInput::make('entertainment_type')->label('Tipe')->maxLength(60)
-                        ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['entertainment_type'] ?? ['Band', 'DJ', 'MC', 'Singer']))
-                        ->placeholder('Pilih atau ketik, mis. Band')
-                        ->visible(fn (Get $get) => self::cat($get) === 'hiburan'),
-                    TextInput::make('styling_type')->label('Tipe')->maxLength(60)
-                        ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['styling_type'] ?? ['MUA', 'Sewa pakaian', 'Salon']))
-                        ->placeholder('Pilih atau ketik, mis. MUA')
-                        ->visible(fn (Get $get) => self::cat($get) === 'beauty'),
-                    TextInput::make('specs.duration_min')->label('Minimal durasi')->numeric()->minValue(1)->suffix('jam')
-                        ->visible(fn (Get $get) => self::cat($get) === 'hiburan')
-                        ->helperText('Durasi sewa minimum yang sudah termasuk di harga mulai.'),
-                    TextInput::make('service_area')->label('Area layanan')->maxLength(120)
-                        ->placeholder('mis. Jabodetabek, Bandung')
-                        ->visible(fn (Get $get) => in_array(self::cat($get), ['hiburan', 'dekorasi', 'beauty'], true)),
-                    Select::make('home_service')->label('Home service')->options(['yes' => 'Ya', 'no' => 'Tidak'])
-                        ->placeholder('Pilih')
-                        ->dehydrateStateUsing(fn ($state) => $state === null || $state === '' ? null : ($state === 'yes' || $state === 1 || $state === true || $state === '1'))
-                        ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'yes' : 'no'))
-                        ->visible(fn (Get $get) => self::cat($get) === 'beauty'),
-                    Select::make('decor_installation')->label('Installation')->options(['included' => 'Included', 'excluded' => 'Excluded'])
-                        ->placeholder('Pilih')
-                        ->dehydrateStateUsing(fn ($state) => match ($state) { 'included' => true, 'excluded' => false, default => null })
-                        ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'included' : 'excluded'))
-                        ->visible(fn (Get $get) => self::cat($get) === 'dekorasi'),
-                    Select::make('decor_customization')->label('Customization')->options(['yes' => 'Ya', 'no' => 'Tidak'])
-                        ->placeholder('Pilih')
-                        ->dehydrateStateUsing(fn ($state) => $state === null || $state === '' ? null : ($state === 'yes' || $state === 1 || $state === true || $state === '1'))
-                        ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'yes' : 'no'))
-                        ->visible(fn (Get $get) => self::cat($get) === 'dekorasi'),
+                    // Kunci dinamis: saat kategori berganti di form hidup, Filament melihat komponennya berganti
+                    // sehingga field kategori lama hilang dan field kategori baru muncul (bukan sekadar disembunyikan).
+                    // Kunci tetap selama kategori sama supaya isian yang sudah diketik tidak ter-reset.
+                    Grid::make(3)->columnSpanFull()
+                        ->key(fn (Get $get) => 'sorotan-'.(self::cat($get) ?: 'kosong'), isInheritable: false)
+                        ->components([
+                        Select::make('setting')->label('Tipe')
+                            ->options(fn (Get $get) => self::highlightOptions(self::category($get))['setting']
+                                ?? ['indoor' => 'Indoor', 'outdoor' => 'Outdoor', 'both' => 'Indoor + outdoor'])
+                            ->required(fn (Get $get) => self::cat($get) === 'venue')
+                            ->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'dekorasi'], true)),
+                        TextInput::make('entertainment_type')->label('Tipe')->maxLength(60)
+                            ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['entertainment_type'] ?? ['Band', 'DJ', 'MC', 'Singer']))
+                            ->placeholder('Pilih atau ketik, mis. Band')
+                            ->visible(fn (Get $get) => self::cat($get) === 'hiburan'),
+                        TextInput::make('styling_type')->label('Tipe')->maxLength(60)
+                            ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['styling_type'] ?? ['MUA', 'Sewa pakaian', 'Salon']))
+                            ->placeholder('Pilih atau ketik, mis. MUA')
+                            ->visible(fn (Get $get) => self::cat($get) === 'beauty'),
+                        TextInput::make('specs.duration_min')->label('Minimal durasi')->numeric()->minValue(1)->suffix('jam')
+                            ->visible(fn (Get $get) => self::cat($get) === 'hiburan')
+                            ->helperText('Durasi sewa minimum yang sudah termasuk di harga mulai.'),
+                        TextInput::make('service_area')->label('Area layanan')->maxLength(120)
+                            ->placeholder('mis. Jabodetabek, Bandung')
+                            ->visible(fn (Get $get) => in_array(self::cat($get), ['hiburan', 'dekorasi', 'beauty'], true)),
+                        Select::make('home_service')->label('Home service')->options(['yes' => 'Ya', 'no' => 'Tidak'])
+                            ->placeholder('Pilih')
+                            ->dehydrateStateUsing(fn ($state) => $state === null || $state === '' ? null : ($state === 'yes' || $state === 1 || $state === true || $state === '1'))
+                            ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'yes' : 'no'))
+                            ->visible(fn (Get $get) => self::cat($get) === 'beauty'),
+                        Select::make('decor_installation')->label('Pemasangan')->options(['included' => 'Termasuk', 'excluded' => 'Tidak termasuk'])
+                            ->placeholder('Pilih')
+                            ->dehydrateStateUsing(fn ($state) => match ($state) { 'included' => true, 'excluded' => false, default => null })
+                            ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'included' : 'excluded'))
+                            ->visible(fn (Get $get) => self::cat($get) === 'dekorasi'),
+                        Select::make('decor_customization')->label('Kustomisasi')->options(['yes' => 'Ya', 'no' => 'Tidak'])
+                            ->placeholder('Pilih')
+                            ->dehydrateStateUsing(fn ($state) => $state === null || $state === '' ? null : ($state === 'yes' || $state === 1 || $state === true || $state === '1'))
+                            ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'yes' : 'no'))
+                            ->visible(fn (Get $get) => self::cat($get) === 'dekorasi'),
+                    ]),
                     Select::make('halal')->label('Halal')->options([
                         'certified' => 'Bersertifikat',
                         'no' => 'Belum',

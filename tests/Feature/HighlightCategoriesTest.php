@@ -89,8 +89,28 @@ class HighlightCategoriesTest extends TestCase
             ->assertFormFieldIsVisible('decor_installation')->assertFormFieldIsVisible('decor_customization')
             ->assertFormFieldIsHidden('entertainment_type')->assertFormFieldIsHidden('styling_type')->assertFormFieldIsHidden('home_service')
             ->assertSee('Indoor')
-            ->assertSee('Included')
-            ->assertSee('Excluded');
+            ->assertSee('Pemasangan')->assertSee('Termasuk')->assertSee('Tidak termasuk')
+            ->assertDontSee('Included')->assertDontSee('Excluded');
+    }
+
+    public function test_switching_category_swaps_the_sorotan_fields(): void
+    {
+        $id = fn (string $slug) => $this->category($slug)->id;
+
+        Livewire::test(CreateVendor::class)
+            ->fillForm(['category_id' => $id('hiburan')])
+            ->assertFormFieldIsVisible('entertainment_type')->assertFormFieldIsVisible('specs.duration_min')->assertFormFieldIsVisible('service_area')
+            ->assertFormFieldDoesNotExist('setting')->assertFormFieldDoesNotExist('decor_installation')
+            ->fillForm(['category_id' => $id('dekorasi')])
+            ->assertFormFieldIsVisible('setting')->assertFormFieldIsVisible('service_area')
+            ->assertFormFieldIsVisible('decor_installation')->assertFormFieldIsVisible('decor_customization')
+            ->assertFormFieldDoesNotExist('entertainment_type')
+            ->fillForm(['category_id' => $id('beauty')])
+            ->assertFormFieldIsVisible('styling_type')->assertFormFieldIsVisible('service_area')->assertFormFieldIsVisible('home_service')
+            ->assertFormFieldDoesNotExist('setting')->assertFormFieldDoesNotExist('decor_installation')
+            ->fillForm(['category_id' => $id('venue')])
+            ->assertFormFieldIsVisible('setting')->assertFormFieldIsVisible('specs.duration_hours')
+            ->assertFormFieldDoesNotExist('service_area')->assertFormFieldDoesNotExist('decor_customization');
     }
 
     public function test_beauty_highlights_are_visible_with_datalist_and_home_service(): void
@@ -130,8 +150,8 @@ class HighlightCategoriesTest extends TestCase
         $facts = array_map(fn ($x) => [html_entity_decode($x[1]), html_entity_decode($x[2])], $m);
         $this->assertContains(['Tipe', 'Outdoor'], $facts);
         $this->assertContains(['Area layanan', 'Jakarta Selatan, Depok'], $facts);
-        $this->assertContains(['Installation', 'Included'], $facts);
-        $this->assertContains(['Customization', 'Ya'], $facts);
+        $this->assertContains(['Pemasangan', 'Termasuk'], $facts);
+        $this->assertContains(['Kustomisasi', 'Ya'], $facts);
 
         Livewire::test(EditVendor::class, ['record' => $vendor->id])
             ->fillForm(['decor_installation' => 'excluded', 'decor_customization' => 'no'])
@@ -141,8 +161,8 @@ class HighlightCategoriesTest extends TestCase
         $this->assertFalse($vendor->fresh()->decor_customization);
 
         $html = $this->get('/wedding/dekorasi/dekor-highlight')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#<div class="k">Installation</div><div class="v">Excluded</div>#', $html);
-        $this->assertMatchesRegularExpression('#<div class="k">Customization</div><div class="v">Tidak</div>#', $html);
+        $this->assertMatchesRegularExpression('#<div class="k">Pemasangan</div><div class="v">Tidak termasuk</div>#', $html);
+        $this->assertMatchesRegularExpression('#<div class="k">Kustomisasi</div><div class="v">Tidak</div>#', $html);
     }
 
     public function test_beauty_highlights_are_saved_and_rendered_as_facts(): void

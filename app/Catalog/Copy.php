@@ -177,8 +177,8 @@ final class Copy
             ($v['serviceStyle'] ?? []) ? ['Gaya layanan', implode(', ', $v['serviceStyle'])] : null,
             $hours ? ['Minimum jam sewa', P::num($hours).' jam'] : null,
             ($cat === 'dekorasi' && ($v['setting'] ?? null)) ? ['Tipe', P::settingText($v['setting'])] : null,
-            ($cat === 'dekorasi' && ($v['decorInstallation'] ?? null) !== null) ? ['Installation', $v['decorInstallation'] ? 'Included' : 'Excluded'] : null,
-            ($cat === 'dekorasi' && ($v['decorCustomization'] ?? null) !== null) ? ['Customization', $v['decorCustomization'] ? 'Ya' : 'Tidak'] : null,
+            ($cat === 'dekorasi' && ($v['decorInstallation'] ?? null) !== null) ? ['Pemasangan', $v['decorInstallation'] ? 'Termasuk' : 'Tidak termasuk'] : null,
+            ($cat === 'dekorasi' && ($v['decorCustomization'] ?? null) !== null) ? ['Kustomisasi', $v['decorCustomization'] ? 'Ya' : 'Tidak'] : null,
         ]));
     }
 
