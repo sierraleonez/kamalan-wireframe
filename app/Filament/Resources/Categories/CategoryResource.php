@@ -8,6 +8,7 @@ use App\Models\Category;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
 use App\Support\HeroSlides;
 use App\Support\ImageStore;
@@ -64,6 +65,10 @@ class CategoryResource extends Resource
                         ->numeric()->integer()->minValue(2)->maxValue(30)->suffix('detik')->default(HeroSlides::DEFAULT_INTERVAL)->required()
                         ->helperText('Carousel berhenti sebentar saat kursor di atas foto. Pengunjung yang mematikan animasi di perangkatnya tidak melihat pergantian otomatis.'),
                 ]),
+            Section::make('Pilihan Sorotan')
+                ->description('Daftar pilihan untuk kolom bagian Sorotan di formulir vendor kategori ini. Kolom teks boleh diketik bebas; daftar ini muncul sebagai saran. Kosongkan untuk memakai bawaan.')
+                ->collapsible()->collapsed()
+                ->components(self::highlightInputs()),
         ]);
     }
 
@@ -89,6 +94,29 @@ class CategoryResource extends Resource
                     ->mutateDataUsing(fn (array $data, Category $record) => self::saveCategory($data, $record))
                     ->after(fn () => self::pruneStale()),
             ]);
+    }
+
+    /** Kolom bagian Sorotan yang punya daftar pilihan: kunci JSON => [label, kolom di formulir vendor]. */
+    private const HIGHLIGHT_FIELDS = [
+        'dekorasi' => ['setting' => 'Tipe (Indoor / Outdoor / both)', 'service_area' => 'Area layanan'],
+        'hiburan' => ['entertainment_type' => 'Tipe (Band, DJ, MC, Singer)', 'service_area' => 'Area layanan'],
+        'beauty' => ['styling_type' => 'Tipe (MUA, Sewa pakaian, Salon)', 'service_area' => 'Area layanan'],
+    ];
+
+    /** @return list<TagsInput> */
+    private static function highlightInputs(): array
+    {
+        $out = [];
+        foreach (self::HIGHLIGHT_FIELDS as $slug => $fields) {
+            foreach ($fields as $key => $label) {
+                $out[] = TagsInput::make('highlights.'.$key)
+                    ->label(Category::where('slug', $slug)->value('name').' · '.$label)
+                    ->visible(fn () => Category::where('slug', $slug)->exists())
+                    ->helperText('Tekan Enter setelah tiap pilihan.');
+            }
+        }
+
+        return $out;
     }
 
     /** File lama yang boleh dihapus setelah rekaman tersimpan (diisi saveBanner, dipakai ->after()). */
@@ -129,6 +157,15 @@ class CategoryResource extends Resource
         }
         $data['hero_slides'] = $slides ?: null;
         $data['hero_interval'] = HeroSlides::clampInterval($data['hero_interval'] ?? null);
+        // Pilihan Sorotan: array JSON berisi daftar teks per kolom; kosong = bawaan.
+        $highlights = [];
+        foreach ($data['highlights'] ?? [] as $key => $values) {
+            $list = array_values(array_filter(array_map(fn ($v) => trim((string) $v), (array) $values), fn ($v) => $v !== ''));
+            if ($list !== []) {
+                $highlights[$key] = $list;
+            }
+        }
+        $data['highlights'] = $highlights ?: null;
         // Berkas yang sama bisa dipakai beberapa foto (isi identik), jadi hapus hanya yang tak dipakai lagi.
         self::$staleFiles = array_values(array_diff(
             array_filter([$oldMain, ...$oldSlides]),

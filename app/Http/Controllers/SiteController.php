@@ -147,7 +147,8 @@ class SiteController extends Controller
         $seg = array_values(array_filter(explode('/', $origin)));
         if (count($seg) >= 2 && Catalog::hasCategory($seg[0], $seg[1]) && (! isset($seg[2]) || Catalog::area($seg[2]))) {
             $a = isset($seg[2]) ? Catalog::area($seg[2]) : null;
-            $back = ['href' => Present::listingPath($seg[0], $seg[1], $a['slug'] ?? null), 'label' => 'Lanjut lihat '.mb_strtolower(Catalog::category($seg[1])['h1'][$seg[0]]).($a ? ' di '.$a['name'] : '')];
+            $noun = Catalog::category($seg[1])['h1'][$seg[0]] ?? Catalog::category($seg[1])['name'];
+            $back = ['href' => Present::listingPath($seg[0], $seg[1], $a['slug'] ?? null), 'label' => 'Lanjut lihat '.mb_strtolower($noun).($a ? ' di '.$a['name'] : '')];
         } elseif (Catalog::type($data['jenis'])) {
             $back = ['href' => '/'.$data['jenis'], 'label' => 'Lanjut menjelajah '.Catalog::type($data['jenis'])['name']];
         }

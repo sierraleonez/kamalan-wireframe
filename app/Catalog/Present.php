@@ -89,6 +89,9 @@ final class Present
 
             return $min === null ? '' : 'min. '.self::num($min).' pcs';
         }
+        if ($v['cat'] === 'beauty') {
+            return (string) ($v['stylingType'] ?? '');
+        }
         [$min, $max] = [$v['cap'][0] ?? null, $v['cap'][1] ?? null];
         if ($min === null && $max === null) {
             return '';

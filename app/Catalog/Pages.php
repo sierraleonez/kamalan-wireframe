@@ -13,7 +13,7 @@ final class Pages
     public const PER_PAGE = 9;
 
     /** Kategori di beranda, urutan sama dengan desain. */
-    public const HOME_CATS = ['venue', 'catering', 'eo', 'hiburan', 'dekorasi', 'dokumentasi', 'souvenir'];
+    public const HOME_CATS = ['venue', 'catering', 'eo', 'hiburan', 'dekorasi', 'beauty', 'dokumentasi', 'souvenir'];
 
     private static function base(string $title, string $page, array $extra = []): array
     {
@@ -199,7 +199,7 @@ final class Pages
         }
 
         $catName = Catalog::category($cat)['name'];
-        $h1Noun = Catalog::category($cat)['h1'][$type];
+        $h1Noun = Catalog::category($cat)['h1'][$type] ?? $catName;
         $where = $area ? Catalog::area($area)['name'] : 'Jabodetabek';
         $act = Filters::active($defs, $q);
         $total = count($results);
@@ -228,7 +228,7 @@ final class Pages
             'crumb' => P::crumb($crumb),
             'banner' => Catalog::image('categoryHeroes', $cat),
             'eyebrow' => count($base).' '.mb_strtolower($catName).' · '.$where,
-            'h1' => $h1Noun.' di '.$where,
+            'h1' => (mb_strtolower($catName) === mb_strtolower($h1Noun) ? $h1Noun : $h1Noun.' di '.$where),
             'intro' => $zero ? null : Copy::listingIntro($type, $cat, $area, count($base)),
             'catNoun' => mb_strtolower($catName),
             'query' => $q,
@@ -305,7 +305,7 @@ final class Pages
             }
         }
         $rest = array_map(fn ($d) => mb_strtolower(Filters::valueLabel($d, $q)), array_filter(Filters::active($defs, $q), fn ($d) => ! in_array($d['key'], ['kapasitas', 'harga'], true)));
-        $pre['cari'] = Catalog::category($cat)['h1'][$type].($rest ? ', '.implode(', ', $rest) : '').'.';
+        $pre['cari'] = (Catalog::category($cat)['h1'][$type] ?? Catalog::category($cat)['name']).($rest ? ', '.implode(', ', $rest) : '').'.';
 
         return $pre;
     }
@@ -313,7 +313,7 @@ final class Pages
     private static function sideLinks(string $type, string $cat, ?string $area, array $defs): array
     {
         $cols = [];
-        $h1 = Catalog::category($cat)['h1'][$type];
+        $h1 = Catalog::category($cat)['h1'][$type] ?? Catalog::category($cat)['name'];
 
         if ($area) {
             $links = [];
@@ -661,7 +661,7 @@ final class Pages
             'locks' => $c['locks'],
             'items' => $items,
             'outHref' => P::listingPath($c['type'], $c['cat'], $c['area']),
-            'outLabel' => 'Lihat semua '.mb_strtolower(Catalog::category($c['cat'])['h1'][$c['type']]).' di '.($c['area'] ? Catalog::area($c['area'])['name'] : 'Jabodetabek').' →',
+            'outLabel' => 'Lihat semua '.mb_strtolower(Catalog::category($c['cat'])['h1'][$c['type']] ?? Catalog::category($c['cat'])['name']).' di '.($c['area'] ? Catalog::area($c['area'])['name'] : 'Jabodetabek').' →',
         ]);
     }
 

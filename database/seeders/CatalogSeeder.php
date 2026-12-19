@@ -16,5 +16,7 @@ class CatalogSeeder extends Seeder
         CatalogData::import(json_decode(file_get_contents(CatalogData::path()), true, 512, JSON_THROW_ON_ERROR));
         // Kategori yang ditambahkan setelah ekspor terakhir.
         \App\Catalog\CatalogDefaults::souvenir();
+        \App\Catalog\CatalogDefaults::decorCorporate();
+        \App\Catalog\CatalogDefaults::beauty();
     }
 }

@@ -83,10 +83,18 @@ class VendorHighlightsTest extends TestCase
         // Kategori lain: bagian Sorotan tampil tapi boleh kosong.
         Livewire::test(CreateVendor::class)
             ->fillForm($base + ['category_id' => Category::where('slug', 'hiburan')->value('id')])
-            ->assertFormFieldIsVisible('open_from')->assertFormFieldIsVisible('setting')->assertFormFieldIsHidden('specs.duration_hours')
+            ->assertFormFieldIsVisible('open_from')->assertFormFieldIsHidden('setting')->assertFormFieldIsVisible('entertainment_type')
+            ->assertFormFieldIsHidden('specs.duration_hours')
             ->call('create')
             ->assertHasNoFormErrors();
         $this->assertNull(Vendor::where('slug', 'sorot-baru')->sole()->open_from);
+
+        Livewire::test(CreateVendor::class)
+            ->fillForm(['name' => 'Sorot Dekorasi', 'category_id' => Category::where('slug', 'dekorasi')->value('id')])
+            ->assertFormFieldIsVisible('setting')->assertFormFieldIsVisible('service_area')
+            ->assertFormFieldIsVisible('decor_installation')->assertFormFieldIsVisible('decor_customization')
+            ->assertFormFieldIsHidden('entertainment_type')->assertFormFieldIsHidden('styling_type')->assertFormFieldIsHidden('home_service');
+        $this->assertNull(Vendor::where('slug', 'sorot-baru')->sole()->setting);
     }
 
     public function test_opening_hours_come_as_a_pair_for_other_categories(): void

@@ -70,7 +70,7 @@ final class Copy
             ];
         }
 
-        $what = ['hiburan' => 'hiburan', 'dekorasi' => 'dekorasi', 'dokumentasi' => 'dokumentasi', 'av-produksi' => 'AV dan produksi'][$v['cat']] ?? mb_strtolower(Catalog::category($v['cat'])['name']);
+        $what = ['hiburan' => 'hiburan', 'dekorasi' => 'dekorasi', 'dokumentasi' => 'dokumentasi', 'av-produksi' => 'AV dan produksi', 'beauty' => 'kecantikan'][$v['cat']] ?? mb_strtolower(Catalog::category($v['cat'])['name']);
 
         return [
             $v['name'].' adalah vendor '.$what.' dari '.$place.'. Kami melihat langsung satu acara mereka sebelum memasukkannya ke katalog.',
@@ -142,10 +142,12 @@ final class Copy
             ])),
             default => array_values(array_filter([
                 $v['hood'] !== '' ? ['Basis', $v['hood']] : null,
-                ['Area layanan', 'Jabodetabek'],
+                $v['cat'] === 'beauty' && ($v['stylingType'] ?? null) ? ['Tipe', $v['stylingType']] : null,
+                $v['cat'] === 'beauty' && ($v['homeService'] ?? null) !== null ? ['Home service', $v['homeService'] ? 'Ya' : 'Tidak'] : null,
+                ['Area layanan', $v['serviceArea'] ?: 'Jabodetabek'],
                 Specs::given($v, 'duration_min') !== null || Specs::given($v, 'duration_max') !== null
                     ? ['Durasi standar', self::durationText($v)] : null,
-                Specs::given($v, 'setup_hours') !== null ? ['Waktu pasang', P::num(Specs::given($v, 'setup_hours')).' jam'] : null,
+                Specs::given($v, 'setup_hours') !== null ? [$v['cat'] === 'beauty' ? 'Waktu persiapan' : 'Waktu pasang', P::num(Specs::given($v, 'setup_hours')).' jam'] : null,
                 Specs::given($v, 'delivery_days') !== null ? ['Hasil jadi', P::num(Specs::given($v, 'delivery_days')).' hari'] : null,
             ])),
         };
@@ -161,16 +163,22 @@ final class Copy
         $max = $v['cap'][1] ?? null;
         $hours = $v['specs']['duration_hours'] ?? null;
         $unit = $v['cat'] === 'catering' ? ' pax' : ' orang';
+        $cat = $v['cat'];
 
         return array_values(array_filter([
             ($v['hours'] ?? null) ? ['Jam operasional', $v['hours']] : null,
             $max !== null ? ($min !== null ? ['Kapasitas', P::num($min).'–'.P::num($max).$unit] : ['Kapasitas maksimal', P::num($max).$unit]) : null,
-            $v['setting'] && $v['cat'] !== 'hiburan' ? ['Tipe', P::settingText($v['setting'])] : null,
-            ($v['cat'] === 'hiburan' && ($v['entertainmentType'] ?? null)) ? ['Tipe', $v['entertainmentType']] : null,
-            ($v['cat'] === 'hiburan' && ($d = Specs::given($v, 'duration_min')) !== null) ? ['Minimal durasi', P::num($d).' jam'] : null,
-            ($v['cat'] === 'hiburan' && ($v['serviceArea'] ?? null)) ? ['Area layanan', $v['serviceArea']] : null,
+            $v['setting'] && ! in_array($cat, ['hiburan', 'beauty', 'dekorasi'], true) ? ['Tipe', P::settingText($v['setting'])] : null,
+            ($cat === 'hiburan' && ($v['entertainmentType'] ?? null)) ? ['Tipe', $v['entertainmentType']] : null,
+            ($cat === 'beauty' && ($v['stylingType'] ?? null)) ? ['Tipe', $v['stylingType']] : null,
+            ($v['homeService'] ?? null) !== null ? ['Home service', $v['homeService'] ? 'Ya' : 'Tidak'] : null,
+            ($cat === 'hiburan' && ($d = Specs::given($v, 'duration_min')) !== null) ? ['Minimal durasi', P::num($d).' jam'] : null,
+            ($v['serviceArea'] ?? null) ? ['Area layanan', $v['serviceArea']] : null,
             ($v['serviceStyle'] ?? []) ? ['Gaya layanan', implode(', ', $v['serviceStyle'])] : null,
             $hours ? ['Minimum jam sewa', P::num($hours).' jam'] : null,
+            ($cat === 'dekorasi' && ($v['setting'] ?? null)) ? ['Tipe', P::settingText($v['setting'])] : null,
+            ($cat === 'dekorasi' && ($v['decorInstallation'] ?? null) !== null) ? ['Installation', $v['decorInstallation'] ? 'Included' : 'Excluded'] : null,
+            ($cat === 'dekorasi' && ($v['decorCustomization'] ?? null) !== null) ? ['Customization', $v['decorCustomization'] ? 'Ya' : 'Tidak'] : null,
         ]));
     }
 
@@ -227,13 +235,13 @@ final class Copy
         if ($in('venue', 'eo')) {
             $v['av'] && $L[] = ['Sound & lighting', 'Milik sendiri, tanpa vendor AV tambahan'];
         }
-        if ($in('hiburan', 'av-produksi', 'dekorasi', 'dokumentasi')) {
+        if ($in('hiburan', 'av-produksi', 'dekorasi', 'dokumentasi', 'beauty')) {
             if ($spec('duration_min') || $spec('duration_max')) {
                 $a = $spec('duration_min');
                 $b = $spec('duration_max');
                 $L[] = ['Durasi standar', self::durationText($v).', tambahan jam dihitung per jam'];
             }
-            $n('setup_hours') && $L[] = ['Waktu pasang', $n('setup_hours').' jam'];
+            $n('setup_hours') && $L[] = [$cat === 'beauty' ? 'Waktu persiapan' : 'Waktu pasang', $n('setup_hours').' jam'];
             $n('delivery_days') && $L[] = ['Hasil jadi', 'Dalam '.$n('delivery_days').' hari'];
         }
         if ($in('souvenir')) {
@@ -351,7 +359,7 @@ final class Copy
     public static function listingIntro(string $type, string $cat, ?string $area, int $total): array
     {
         $where = $area ? Catalog::area($area)['name'] : 'Jabodetabek';
-        $noun = mb_strtolower(Catalog::category($cat)['h1'][$type]);
+        $noun = mb_strtolower(Catalog::category($cat)['h1'][$type] ?? Catalog::category($cat)['name']);
 
         $p1 = 'Kami mendatangi '.$total.' '.($cat === 'venue' ? 'gedung, ballroom, dan ruang outdoor' : 'vendor '.mb_strtolower(Catalog::category($cat)['name'])).' di '.$where
             .' sepanjang 2026. '.($cat === 'venue' ? 'Kapasitas di halaman ini kami hitung sendiri per layout, bukan angka brosur. ' : '')

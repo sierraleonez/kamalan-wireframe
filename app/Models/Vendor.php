@@ -33,6 +33,9 @@ class Vendor extends Model
             'specs' => 'array',
             'included' => 'array',
             'faqs' => 'array',
+            'home_service' => 'boolean',
+            'decor_installation' => 'boolean',
+            'decor_customization' => 'boolean',
         ];
     }
 

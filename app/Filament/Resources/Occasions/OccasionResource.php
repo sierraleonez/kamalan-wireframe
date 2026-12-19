@@ -6,6 +6,7 @@ use App\Catalog\Catalog;
 use App\Filament\Resources\Occasions\Pages\ManageOccasions;
 use App\Filament\Support\PhotoField;
 use App\Models\Bundle;
+use App\Models\Category;
 use App\Models\Collection;
 use App\Models\Occasion;
 use BackedEnum;
@@ -86,9 +87,21 @@ class OccasionResource extends Resource
                 ->minItems(1)
                 ->schema([
                     Select::make('category_id')->label('Kategori')->relationship('category', 'name')->required()->distinct()->disableOptionsWhenSelectedInSiblingRepeaterItems(),
-                    TextInput::make('h1')->label('Judul halaman (H1)')->helperText('Mis. "Venue pernikahan"')->required()->maxLength(80),
+                    TextInput::make('h1')->label('Judul halaman (H1)')
+                        ->helperText(fn (Get $get) => $get('category_id') && self::categoryH1($get('category_id')) === null
+                            ? 'Beauty and Styling memakai nama kategorinya sebagai judul ("Beauty and Styling").'
+                            : 'Mis. "Venue pernikahan"')
+                        ->required(fn (Get $get) => ! $get('category_id') || self::categoryH1($get('category_id')) !== null)->maxLength(80),
                 ]),
         ]);
+    }
+
+    /** Judul H1 kategori yang tidak memakai judul per jenis acara (null = pakai nama kategori). */
+    private static function categoryH1(mixed $id): ?string
+    {
+        $slug = Category::whereKey($id)->value('slug');
+
+        return $slug === 'beauty' ? null : '';
     }
 
     public static function table(Table $table): Table

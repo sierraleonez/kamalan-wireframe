@@ -151,7 +151,7 @@ class AdminTest extends TestCase
 
     public static function categories(): array
     {
-        return [['venue'], ['catering'], ['eo'], ['hiburan'], ['dekorasi'], ['dokumentasi'], ['av-produksi'], ['souvenir']];
+        return [['venue'], ['catering'], ['eo'], ['hiburan'], ['dekorasi'], ['dokumentasi'], ['beauty'], ['av-produksi'], ['souvenir']];
     }
 
     /** Tanpa kawasan, kapasitas, suasana, dan teks: halaman, kartu, dan filter tetap jalan, tanpa "null" atau label kosong. */

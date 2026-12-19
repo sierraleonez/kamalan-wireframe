@@ -8,5 +8,6 @@
   'dokumentasi' => 'M3 8h4l2-3h6l2 3h4v11H3zM12 15a3.5 3.5 0 100-7 3.5 3.5 0 000 7z',
   'av-produksi' => 'M4 5h16v10H4zM9 19h6M12 15v4M8 9l3 2-3 2',
   'souvenir' => 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7c-1.5-3-5.5-3.5-5.5-1S10 7 12 7zM12 7c1.5-3 5.5-3.5 5.5-1S14 7 12 7z',
+  'beauty' => 'M12 3c2.5 3.5 4.5 6 4.5 8.5a4.5 4.5 0 11-9 0C7.5 9 9.5 6.5 12 3zM10 15h4',
 ][$name] ?? 'M4 4h16v16H4z')
 <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#022A5B" stroke-width="2" aria-hidden="true"><path d="{{ $d }}"/></svg>

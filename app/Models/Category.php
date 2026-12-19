@@ -13,7 +13,7 @@ class Category extends Model
 
     protected $guarded = ['id', 'slug', 'code'];
 
-    protected $casts = ['hero_slides' => 'array'];
+    protected $casts = ['hero_slides' => 'array', 'highlights' => 'array'];
 
     /** Satuan kolom harga vendor, untuk label di admin. Sama dengan Present::priceFrom(). */
     public function priceUnitLabel(): string

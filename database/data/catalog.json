@@ -170,11 +170,23 @@
             "name": "AV / produksi",
             "code": "AVP",
             "unit": "hari",
-            "sort": 6,
+            "sort": 8,
             "created_at": "2026-10-07 06:53:41",
             "updated_at": "2026-10-07 09:04:57",
             "image": "content/kategori-av-produksi-20032493cd.webp",
             "image_alt": "Meja mixer audio"
+        },
+        {
+            "id": 9,
+            "slug": "beauty",
+            "name": "Beauty and Styling",
+            "code": "BTY",
+            "unit": "acara",
+            "sort": 6,
+            "created_at": "2026-12-19 00:00:00",
+            "updated_at": "2026-12-19 00:00:00",
+            "image": null,
+            "image_alt": null
         }
     ],
     "category_occasion": [
@@ -400,34 +412,76 @@
             "occasion_id": 1,
             "category_id": 7,
             "h1": "AV dan produksi pernikahan",
-            "sort": 6
+            "sort": 7
         },
         {
             "id": 33,
             "occasion_id": 3,
             "category_id": 7,
             "h1": "AV dan produksi ulang tahun",
-            "sort": 5
+            "sort": 6
         },
         {
             "id": 34,
             "occasion_id": 4,
             "category_id": 7,
             "h1": "AV dan produksi acara bayi & anak",
-            "sort": 5
+            "sort": 6
         },
         {
             "id": 35,
             "occasion_id": 5,
             "category_id": 7,
             "h1": "AV dan produksi kumpul-kumpul",
-            "sort": 4
+            "sort": 5
         },
         {
             "id": 36,
             "occasion_id": 6,
             "category_id": 7,
             "h1": "AV dan produksi perayaan",
+            "sort": 7
+        },
+        {
+            "id": 37,
+            "occasion_id": 2,
+            "category_id": 5,
+            "h1": "Dekorasi acara kantor",
+            "sort": 5
+        },
+        {
+            "id": 38,
+            "occasion_id": 1,
+            "category_id": 9,
+            "h1": "Beauty and Styling pernikahan",
+            "sort": 6
+        },
+        {
+            "id": 39,
+            "occasion_id": 3,
+            "category_id": 9,
+            "h1": "Beauty and Styling ulang tahun",
+            "sort": 5
+        },
+        {
+            "id": 40,
+            "occasion_id": 4,
+            "category_id": 9,
+            "h1": "Beauty and Styling acara bayi & anak",
+            "sort": 5
+        },
+        {
+            "id": 41,
+            "occasion_id": 5,
+            "category_id": 9,
+            "h1": "Beauty and Styling kumpul-kumpul",
+            "sort": 4
+        },
+        {
+            "id": 42,
+            "occasion_id": 6,
+            "category_id": 9,
+            "h1": "Beauty and Styling perayaan",
             "sort": 6
         }
     ],

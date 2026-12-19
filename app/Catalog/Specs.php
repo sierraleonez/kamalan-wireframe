@@ -43,6 +43,9 @@ final class Specs
                 'min_order' => ['label' => 'Minimum pesan', 'unit' => 'pcs', 'default' => 100],
                 'production_days' => ['label' => 'Waktu produksi', 'unit' => 'hari', 'default' => 14],
             ],
+            'beauty' => $duration + [
+                'setup_hours' => ['label' => 'Waktu persiapan', 'unit' => 'jam', 'default' => null],
+            ],
             default => $duration, // hiburan, av-produksi
         } + [
             'dp_percent' => ['label' => 'DP', 'unit' => '%', 'default' => 30],

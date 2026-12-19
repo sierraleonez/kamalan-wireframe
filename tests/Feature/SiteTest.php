@@ -57,9 +57,15 @@ class SiteTest extends TestCase
 
     public function test_unknown_paths_are_404_with_site_layout(): void
     {
-        foreach (['/nope', '/wedding/nope', '/corporate/dekorasi', '/social-gathering/dekorasi', '/wedding/venue/tidak-ada', '/corporate/venue/taman-cilandak', '/koleksi/nope'] as $path) {
+        foreach (['/nope', '/wedding/nope', '/social-gathering/dekorasi', '/wedding/venue/tidak-ada', '/corporate/venue/taman-cilandak', '/koleksi/nope'] as $path) {
             $this->get($path)->assertNotFound()->assertSee('Halaman ini tidak ada.');
         }
+    }
+
+    public function test_corporate_dekorasi_is_listed(): void
+    {
+        $this->get('/corporate/dekorasi')->assertOk()->assertSee('Dekorasi acara kantor');
+        $this->get('/corporate/dekorasi/janur-rasa')->assertOk();
     }
 
     public function test_area_slug_wins_over_vendor_slug(): void

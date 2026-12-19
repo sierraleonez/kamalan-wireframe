@@ -111,6 +111,8 @@ class DemoCatalogSeeder extends Seeder
         });
 
         CatalogDefaults::avEverywhere();
+        CatalogDefaults::decorCorporate();
+        CatalogDefaults::beauty();
 
         // Salin teks halaman vendor dari template ke database supaya bisa diedit di admin.
         VendorText::fillAll();

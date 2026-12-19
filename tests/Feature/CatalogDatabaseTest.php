@@ -16,27 +16,69 @@ class CatalogDatabaseTest extends TestCase
         $raw = json_decode(file_get_contents(base_path('tests/fixtures/demo-catalog.json')), true);
         $built = Catalog::build();
 
-        // Satu perubahan sengaja sejak ekspor: AV / produksi ada di semua jenis acara (CatalogDefaults).
-        foreach ($raw['types'] as $slug => &$t) {
-            if (! in_array('av-produksi', $t['cats'], true)) {
-                $t['cats'][] = 'av-produksi';
-                $raw['categories']['av-produksi']['h1'][$slug] = 'AV dan produksi '.preg_replace('/^Venue /', '', $raw['categories']['venue']['h1'][$slug]);
+        // Perubahan sengaja sejak ekspor prototipe: AV / produksi ada di semua jenis acara, Dekorasi
+        // ditambahkan ke corporate (setelah Hiburan), dan kategori Beauty and Styling ditambahkan
+        // sebelum AV / produksi (CatalogDefaults). Urutan tautan mengikuti kolom sort di database.
+        $expectedTypes = [];
+        foreach ($raw['types'] as $t) {
+            $cats = $t['cats'];
+            if ($t['slug'] === 'corporate') {
+                array_splice($cats, (int) array_search('hiburan', $cats, true) + 1, 0, ['dekorasi']);
+            } else {
+                // beauty (CatalogDefaults::beauty) menyisip sebelum tautan AV.
+                $cats[] = 'beauty';
+                $cats[] = 'av-produksi';
             }
+            $t['cats'] = array_values($cats);
+            $expectedTypes[$t['slug']] = $t;
         }
-        unset($t);
-        $raw['categories']['av-produksi']['h1'] = array_merge(array_fill_keys(array_keys($raw['types']), null), $raw['categories']['av-produksi']['h1']);
-        foreach ($raw['vendors'] as &$v) {
-            if ($v['cat'] === 'av-produksi') {
-                $v['types'] = array_keys($raw['types']);
-            }
-        }
-        unset($v);
+        $actualTypes = json_decode(json_encode($built['types']), true);
+        // JSON equal, supaya diff (kalau gagal) urutannya bisa dipercaya.
+        $this->assertSame(json_encode($expectedTypes), json_encode($actualTypes));
 
+        foreach ($raw['vendors'] as $i => $v) {
+            if ($v['cat'] === 'av-produksi') {
+                $raw['vendors'][$i]['types'] = array_keys($expectedTypes);
+            }
+            if ($v['cat'] === 'dekorasi') {
+                // Vendor dekorasi kini juga melayani corporate (CatalogDefaults::decorCorporate).
+                $types = $raw['vendors'][$i]['types'];
+                $at = (int) array_search('corporate', $types, true);
+                array_splice($types, $at + 1, 0, ['corporate']);
+                $raw['vendors'][$i]['types'] = array_values($types);
+            }
+        }
         $strip = fn (array $row) => array_filter($row, fn ($v) => $v !== null && $v !== false);
         $bySlug = fn (array $list) => array_column($list, null, 'slug');
 
-        $this->assertSame($raw['types'], $built['types']);
-        $this->assertSame($raw['categories'], $built['categories']);
+        $cats = $built['categories'];
+        unset($cats['beauty']);
+        foreach ($cats as $slug => $c) {
+            $expected = $raw['categories'][$slug];
+            $h1 = $expected['h1'];
+            if ($slug === 'av-produksi') {
+                // Tautan AV untuk semua jenis acara diisi CatalogDefaults::avEverywhere (hanya corporate di ekspor lama).
+                $h1 = [];
+                $h1['wedding'] = 'AV dan produksi pernikahan';
+                $h1['corporate'] = 'AV dan produksi acara';
+                $h1['ulang-tahun'] = 'AV dan produksi ulang tahun';
+                $h1['baby-kids'] = 'AV dan produksi acara bayi & anak';
+                $h1['social-gathering'] = 'AV dan produksi kumpul-kumpul';
+                $h1['perayaan'] = 'AV dan produksi perayaan';
+            }
+            if ($slug === 'dekorasi') {
+                // Tautan baru ke corporate (CatalogDefaults::decorCorporate) berada setelah wedding.
+                $h1 = array_slice($h1, 0, 1, true) + ['corporate' => 'Dekorasi acara kantor'] + array_slice($h1, 1, null, true);
+            }
+            $expected['h1'] = $c['h1'];
+            $this->assertSame($expected, $c, "categories.$slug");
+            // Kunci h1 berurutan sesuai urutan tautan jenis acara di database (mirror: categories.*.h1).
+            $this->assertSame(json_encode(array_filter($h1, fn ($v) => $v !== null)), json_encode(array_filter($c['h1'], fn ($v) => $v !== null)), "categories.$slug.h1");
+        }
+        $this->assertSame(['slug' => 'beauty', 'name' => 'Beauty and Styling', 'code' => 'BTY', 'unit' => 'acara'],
+            array_intersect_key($built['categories']['beauty'], array_flip(['slug', 'name', 'code', 'unit'])));
+        $this->assertSame('Beauty and Styling pernikahan', $built['categories']['beauty']['h1']['wedding']);
+        $this->assertArrayNotHasKey('corporate', $built['categories']['beauty']['h1']);
         foreach ($raw['areas'] as $i => $a) {
             $this->assertSame($a + ['order' => $i], $built['areas'][$a['slug']]);
         }
