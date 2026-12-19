@@ -4,15 +4,21 @@ namespace Tests\Feature;
 
 use Tests\TestCase;
 
-/** Tombol tema (Terang / Gelap / Ikuti perangkat) dan aturan CSS mode gelap. */
+/** Sakelar tema (Terang / Gelap, mengikuti perangkat sampai dipilih) dan aturan CSS mode gelap. */
 class ThemeToggleTest extends TestCase
 {
-    public function test_header_has_the_theme_button_with_state_label(): void
+    public function test_header_has_the_theme_switch_with_state_label(): void
     {
-        $this->get('/')->assertOk()
+        $html = $this->get('/')->assertOk()
             ->assertSee('data-theme-btn', false)
-            ->assertSee('aria-label="Tema: ikuti perangkat"', false)
-            ->assertSee('title="Tema: ikuti perangkat.', false);
+            ->assertSee('role="switch"', false)
+            ->assertSee('aria-checked="false"', false)
+            ->assertSee('aria-label="Tema gelap"', false)
+            ->getContent();
+        $this->assertStringContainsString('ti-light', $html);
+        $this->assertStringContainsString('ti-dark', $html);
+        $this->assertStringNotContainsString('ti-auto', $html);
+        $this->assertStringNotContainsString('ikuti perangkat', $html);
     }
 
     public function test_theme_script_runs_in_head_before_the_stylesheet(): void

@@ -101,34 +101,36 @@
 @endif
 
 @if ($p['packages'])
-      <section class="blk">
+      @php($pkgs = $p['packages'])
+      {{-- Pratinjau paket harga: satu gambar besar (ukuran sama semua) + panah, daftar mungil di bawahnya. --}}
+      <section class="blk" x-data="packagePreview(@js($pkgs))">
         <h2 class="display">Paket harga</h2>
-        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">
-          @foreach ($p['packages'] as $pkg)
-                      <div>
-                        <img src="{{ $pkg['url'] }}" alt="{{ $pkg['caption'] ?: 'Paket harga' }}" loading="lazy" style="width:100%;border-radius:8px;background:#e4e4e7;cursor:pointer" decoding="async" onclick="openLightbox('{{ $pkg['url'] }}', '{{ $pkg['caption'] ?: '' }}')">
-                        @if ($pkg['caption'])<p style="font-size:13px;color:#52525b;margin-top:4px;text-align:center">{{ $pkg['caption'] }}</p>@endif
-                      </div>
-                     @endforeach
+        <div class="pkg-view"@if (count($pkgs) > 1) role="region" aria-roledescription="carousel" aria-label="Gambar paket harga"
+          @keydown.left.prevent="prev()" @keydown.right.prevent="next()"
+          @touchstart.passive="tx = $event.touches[0].clientX" @touchend="swipe($event.changedTouches[0].clientX)" @endif>
+          @foreach ($pkgs as $i => $pkg)
+            <img class="pkg-img{{ $i === 0 ? ' on' : '' }}" src="{{ $pkg['url'] }}" alt="{{ $pkg['caption'] ?: 'Paket harga '.($i + 1) }}" loading="{{ $i === 0 ? 'eager' : 'lazy' }}" decoding="async"
+              @if (count($pkgs) > 1) :class="{ on: i === {{ $i }} }" :aria-hidden="i !== {{ $i }}" @endif>
+          @endforeach
+          @if (count($pkgs) > 1)
+            <button type="button" class="hero-nav prev" @click="prev()" aria-label="Paket sebelumnya">‹</button>
+            <button type="button" class="hero-nav next" @click="next()" aria-label="Paket berikutnya">›</button>
+          @endif
         </div>
+        @if (collect($pkgs)->contains(fn ($pkg) => $pkg['caption'] !== ''))
+          <p class="pkg-cap" x-text="cur.caption">{{ $pkgs[0]['caption'] }}</p>
+        @endif
+        @if (count($pkgs) > 1)
+          <div class="pkg-thumbs" role="group" aria-label="Daftar paket harga">
+            @foreach ($pkgs as $i => $pkg)
+              <button type="button" class="pkg-thumb" @click="go({{ $i }})" :aria-current="i === {{ $i }}" aria-current="{{ $i === 0 ? 'true' : 'false' }}" aria-label="Paket {{ $i + 1 }} dari {{ count($pkgs) }}{{ $pkg['caption'] ? ': '.$pkg['caption'] : '' }}">
+                <img src="{{ $pkg['url'] }}" alt="{{ $pkg['caption'] ?: 'Paket '.($i + 1) }}" loading="lazy" decoding="async">
+              </button>
+            @endforeach
+          </div>
+        @endif
       </section>
 @endif
-
-{{-- Lightbox untuk gambar paket --}}
-<dialog class="viewer" id="pkg-viewer" onclick="this.close()" style="justify-content:center;align-items:center;text-align:center" ontouchend="this.close()">
-  <button type="button" class="viewer-x" onclick="document.getElementById('pkg-viewer').close()" aria-label="Tutup" style="position:absolute;top:12px;right:16px">×</button>
-  <img id="pkg-viewer-img" style="max-width:90vw;max-height:90vh;border-radius:8px;object-fit:contain">
-  <p id="pkg-viewer-cap" style="color:rgba(255,255,255,.85);font-size:14.5px;margin-top:12px;display:none"></p>
-</dialog>
-<script>
-function openLightbox(url, caption) {
-  document.getElementById('pkg-viewer-img').src = url;
-  const cap = document.getElementById('pkg-viewer-cap');
-  if (caption) { cap.textContent = caption; cap.style.display = ''; }
-  else { cap.style.display = 'none'; }
-  document.getElementById('pkg-viewer').showModal();
-}
-</script>
 
       <section class="blk">
         <h2 class="display">Lokasi</h2>

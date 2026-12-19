@@ -116,13 +116,22 @@ header.nav{
 .nav-links a[aria-current]{color:var(--text);font-weight:500}
 .nav-right{margin-left:auto;display:flex;align-items:center;gap:10px}
 .wishlist{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:500;padding:9px 16px;border:1px solid var(--line);border-radius:100px}
-.theme-btn{flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:1px solid var(--line);border-radius:50%;background:none;color:var(--text);cursor:pointer}
+/* Sakelar terang/gelap: pil 54×32 ala .wishlist, ikon matahari/bulan di kiri-kanan, tombol bulat bergeser. */
+.theme-btn{position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;width:54px;height:32px;padding:0 6px;border:1px solid var(--line);border-radius:100px;background:none;color:var(--text-2);cursor:pointer;transition:background .2s}
 .theme-btn:hover{background:var(--tint)}
 .theme-btn:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
 :root[data-theme="dark"] .theme-btn:focus-visible{outline-color:var(--sky)}
 :root:not([data-theme="light"]) .theme-btn:focus-visible{@media (prefers-color-scheme: dark){outline-color:var(--sky)}}
-.theme-btn .ti{width:20px;height:20px;display:none}
-:root:not([data-theme]) .theme-btn .ti-auto,:root[data-theme="light"] .theme-btn .ti-light,:root[data-theme="dark"] .theme-btn .ti-dark{display:block}
+.theme-btn .ti{position:relative;z-index:1;width:14px;height:14px;pointer-events:none;transition:color .2s}
+.theme-btn::before{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--navy);transition:transform .22s ease,background .22s ease}
+.theme-btn .ti-light{color:#fff}
+:root[data-theme="dark"] .theme-btn::before{transform:translateX(24px);background:var(--sky)}
+:root:not([data-theme="light"]) .theme-btn::before{@media (prefers-color-scheme: dark){transform:translateX(24px);background:var(--sky)}}
+:root[data-theme="dark"] .theme-btn .ti-light{color:var(--text-2)}
+:root:not([data-theme="light"]) .theme-btn .ti-light{@media (prefers-color-scheme: dark){color:var(--text-2)}}
+:root[data-theme="dark"] .theme-btn .ti-dark{color:var(--navy)}
+:root:not([data-theme="light"]) .theme-btn .ti-dark{@media (prefers-color-scheme: dark){color:var(--navy)}}
+@media (prefers-reduced-motion: reduce){.theme-btn::before,.theme-btn .ti{transition:none}}
 body.page-soon>.theme-btn{margin:calc(env(safe-area-inset-top,0px) + 14px) var(--pad) -24px auto}
 .wishlist b{background:var(--navy);color:#fff;font-size:11px;font-weight:600;min-width:18px;height:18px;padding:0 5px;border-radius:100px;display:grid;place-items:center}
 :root[data-theme="dark"] .wishlist b{background:var(--sky);color:var(--navy)}
@@ -375,10 +384,31 @@ section.blk{padding:34px 0;border-top:1px solid var(--line-soft)}
 section.blk:first-of-type{border-top:none;padding-top:0}
 .blk-intro{margin-bottom:22px}
 
-.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--line-soft);border:1px solid var(--line-soft);border-radius:var(--r-md);overflow:hidden;margin:26px 0 34px;align-items:start}
-.fact{background:var(--band);padding:16px 18px}
-.fact .k{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);margin-bottom:5px}
+/* Kotak fakta: satu kolom label (selebar label terpanjang) + satu kolom nilai, jadi semua nilai
+   mulai di garis vertikal yang sama. Garis 1px dari latar grid di celah. */
+.facts{display:grid;grid-template-columns:minmax(min-content,max-content) minmax(0,1fr);gap:1px;background:var(--line-soft);border:1px solid var(--line-soft);border-radius:var(--r-md);overflow:hidden;margin:26px 0 34px}
+.fact{display:contents}
+.fact .k,.fact .v{background:var(--band);padding:16px 18px}
+.fact .k{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-3);align-self:center}
 .fact .v{font-family:var(--serif);font-size:19px;line-height:1.2}
+
+/* ---------- paket harga (pratinjau) ---------- */
+.pkg-view{position:relative;border-radius:var(--r-lg);overflow:hidden;aspect-ratio:16/10;background:var(--tint);border:1px solid var(--line-soft)}
+.pkg-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .35s ease}
+.pkg-img.on{opacity:1}
+@media (prefers-reduced-motion: reduce){.pkg-img{transition:none}}
+.pkg-view .hero-nav{background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:0 4px 14px rgba(2,42,91,.18)}
+.pkg-cap{margin:10px 0 0;font-size:14px;color:var(--text-2);text-align:center;min-height:1.4em}
+.pkg-thumbs{display:flex;gap:10px;margin-top:12px;overflow-x:auto;padding:2px 0;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+.pkg-thumb{flex:0 0 96px;aspect-ratio:16/10;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--tint);cursor:pointer;scroll-snap-align:start;opacity:.72;transition:opacity .2s,border-color .2s}
+.pkg-thumb img{width:100%;height:100%;object-fit:contain;display:block}
+.pkg-thumb:hover{opacity:1}
+.pkg-thumb[aria-current="true"]{opacity:1;border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
+.pkg-thumb:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
+:root[data-theme="dark"] .pkg-thumb[aria-current="true"]{border-color:var(--sky);box-shadow:0 0 0 2px var(--sky)}
+:root:not([data-theme="light"]) .pkg-thumb[aria-current="true"]{@media (prefers-color-scheme: dark){border-color:var(--sky);box-shadow:0 0 0 2px var(--sky)}}
+:root[data-theme="dark"] .pkg-thumb:focus-visible{outline-color:var(--sky)}
+:root:not([data-theme="light"]) .pkg-thumb:focus-visible{@media (prefers-color-scheme: dark){outline-color:var(--sky)}}
 
 .occ-block{border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;margin:30px 0 8px}
 .occ-tabs{display:flex;gap:0;overflow-x:auto;-webkit-overflow-scrolling:touch;border-bottom:1px solid var(--line-soft);scrollbar-width:none}
