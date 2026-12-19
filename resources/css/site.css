@@ -418,23 +418,25 @@ section.blk:first-of-type{border-top:none;padding-top:0}
   .fact:nth-child(6)>.k{grid-row:11}.fact:nth-child(6)>.v{grid-row:12}
 }
 
-/* ---------- paket harga (pratinjau) ---------- */
-.pkg-view{position:relative;border-radius:var(--r-lg);overflow:hidden;aspect-ratio:16/10;background:var(--tint);border:1px solid var(--line-soft)}
-.pkg-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .35s ease}
-.pkg-img.on{opacity:1}
-@media (prefers-reduced-motion: reduce){.pkg-img{transition:none}}
-.pkg-view .hero-nav{background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:0 4px 14px rgba(2,42,91,.18)}
-.pkg-cap{margin:10px 0 0;font-size:14px;color:var(--text-2);text-align:center;min-height:1.4em}
-.pkg-thumbs{display:flex;gap:10px;margin-top:12px;overflow-x:auto;padding:2px 0;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
-.pkg-thumb{flex:0 0 96px;aspect-ratio:16/10;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--tint);cursor:pointer;scroll-snap-align:start;opacity:.72;transition:opacity .2s,border-color .2s}
-.pkg-thumb img{width:100%;height:100%;object-fit:contain;display:block}
-.pkg-thumb:hover{opacity:1}
-.pkg-thumb[aria-current="true"]{opacity:1;border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
-.pkg-thumb:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
-:root[data-theme="dark"] .pkg-thumb[aria-current="true"]{border-color:var(--sky);box-shadow:0 0 0 2px var(--sky)}
-:root:not([data-theme="light"]) .pkg-thumb[aria-current="true"]{@media (prefers-color-scheme: dark){border-color:var(--sky);box-shadow:0 0 0 2px var(--sky)}}
-:root[data-theme="dark"] .pkg-thumb:focus-visible{outline-color:var(--sky)}
-:root:not([data-theme="light"]) .pkg-thumb:focus-visible{@media (prefers-color-scheme: dark){outline-color:var(--sky)}}
+/* ---------- paket harga ---------- */
+/* Petak gambar berukuran sama (rasio 16/10, contain agar daftar harga tidak terpotong); klik = layar penuh. */
+.pkg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px 12px}
+.pkg-cell{margin:0;display:flex;flex-direction:column;gap:6px}
+.pkg-tile{position:relative;display:block;width:100%;aspect-ratio:16/10;padding:0;border:1px solid var(--line-soft);border-radius:var(--r-md);overflow:hidden;background:var(--tint);cursor:zoom-in}
+.pkg-tile img{width:100%;height:100%;object-fit:contain;display:block;transition:transform .3s}
+.pkg-tile:hover img{transform:scale(1.03)}
+.pkg-tile:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
+:root[data-theme="dark"] .pkg-tile:focus-visible{outline-color:var(--sky)}
+:root:not([data-theme="light"]) .pkg-tile:focus-visible{@media (prefers-color-scheme: dark){outline-color:var(--sky)}}
+.pkg-cap{margin:0;font-size:13px;color:var(--text-2);text-align:center}
+@media (prefers-reduced-motion: reduce){.pkg-tile img{transition:none}}
+/* Penampil paket: latar tembus pandang (bukan pekat) + gambar bisa digeser/di-cubit zoom. */
+.pkg-viewer{background:rgba(8,14,26,.55);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);touch-action:none}
+.pkg-viewer::backdrop{background:rgba(8,14,26,.45)}
+.pkg-fig{overflow:hidden;touch-action:none}
+.pkg-fig img{transform-origin:center;transition:transform .18s ease;will-change:transform;user-select:none;-webkit-user-drag:none}
+.pkg-fig img.zoomed{transition:none;cursor:grab}
+.pkg-viewer .viewer-x{position:absolute;top:12px;right:16px;z-index:2}
 
 .occ-block{border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;margin:30px 0 8px}
 .occ-tabs{display:flex;gap:0;overflow-x:auto;-webkit-overflow-scrolling:touch;border-bottom:1px solid var(--line-soft);scrollbar-width:none}

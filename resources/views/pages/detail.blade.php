@@ -102,33 +102,39 @@
 
 @if ($p['packages'])
       @php($pkgs = $p['packages'])
-      {{-- Pratinjau paket harga: satu gambar besar (ukuran sama semua) + panah, daftar mungil di bawahnya. --}}
-      <section class="blk" x-data="packagePreview(@js($pkgs))">
+      {{-- Paket harga: petak gambar berukuran sama; klik membuka penampil layar penuh (geser & cubit zoom). --}}
+      <section class="blk" x-data="packageViewer(@js($pkgs))" @keydown.left.prevent="prev()" @keydown.right.prevent="next()">
         <h2 class="display">Paket harga</h2>
-        <div class="pkg-view"@if (count($pkgs) > 1) role="region" aria-roledescription="carousel" aria-label="Gambar paket harga"
-          @keydown.left.prevent="prev()" @keydown.right.prevent="next()"
-          @touchstart.passive="tx = $event.touches[0].clientX" @touchend="swipe($event.changedTouches[0].clientX)" @endif>
+        <div class="pkg-grid">
           @foreach ($pkgs as $i => $pkg)
-            <img class="pkg-img{{ $i === 0 ? ' on' : '' }}" src="{{ $pkg['url'] }}" alt="{{ $pkg['caption'] ?: 'Paket harga '.($i + 1) }}" loading="{{ $i === 0 ? 'eager' : 'lazy' }}" decoding="async"
-              @if (count($pkgs) > 1) :class="{ on: i === {{ $i }} }" :aria-hidden="i !== {{ $i }}" @endif>
-          @endforeach
-          @if (count($pkgs) > 1)
-            <button type="button" class="hero-nav prev" @click="prev()" aria-label="Paket sebelumnya">‹</button>
-            <button type="button" class="hero-nav next" @click="next()" aria-label="Paket berikutnya">›</button>
-          @endif
-        </div>
-        @if (collect($pkgs)->contains(fn ($pkg) => $pkg['caption'] !== ''))
-          <p class="pkg-cap" x-text="cur.caption">{{ $pkgs[0]['caption'] }}</p>
-        @endif
-        @if (count($pkgs) > 1)
-          <div class="pkg-thumbs" role="group" aria-label="Daftar paket harga">
-            @foreach ($pkgs as $i => $pkg)
-              <button type="button" class="pkg-thumb" @click="go({{ $i }})" :aria-current="i === {{ $i }}" aria-current="{{ $i === 0 ? 'true' : 'false' }}" aria-label="Paket {{ $i + 1 }} dari {{ count($pkgs) }}{{ $pkg['caption'] ? ': '.$pkg['caption'] : '' }}">
-                <img src="{{ $pkg['url'] }}" alt="{{ $pkg['caption'] ?: 'Paket '.($i + 1) }}" loading="lazy" decoding="async">
+            <figure class="pkg-cell">
+              <button type="button" class="pkg-tile" @click="show({{ $i }})" aria-label="Lihat paket harga {{ $i + 1 }} dari {{ count($pkgs) }}{{ $pkg['caption'] ? ': '.$pkg['caption'] : '' }}">
+                <img src="{{ $pkg['url'] }}" alt="{{ $pkg['caption'] ?: 'Paket harga '.($i + 1) }}" loading="lazy" decoding="async">
               </button>
-            @endforeach
+              @if ($pkg['caption'])<figcaption class="pkg-cap">{{ $pkg['caption'] }}</figcaption>@endif
+            </figure>
+          @endforeach
+        </div>
+        <dialog class="viewer pkg-viewer" x-ref="dlg" aria-label="Paket harga" @close="reset()" @click.self="close()">
+          <div class="viewer-bar">
+            @if (count($pkgs) > 1)
+              <span class="viewer-count" x-text="(i + 1) + ' / ' + items.length"></span>
+            @else
+              <span></span>
+            @endif
+            <button type="button" class="viewer-x" @click="close()" aria-label="Tutup">×</button>
           </div>
-        @endif
+          <figure class="viewer-fig pkg-fig" x-ref="fig" @click.self="close()"
+            @touchstart="start($event)" @touchmove.prevent="move($event)" @touchend="end($event)" @touchcancel="end($event)">
+            <template x-if="items.length"><img x-ref="img" :src="photo.url" :alt="photo.caption || 'Paket harga'" draggable="false"
+              :style="'transform:translate(' + x + 'px,' + y + 'px) scale(' + scale + ')'" :class="{ zoomed: scale > 1 }" @dblclick="scale = scale > 1 ? 1 : 2, x = 0, y = 0"></template>
+            <figcaption x-show="photo.caption" x-text="photo.caption"></figcaption>
+          </figure>
+          @if (count($pkgs) > 1)
+            <button type="button" class="viewer-nav prev" @click="prev()" aria-label="Paket sebelumnya">‹</button>
+            <button type="button" class="viewer-nav next" @click="next()" aria-label="Paket berikutnya">›</button>
+          @endif
+        </dialog>
       </section>
 @endif
 

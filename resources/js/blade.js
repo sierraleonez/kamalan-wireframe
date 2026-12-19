@@ -375,16 +375,40 @@ Alpine.data('heroCarousel', (count, seconds) => ({
     },
 }));
 
-// Halaman vendor: pratinjau paket harga. Satu gambar besar (ukuran sama semua) dengan panah
-// dan daftar mungil di bawahnya; tanpa pergantian otomatis.
-Alpine.data('packagePreview', (items) => ({
+// Halaman vendor: penampil layar penuh untuk gambar paket harga. Sama seperti galeri foto:
+// <dialog> menangani Esc dan fokus; panah kiri/kanan, geser di HP untuk pindah, cubit untuk zoom.
+Alpine.data('packageViewer', (items) => ({
     items,
     i: 0,
     tx: null,
-    get cur() {
+    ty: null,
+    scale: 1,
+    x: 0,
+    y: 0,
+    pinch: null,
+    dragging: false,
+    moved: false,
+    get photo() {
         return this.items[this.i] || { url: '', caption: '' };
     },
+    reset() {
+        this.scale = 1;
+        this.x = 0;
+        this.y = 0;
+        this.pinch = null;
+        this.tx = null;
+        this.ty = null;
+    },
+    show(i) {
+        this.i = i;
+        this.reset();
+        this.$refs.dlg.showModal();
+    },
+    close() {
+        this.$refs.dlg.close();
+    },
     go(n) {
+        this.reset();
         this.i = (n + this.items.length) % this.items.length;
     },
     prev() {
@@ -393,11 +417,75 @@ Alpine.data('packagePreview', (items) => ({
     next() {
         this.go(this.i + 1);
     },
-    swipe(x) {
+    // Dua jari: catat jarak awal; perubahan jarak = skala (1–4×).
+    pinchStart(e) {
+        const [a, b] = e.touches;
+        this.pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: this.scale };
+        this.tx = null;
+    },
+    pinchMove(e) {
+        if (!this.pinch) return;
+        const [a, b] = e.touches;
+        const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        this.scale = Math.min(4, Math.max(1, this.pinch.s * (d / this.pinch.d)));
+        if (this.scale === 1) { this.x = 0; this.y = 0; }
+        this.clampPan(e);
+    },
+    pinchEnd() {
+        this.pinch = null;
+        this.dragging = false;
+        this.clampPan();
+    },
+    // Saat diperbesar: geser satu jari untuk menggeser gambar, bukan pindah paket.
+    start(e) {
+        if (e.touches.length === 2) { this.pinchStart(e); this.dragging = false; return; }
+        if (this.scale > 1) {
+            const t = e.touches[0];
+            this.dragging = true;
+            this.moved = false;
+            this.tx = t.clientX - this.x;
+            this.ty = t.clientY - this.y;
+        } else {
+            this.tx = e.touches[0].clientX;
+            this.ty = null;
+        }
+    },
+    move(e) {
+        if (e.touches.length === 2) {
+            if (!this.pinch) this.pinchStart(e);
+            this.pinchMove(e);
+            return;
+        }
+        if (this.pinch) return;
+        const t = e.touches[0];
+        if (this.scale > 1 && this.dragging) {
+            this.x = t.clientX - this.tx;
+            this.y = t.clientY - this.ty;
+            this.moved = true;
+            this.clampPan();
+            return;
+        }
+        if (this.tx !== null && Math.abs(t.clientX - this.tx) > 10) this.moved = true;
+    },
+    end(e) {
+        if (this.pinch) { this.pinchEnd(); return; }
+        if (this.dragging) { this.dragging = false; return; }
         if (this.tx === null) return;
-        const dx = x - this.tx;
+        const dx = e.changedTouches[0].clientX - this.tx;
         this.tx = null;
         if (Math.abs(dx) > 40) dx < 0 ? this.next() : this.prev();
+    },
+    // Batasi geseran gambar saat zoom agar tidak keluar layar.
+    clampPan() {
+        const el = this.$refs.fig;
+        if (!el || this.scale <= 1) { this.x = 0; this.y = 0; return; }
+        const img = this.$refs.img;
+        const w = (img ? img.getBoundingClientRect().width : el.clientWidth) * this.scale;
+        const h = (img ? img.getBoundingClientRect().height : el.clientHeight) * this.scale;
+        const mx = Math.max(0, (w - el.clientWidth) / 2);
+        const my = Math.max(0, (h - el.clientHeight) / 2);
+        this.x = Math.max(-mx, Math.min(mx, this.x));
+        this.y = Math.max(-my, Math.min(my, this.y));
     },
 }));
 
