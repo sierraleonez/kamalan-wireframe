@@ -118,6 +118,25 @@ class AllVendorsTest extends TestCase
         }
     }
 
+    public function test_picked_category_meta_points_to_its_own_category_page(): void
+    {
+        $venueCount = count(Catalog::vendorsOf('wedding', 'venue'));
+        $res = $this->get('/wedding/vendor?kategori=venue')->assertOk();
+
+        // Canonical & og:url = halaman kategori Venue, dengan ringkasan khusus Venue + jumlahnya.
+        $res->assertSee('<link rel="canonical" href="'.url('/wedding/venue').'">', false)
+            ->assertSee('<meta property="og:url" content="'.url('/wedding/venue').'">', false)
+            ->assertDontSee('<link rel="canonical" href="'.url('/wedding/vendor').'">', false)
+            ->assertSee('<meta property="og:description" content="'.e('Venue pernikahan di Jabodetabek — Daftar '.$venueCount.' venue pernikahan di Jabodetabek. Lihat di Kamalan:').'"', false)
+            ->assertDontSee('hingga hiburan');
+
+        // Tanpa kategori yang sah: tetap halaman semua vendor.
+        $this->get('/wedding/vendor')->assertOk()
+            ->assertSee('<link rel="canonical" href="'.url('/wedding/vendor').'">', false)
+            ->assertSee('<meta property="og:url" content="'.url('/wedding/vendor').'">', false)
+            ->assertSee('hingga hiburan');
+    }
+
     public function test_category_filter_is_first_and_semua_hides_price_bands(): void
     {
         $raw = $this->get('/wedding/vendor')->assertOk()->getContent();

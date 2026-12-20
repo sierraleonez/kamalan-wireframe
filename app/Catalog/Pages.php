@@ -306,12 +306,21 @@ final class Pages
         $title = $pick !== null ? $h1Noun.' di '.$where : $h1Noun;
 
         // Halaman semua vendor membawa judul/ringkasan sebagai meta (canonical + OG) lewat share(),
-        // sama seperti halaman detail; kanonik selalu alamat halaman ini (query diabaikan).
-        $share = $all ? self::share(
-            P::allVendorsPath($type),
-            $h1,
-            'Daftar '.(count($base) ? count($base).' ' : '').'vendor '.mb_strtolower($typeNoun).' di '.$where.' — venue, catering, dekorasi, dokumentasi, hingga hiburan.',
-        ) : [];
+        // sama seperti halaman detail. Kategori yang sah (?kategori=venue) punya halaman sendiri
+        // /{type}/{cat}: kanonik & ringkasannya milik halaman kategori itu, bukan /{type}/vendor.
+        $share = match (true) {
+            ! $all => [],
+            $pick !== null => self::share(
+                P::listingPath($type, $pick),
+                $h1,
+                'Daftar '.(count($base) ? count($base).' ' : '').mb_strtolower($catName).' '.mb_strtolower($typeNoun).' di '.$where,
+            ),
+            default => self::share(
+                P::allVendorsPath($type),
+                $h1,
+                'Daftar '.(count($base) ? count($base).' ' : '').'vendor '.mb_strtolower($typeNoun).' di '.$where.' — venue, catering, dekorasi, dokumentasi, hingga hiburan.',
+            ),
+        };
 
         return self::base($title, 'listing', $share + [
             'all' => $all,
