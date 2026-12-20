@@ -33,7 +33,7 @@
       <p class="eyebrow">Vendor pilihan</p>
       <h2 class="display">Sudah Kami Kunjungi</h2>
     </div>
-    <a class="more" x-bind:href="tabs[i].href" x-bind:text="tabs[i].more" href="{{ $p['vendorTabs'][0]['href'] }}">{{ $p['vendorTabs'][0]['more'] }}</a>
+    <a class="more" wire:navigate x-bind:href="tabs[i].href" x-text="tabs[i].more" href="{{ $p['vendorTabs'][0]['href'] }}">{{ $p['vendorTabs'][0]['more'] }}</a>
   </div>
   @if (count($p['vendorTabs']) > 1)
   <div class="vtabs" role="tablist" aria-label="Kategori vendor pilihan" x-ref="list" @keydown.right.prevent="next()" @keydown.left.prevent="prev()" @keydown.home.prevent="go(0)" @keydown.end.prevent="go(tabs.length - 1)">
@@ -45,7 +45,7 @@
   @endif
   @foreach ($p['vendorTabs'] as $i => $tab)
   <div role="tabpanel" id="vp-{{ $tab['key'] }}" @if (count($p['vendorTabs']) > 1) aria-labelledby="vt-{{ $tab['key'] }}" @endif x-show="i === {{ $i }}" @if ($i > 0) x-cloak @endif>
-    <x-row :items="$tab['cards']" :cat="true" />
+    <x-row :items="$tab['cards']" :cat="true" :panel="$tab['key']" />
   </div>
   @endforeach
 </section>

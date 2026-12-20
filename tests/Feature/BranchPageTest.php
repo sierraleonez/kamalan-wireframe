@@ -126,9 +126,19 @@ class BranchPageTest extends TestCase
             // Semua kartu panel membawa tag kategori (.ct).
             $cards = array_sum(array_map(fn ($t) => count($t['cards']), $tabs));
             $this->assertSame($cards, substr_count($html, '<div class="ct">'), $type);
-            // Judul bagian memakai judul + tautan yang mengikuti tab.
-            $this->assertStringContainsString('x-bind:href="tabs[i].href" x-bind:text="tabs[i].more"', $html, $type);
-            $this->assertStringContainsString('href="/'.$type.'/vendor">Semua vendor '.e(Catalog::type($type)['noun']).' →</a>', $html, $type);
+            // Judul bagian memakai judul + tautan yang mengikuti tab: x-text (bukan x-bind:text)
+            // mengganti teks yang terlihat, wire:navigate seperti tautan sec-head statis, dan teks
+            // awal tetap dirender server untuk no-JS.
+            $this->assertStringContainsString('wire:navigate x-bind:href="tabs[i].href" x-text="tabs[i].more" href="/'.$type.'/vendor">Semua vendor '.e(Catalog::type($type)['noun']).' →</a>', $html, $type);
+            $this->assertStringNotContainsString('x-bind:text', $html, $type);
+            // Tidak ada wire:key ganda dalam satu halaman: tiap panel punya awalan kuncinya sendiri.
+            preg_match_all('/wire:key="([^"]+)"/', $html, $m);
+            $this->assertSame(array_unique($m[1]), $m[1], $type);
+            foreach ($tabs as $tab) {
+                foreach ($tab['cards'] as $c) {
+                    $this->assertStringContainsString('wire:key="'.$tab['key'].':'.e($c['key']).'"', $html, $type);
+                }
+            }
         }
     }
 
