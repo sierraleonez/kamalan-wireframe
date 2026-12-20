@@ -134,8 +134,8 @@ hari), kolom "Klik WA (30 hari)" di daftar vendor, dan widget vendor teratas di 
 ### Server (kamalan.eventaries.cloud)
 
 Caddy (HTTPS, file statis dari `public/`) → `kamalan.service` (`php8.4 artisan serve --port=8125`,
-user `ubuntu`, `reverse_proxy 127.0.0.1:8125` di `/etc/caddy/Caddyfile`; router
-`public/caddy-router.php`, unggahan maks. 16 MB lewat drop-in `uploads.conf`) → Laravel.
+user `ubuntu`, `reverse_proxy 127.0.0.1:8125` di `/etc/caddy/Caddyfile`; router bawaan
+`artisan serve`, unggahan maks. 16 MB lewat drop-in `uploads.conf`) → Laravel.
 `.env` produksi: `APP_ENV=production`, `APP_DEBUG=false`, `MEDIA_VIDEO_PROXY_SECRET` (lihat
 bagian Video vendor di bawah). Memasang perubahan:
 
@@ -148,9 +148,8 @@ Skrip itu menjalankan composer, migrasi, build aset, cache rute/view/event/Filam
 baru dipakai setelah `sudo systemctl restart kamalan`). Config sengaja tidak di-cache supaya
 `php artisan test` di server tetap memakai SQLite dan penyimpanan tes. Layanan `kamalan.service`
 (`php8.4 artisan serve --port=8125`, user `ubuntu`, ke `reverse_proxy 127.0.0.1:8125` di Caddyfile)
-melayani Caddy; `php artisan serve` memakai router `public/caddy-router.php`
-(App\Console\Commands\ServeCommand) dan menerima `PHP_CLI_SERVER_WORKERS` (mis.
-`PHP_CLI_SERVER_WORKERS=4` lewat drop-in systemd) supaya beberapa permintaan dilayani bersamaan.
+melayani Caddy; router `artisan serve` tidak di-override (Caddy memanggil Laravel satu kali per
+permintaan klien, lihat bagian Video vendor di bawah).
 
 ### Video vendor (V4)
 
@@ -164,7 +163,10 @@ dipertahankan, `x-amz-*`/`Set-Cookie`/`Server` R2 dibuang). Klien hanya melihat 
 penanda yang cocok di produksi rute media menjawab 404. Langkah pemasangan lengkap & tabel header:
 [`docs/plans/vendor-video-v4.md`](docs/plans/vendor-video-v4.md). Tanpa Caddy (local/testing) ada
 cadangan lokal stream dari disk dengan Range; `tests/proxy/run-caddy-v4.sh` membuktikan serah terima
-dengan Caddy sungguhan (`caddy:2-alpine`) di depan Laravel + R2 palsu.
+dengan Caddy sungguhan (`caddy:2-alpine`, global `debug`) di depan Laravel + R2 palsu: log debug
+Caddy menunjukkan tiap permintaan klien = tepat 1 panggilan ke Laravel + 1 ke R2 (tidak ada
+panggilan kedua ke Laravel). `tests/proxy/run-caddy-v4.sh SECRET_MODE=empty` membuktikan rahasia
+kosong di kedua sisi tidak dianggap "lewat Caddy" (media 404, tanpa presign).
 
 ### Cache katalog
 

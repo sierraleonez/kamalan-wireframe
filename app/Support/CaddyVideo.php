@@ -25,11 +25,12 @@ use RuntimeException;
  *
  * Laravel hanya membalas header serah terima bila permintaan membawa penanda dari Caddy:
  *   X-Kamalan-Proxy: <MEDIA_VIDEO_PROXY_SECRET>
- * (Caddy memasangnya lewat `header_up X-Kamalan-Proxy {$KAMALAN_PRIVATE_VIDEO_SECRET}` di blok
+ * (Caddy memasangnya lewat `header_up X-Kamalan-Proxy "{env.KAMALAN_PRIVATE_VIDEO_SECRET}"` di blok
  * reverse_proxy utama, dan menimpa header kiriman klien). Tanpa penanda di produksi rute media
  * menjawab 404 (tidak pernah mengalirkan dari PHP); di luar produksi (local/testing) ada cadangan
  * lokal stream dari disk (dengan Range) untuk tes otomatis dan `php artisan serve` — tidak pernah
- * aktif di produksi.
+ * aktif di produksi. Rahasia kosong di salah satu sisi = serah terima mati (tidak pernah "lewat
+ * Caddy").
  */
 final class CaddyVideo
 {

@@ -7,7 +7,11 @@
 #   - tautan R2 = https://127.0.0.1:9443/<bucket>/<key>?X-Amz-... → fake-r2 TLS (tests/proxy/fake-r2.mjs)
 #     dengan sertifikat uji dari CA yang dipercaya Caddy di container tes (R2_CA → bundle sistem),
 #     sehingga blok `transport http { tls; tls_server_name ... }` yang diuji SAMA dengan produksi.
+#   global `debug`: log debug Caddy (JSON per baris, stderr container) — dibuktikan caddy-v4.mjs:
+#   tiap permintaan klien = 1 roundtrip ke Laravel + 1 ke R2, tidak ada panggilan kedua ke Laravel.
+#   (hanya di tes ini; produksi tidak perlu `debug`).
 {
+	debug
 	admin off
 	auto_https off
 	servers :8030 {
@@ -16,6 +20,8 @@
 	}
 }
 
+# Tanpa kompresi respons: respons halaman + video byte-range dapat dialirkan/ditampung pendek
+# memakai response-header timeout Caddy (compresss gzip/zstd menunda flush header/body).
 :8030 {
 	reverse_proxy 127.0.0.1:8025 {
 		header_up X-Forwarded-Proto https

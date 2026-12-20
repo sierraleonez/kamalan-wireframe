@@ -2,8 +2,9 @@
 # Dijalankan di dalam container kamalan-php (lihat run-caddy-v4.sh): app NYATA, APP_ENV=production,
 # SQLite + katalog demo, 2 video siap tayang (objek di R2_PRIVATE_ROOT; disk r2_private memakai S3
 # SDK ke fake-r2 https://127.0.0.1:9443), lalu `php artisan serve --no-reload` di 127.0.0.1:8025
-# (perintah sama dengan kamalan.service produksi yang mendengarkan 127.0.0.1:8125, lewat
-# App\Console\Commands\ServeCommand → public/caddy-router.php).
+# (perintah sama dengan kamalan.service produksi yang mendengarkan 127.0.0.1:8125: router bawaan
+# Laravel — `php artisan serve` tidak di-override; Caddy memanggil Laravel tepat satu kali per
+# permintaan klien, lihat bukti log debug di caddy-v4.mjs).
 set -e
 APP_PORT="${PORT:-8025}"
 DB="${DB_DATABASE:-/app/storage/framework/testing/caddy-v4.sqlite}"

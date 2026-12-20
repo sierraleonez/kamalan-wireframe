@@ -4,11 +4,14 @@
 # `reverse_proxy 127.0.0.1:8125`), jadi serah terima memakai `reverse_proxy` + `handle_response`:
 # `handle_response` adalah padanan `X-Accel-Redirect` milik nginx (pola resmi Caddy untuk X-Accel-Redirect).
 #
-# ALUR (satu permintaan klien, dua panggilan ke Laravel oleh Caddy):
+# ALUR (satu permintaan klien; Laravel dipanggil SEKALI, R2 dipanggil SEKALI):
 #   1. Klien → Caddy: GET /media/video/123 (Range: bytes=...)
 #   2. Caddy → Laravel (127.0.0.1:8125), dengan:
-#        header_up X-Kamalan-Proxy {$KAMALAN_PRIVATE_VIDEO_SECRET}   penanda "lewat Caddy kita"
-#        header_up X-Kamalan-Private-Hop {http.request.uuid}         id hop-2 (ditulis ulang tiap permintaan)
+#        header_up X-Kamalan-Proxy "{env.KAMALAN_PRIVATE_VIDEO_SECRET}"   penanda "lewat Caddy kita"
+#        (menimpa nilai kiriman klien; env dibaca saat runtime — `caddy validate` tetap jalan walau
+#        variabel belum ada di lingkungan validate; rahasia kosong → header kosong = tidak cocok)
+#        header_up -X-Kamalan-Private -X-Kamalan-Host -X-Kamalan-Sni -X-Kamalan-Upstream
+#            (buang kiriman klien; header X-Kamalan-* hanya sah dari RESPONS Laravel)
 #      Laravel (VendorMediaController + App\Support\CaddyVideo) memeriksa penanda, membuat tautan GET R2
 #      bertanda tangan (± 60 dtk), lalu membalas 200 dengan body KOSONG dan header:
 #        X-Kamalan-Private:  https://<account>.r2.cloudflarestorage.com/<bucket>/videos/...?X-Amz-...
@@ -30,7 +33,9 @@
 #            x-amz-*, Set-Cookie, Server, Via, X-Kamalan-*, dan Cache-Control/Content-Disposition/
 #            Expires/Content-Type milik R2 DIBUANG (header_down);
 #            Content-Type, Cache-Control, Content-Disposition milik Laravel disalin ke respons
-#            (copy_response_headers, karena respons hop-2 menggantikan respons hop-1) dan dipakai.
+#            (copy_response_headers, karena respons R2 menggantikan respons Laravel) dan dipakai.
+#      `handle_response` TIDAK memanggil Laravel lagi: reverse_proxy kedua hanya ke R2. Laravel menerima
+#      tepat satu permintaan per permintaan klien (dibuktikan log debug Caddy, tests/proxy/run-caddy-v4.sh).
 #   4. Klien hanya melihat domain kita: tautan R2 tidak pernah ada di body, Location, atau header
 #      respons yang terlihat browser.
 #
@@ -40,6 +45,8 @@
 #        - Caddy: KAMALAN_PRIVATE_VIDEO_SECRET=<nilai yang sama> di lingkungan layanan Caddy
 #          (mis. /etc/systemd/system/caddy.service.d/kamalan.conf: [Service] EnvironmentFile=/etc/caddy/kamalan.env;
 #          file env mode 0640 root:caddy, isi satu baris KAMALAN_PRIVATE_VIDEO_SECRET=...)
+#      Rahasia kosong di salah satu sisi = serah terima mati (Laravel menjawab 404; Caddy memasang
+#      penanda kosong) — perbandingan kosong == kosong tidak pernah dianggap "lewat Caddy".
 #   2. Salin snippet: sudo install -D -m 0644 deploy/caddy/private-video.caddy /etc/caddy/private-video.caddy
 #   3. /etc/caddy/Caddyfile, blok kamalan.eventaries.cloud menjadi (snippet di-import DI DALAM blok
 #      reverse_proxy 127.0.0.1:8125 — pasangan reverse_proxy+handle_response adalah transaksi proxy
@@ -54,8 +61,7 @@
 #            }
 #        }
 #
-#      (header_up X-Kamalan-Proxy + X-Kamalan-Private-Hop ada DI DALAM snippet, jadi site block cukup
-#      menambah satu baris `import`.)
+#      (header_up X-Kamalan-Proxy ada DI DALAM snippet, jadi site block cukup menambah satu baris `import`.)
 #
 #   4. Uji lalu muat ulang tanpa memutus koneksi:
 #        sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -68,18 +74,13 @@
 # `@matcher` respons + `handle_response` (v2.7+), `header_up`/`header_down` wildcard `-x-amz-*` di
 # reverse_proxy kedua (v2.9+), tempat letak `header_down`/`flush_interval` di dalam `handle_response`
 # (v2.11+). Jangan dipasang di Caddy < 2.11.
-#
-# Catatan PHP CLI (`artisan serve`, layanan kamalan.service di server): panggilan hop-2 Caddy membawa
-# X-Kamalan-Private-Hop dan dijawab 204 oleh public/caddy-router.php (router `php artisan serve` di
-# App\Console\Commands\ServeCommand) tanpa menjalankan Laravel lagi. PHP-FPM (Caddy → index.php) tidak
-# terpengaruh: hop-2 hanya berjalan sekali, di Caddy.
 
 	# Snippet ini di-import DI DALAM blok reverse_proxy 127.0.0.1:8125 { ... } situs kamalan
 	# (satu transaksi proxy: permintaan ke Laravel + handle_response yang mengambil byte dari R2).
 	#
 	# Kenapa bentuknya begini (semua dibuktikan dengan Caddy sungguhan, tests/proxy/run-caddy-v4.sh):
 	# - Matcher handle_response hanya menerima `header`/`status` (bukan `expression`).
-	# - Placeholder header respons hop-1 hanya tersedia lewat {http.reverse_proxy.header.X-...} di
+	# - Placeholder header respons Laravel hanya tersedia lewat {http.reverse_proxy.header.X-...} di
 	#   dalam handle_response; {http.request.header.*} di sini adalah permintaan klien (bukan header
 	#   yang dibuat Laravel), jadi tidak bisa dipakai.
 	# - `rewrite` di reverse_proxy kedua menyusun request line R2 = tautan lengkap
@@ -90,16 +91,24 @@
 	#   mengikat header Host), SNI dari X-Kamalan-Sni (hostname tanpa port).
 	# - header_up -X-Kamalan-*/... dan header_down -x-amz-*/... membuang header internal & identitas
 	#   klien ke R2 serta header R2 yang tidak boleh dilihat browser.
-	# Penanda hop-1: rahasia bersama (Caddy menimpa kiriman klien) + id hop-2 (dijawab 204 oleh
-	# public/caddy-router.php di artisan serve, lalu dihapus sebelum hop-2 ke R2).
-	header_up X-Kamalan-Proxy {$KAMALAN_PRIVATE_VIDEO_SECRET}
-	header_up X-Kamalan-Private-Hop {http.request.uuid}
+	# Penanda ke Laravel: rahasia bersama. Caddy menimpa kiriman klien (nilai klien tak pernah sampai
+	# ke Laravel). `{env.KAMALAN_PRIVATE_VIDEO_SECRET}` dibaca saat runtime, bukan saat adapt, jadi
+	# `caddy validate` tanpa env tetap lolos; rahasia kosong → header kosong, dan Laravel menolak
+	# penanda kosong / rahasia kosong, jadi tidak ada yang dianggap "lewat Caddy".
+	header_up X-Kamalan-Proxy "{env.KAMALAN_PRIVATE_VIDEO_SECRET}"
+	# Header serah terima (X-Kamalan-Private = tautan R2, X-Kamalan-Host/Sni/Upstream) hanya sah dari
+	# RESPONS Laravel; kiriman klien tidak pernah diteruskan ke Laravel. Tanpa ini Caddy akan memakai
+	# header klien (mis. X-Kamalan-Private berisi URL penyerang) bila Laravel membalas tanpa tautan.
+	header_up -X-Kamalan-Private
+	header_up -X-Kamalan-Host
+	header_up -X-Kamalan-Sni
+	header_up -X-Kamalan-Upstream
 
 	@kamalan_private header X-Kamalan-Private *
 
 	handle_response @kamalan_private {
-		# Header yang diambil dari respons hop-1 (Laravel): Content-Type, Cache-Control, Content-Disposition.
-		# Respons hop-2 (R2) menggantikan respons hop-1, jadi tanpa ini ketiganya hilang (dan versi R2
+		# Header yang diambil dari respons Laravel: Content-Type, Cache-Control, Content-Disposition.
+		# Respons R2 menggantikan respons Laravel, jadi tanpa ini ketiganya hilang (dan versi R2
 		# sudah dibuang oleh header_down di bawah).
 		copy_response_headers {
 			include Content-Type Cache-Control Content-Disposition
@@ -117,7 +126,6 @@
 			header_up Host {http.reverse_proxy.header.X-Kamalan-Host}
 
 			# Hanya header internal & identitas klien yang tidak perlu diteruskan ke R2 (tautan sudah bertanda tangan).
-			header_up -X-Kamalan-Private-Hop
 			header_up -X-Kamalan-Proxy
 			header_up -X-Kamalan-Private
 			header_up -X-Kamalan-Host
@@ -129,7 +137,7 @@
 			header_up -Authorization
 			header_up -Cookie
 
-			# Header internal R2 / server R2 / hop Caddy tidak boleh terlihat browser.
+			# Header internal R2 / server R2 / header internal kita tidak boleh terlihat browser.
 			header_down -x-amz-*
 			header_down -Set-Cookie
 			header_down -Server

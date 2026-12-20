@@ -585,6 +585,66 @@ class VendorVideoPlaybackTest extends TestCase
         $this->assertCount(1, $this->presigns);
     }
 
+    /**
+     * Penjaga rahasia kosong (MEDIA_VIDEO_PROXY_SECRET tidak diisi, env() = "" atau tidak ada):
+     * penanda kosong == rahasia kosong TIDAK boleh dianggap "lewat Caddy" — di produksi media 404,
+     * tanpa presign, tanpa header serah terima; halaman biasa tetap 200.
+     */
+    public function test_empty_proxy_secret_never_counts_as_caddy_and_media_is_404_in_production(): void
+    {
+        $this->fakeS3();
+        $v = $this->readyVideo();
+        Storage::disk('r2_private')->put($v->key, 'MP4BYTES');
+        Storage::disk('r2_private')->put($v->poster_key, 'WEBP');
+        config(['media.video.accel_fallback' => true]);   // cadangan lokal pun tidak boleh aktif di produksi
+        $this->app['env'] = 'production';
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->app->instance('env', 'production');
+
+        try {
+            // config() dari env('MEDIA_VIDEO_PROXY_SECRET'): tidak diisi → '' (kosong), bukan null/error.
+            config(['media.video.proxy_secret' => env('MEDIA_VIDEO_PROXY_SECRET', '')]);
+            $this->assertSame('', config('media.video.proxy_secret'));
+
+            // MODE=HEADER (dari .env yang di-baca env()): X-Kamalan-Proxy kosong/spasi/apa pun → false.
+            foreach ([null, '', ' ', self::SECRET] as $given) {
+                $request = new \Illuminate\Http\Request;
+                if ($given !== null) {
+                    $request->headers->set(CaddyVideo::PROXY_HEADER, $given);
+                }
+                $this->assertFalse(CaddyVideo::viaCaddy($request), 'rahasia kosong: header '.var_export($given, true).' bukan lewat Caddy');
+            }
+
+            foreach (['/media/video/'.$v->id, '/media/video/'.$v->id.'/poster'] as $uri) {
+                // Penanda kosong, spasi, rahasia apa pun, atau tanpa header: semuanya 404.
+                foreach ([
+                    'tanpa header' => [],
+                    'penanda kosong' => [CaddyVideo::PROXY_HEADER => ''],
+                    'penanda spasi' => [CaddyVideo::PROXY_HEADER => ' '],
+                    'penanda sama dengan rahasia nilai lama' => [CaddyVideo::PROXY_HEADER => self::SECRET],
+                ] as $label => $headers) {
+                    $this->app['auth']->forgetGuards();
+                    $this->flushHeaders();
+                    $this->withHeaders($headers);
+                    $res = $this->get($uri)->assertNotFound();
+                    $this->assertNull($res->headers->get(CaddyVideo::HEADER), $label.': tidak boleh ada header serah terima');
+                    $this->assertStringNotContainsString('MP4BYTES', (string) $res->getContent());
+                    $this->assertStringNotContainsString('WEBP', (string) $res->getContent());
+                }
+            }
+            $this->assertCount(0, $this->presigns, 'Rahasia kosong tidak boleh membuat tautan R2.');
+            $this->assertFalse(CaddyVideo::viaCaddy(new \Illuminate\Http\Request));
+
+            // Halaman biasa tetap normal.
+            $this->flushHeaders();
+            $this->get('/admin/login')->assertOk();
+        } finally {
+            $this->app['env'] = 'testing';
+            $this->app->detectEnvironment(fn () => 'testing');
+            $this->app->instance('env', 'testing');
+        }
+    }
+
     public function test_webm_fallback_route_is_local_only_and_streams_webm(): void
     {
         Storage::fake('r2_private');

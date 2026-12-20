@@ -12,7 +12,7 @@ nginx.
 
 | Rute | Isi | Content-Type | Cache-Control | Lain |
 |---|---|---|---|---|
-| `GET /media/video/{video}` | MP4 siap tayang | `video/mp4` | `private, max-age=3600` | `Content-Disposition: inline`; lewat Caddy (header hop-1): `X-Kamalan-Private: <tautan R2>` + `X-Kamalan-Host/Sni/Upstream` + `Content-Type/Cache-Control/Content-Disposition` (badan 200 kosong; Caddy yang mengambil byte) |
+| `GET /media/video/{video}` | MP4 siap tayang | `video/mp4` | `private, max-age=3600` | `Content-Disposition: inline`; lewat Caddy (header serah terima dari Laravel): `X-Kamalan-Private: <tautan R2>` + `X-Kamalan-Host/Sni/Upstream` + `Content-Type/Cache-Control/Content-Disposition` (badan 200 kosong; Caddy yang mengambil byte) |
 | `GET /media/video/{video}/poster` | sampul WebP | `image/webp` | `public, max-age=86400` | `Content-Disposition: inline`; admin boleh melihat sampul vendor yang belum tayang |
 | `GET /media/video/{video}/webm` | **hanya cadangan lokal** (local/testing) | `video/webm` | `private, max-age=3600` | selalu 404 di produksi |
 
@@ -39,18 +39,18 @@ nginx.
   non-standar karena SigV4 mengikat header `Host`), `hostname` (SNI, tanpa port), `path`, `query`,
   `upstream` (`host:port`; port dari tautan, default 443 https / 80 http). Divalidasi: tanpa
   kredensial, tanpa `..`, tanpa CRLF/spasi/backslash, skema `http`/`https` saja.
-- `CaddyVideo::headers($url, $mime, $cache)` — header respons dari PHP (hop-1):
+- `CaddyVideo::headers($url, $mime, $cache)` — header respons dari PHP (serah terima):
   - `X-Kamalan-Private` — tautan R2 bertanda tangan penuh (INTERNAL, tidak pernah sampai klien);
   - `X-Kamalan-Host` — header `Host` ke R2 (= otoritas tautan, termasuk port);
   - `X-Kamalan-Sni` — SNI TLS ke R2 (hostname tanpa port);
   - `X-Kamalan-Upstream` — alamat dial Caddy ke R2 (`host:port`);
   - `Content-Type`, `Cache-Control`, `Content-Disposition: inline`.
-- Bagaimana snippet memuat **satu permintaan klien → dua hop** (rinci di komentar file):
+- Bagaimana snippet memuat **satu permintaan klien → Laravel sekali, lalu R2 sekali** (rinci di komentar file):
 
-  | Hop | Siapa → siapa | Request | Respons |
+  | Tahap | Siapa → siapa | Request | Respons |
   |---|---|---|---|
-  | 1 | Klien → Caddy → Laravel `127.0.0.1:8125` (atau 8025 di tes) | Caddy menambah `header_up X-Kamalan-Proxy {$KAMALAN_PRIVATE_VIDEO_SECRET}` (menimpa kiriman klien) + `header_up X-Kamalan-Private-Hop {http.request.uuid}`; `Range`/`If-Range` klien ikut | Laravel: 200 badan kosong + `X-Kamalan-Private/Host/Sni/Upstream` + `Content-Type/Cache-Control/Content-Disposition` (atau 404: belum `ready`, id salah, tanpa penanda di produksi) |
-  | 2 | Caddy (`handle_response @kamalan_private`) → `X-Kamalan-Upstream` (R2) | `rewrite * "{http.reverse_proxy.header.X-Kamalan-Private}"` lalu `uri path_regexp "^https?:/+(?:[^/]+)?(/.*)$" "$1"` (origin dibuang, path+query apa adanya); `transport http { tls; tls_server_name {http.reverse_proxy.header.X-Kamalan-Sni} }`; `header_up Host {http.reverse_proxy.header.X-Kamalan-Host}`; `header_up -X-Kamalan-*` (semua), `-X-Forwarded-For/-Proto/-Host`, `-Authorization`, `-Cookie`; `Range`/`If-Range` + `User-Agent` klien ikut; tanpa `X-Kamalan-Private-Hop` | R2: 200/206/416 + `Content-Range`, `Content-Length`, `ETag`, `Accept-Ranges` … Caddy membuang `x-amz-*`, `Set-Cookie`, `Server`, `Via`, `X-Kamalan-*`, `Cache-Control`/`Expires`/`Content-Disposition`/`Content-Type` milik R2 (`header_down`); `copy_response_headers { include Content-Type Cache-Control Content-Disposition }` menyalin ketiganya dari hop-1 (respons hop-2 menggantikan hop-1); `flush_interval -1` (streaming, tanpa buffering) |
+  | 1 | Klien → Caddy → Laravel `127.0.0.1:8125` (atau 8025 di tes) | Caddy menambah `header_up X-Kamalan-Proxy "{env.KAMALAN_PRIVATE_VIDEO_SECRET}"` (menimpa kiriman klien; env kosong → header kosong) dan `header_up -X-Kamalan-Private/-Host/-Sni/-Upstream` (buang kiriman klien); `Range`/`If-Range` klien ikut | Laravel: 200 badan kosong + `X-Kamalan-Private/Host/Sni/Upstream` + `Content-Type/Cache-Control/Content-Disposition` (atau 404: belum `ready`, id salah, tanpa penanda yang cocok di produksi — termasuk rahasia kosong) |
+  | 2 | Caddy (`handle_response @kamalan_private`) → `X-Kamalan-Upstream` (R2) — **tanpa memanggil Laravel lagi** | `rewrite * "{http.reverse_proxy.header.X-Kamalan-Private}"` lalu `uri path_regexp "^https?:/+(?:[^/]+)?(/.*)$" "$1"` (origin dibuang, path+query apa adanya); `transport http { tls; tls_server_name {http.reverse_proxy.header.X-Kamalan-Sni} }`; `header_up Host {http.reverse_proxy.header.X-Kamalan-Host}`; `header_up -X-Kamalan-*` (semua), `-X-Forwarded-For/-Proto/-Host`, `-Authorization`, `-Cookie`; `Range`/`If-Range` + `User-Agent` klien ikut | R2: 200/206/416 + `Content-Range`, `Content-Length`, `ETag`, `Accept-Ranges` … Caddy membuang `x-amz-*`, `Set-Cookie`, `Server`, `Via`, `X-Kamalan-*`, `Cache-Control`/`Expires`/`Content-Disposition`/`Content-Type` milik R2 (`header_down`); `copy_response_headers { include Content-Type Cache-Control Content-Disposition }` menyalin ketiganya dari respons Laravel (respons R2 menggantikannya); `flush_interval -1` (streaming, tanpa buffering) |
   | — | Klien ← Caddy | — | domain kita saja: `Content-Type`/`Cache-Control`/`Content-Disposition` Laravel, `Content-Range`/`Content-Length` R2, **tanpa** host R2 / `x-amz-*` / `Set-Cookie` / `Server` R2 / `X-Kamalan-*` / `Location` / body presigned |
 
 - Header yang dilihat browser (klien → Caddy → klien):
@@ -67,8 +67,8 @@ nginx.
 
 - Mengapa bentuk snippet begitu (semua dibuktikan dengan Caddy sungguhan, `tests/proxy/run-caddy-v4.sh`):
   - `handle_response` hanya cocok lewat `header`/`status` (bukan `expression`), dan `copy_response_headers`
-    harus ditulis sebelum `rewrite`/`reverse_proxy` di dalam blok; placeholder header hop-1 hanya
-    tersedia sebagai `{http.reverse_proxy.header.X-...}` (bukan `{http.request.header.*}`).
+    harus ditulis sebelum `rewrite`/`reverse_proxy` di dalam blok; placeholder header respons Laravel
+    hanya tersedia sebagai `{http.reverse_proxy.header.X-...}` (bukan `{http.request.header.*}`).
   - `tls_server_name` wajib untuk R2 (Cloudflare) dan untuk fake-r2 di tes; host berupa IP literal
     tidak dikirimi SNI oleh Go (RFC 6066), karena itu endpoint R2 tes memakai `https://localhost:9443`.
   - `X-Kamalan-Host` (otoritas tautan, termasuk port non-standar) dipakai sebagai `Host` ke R2 karena
@@ -76,11 +76,10 @@ nginx.
   - `header_up -X-Forwarded-*` berada setelah operasi transport Caddy (yang otomatis menambah
     `X-Forwarded-*`), jadi dihapus terakhir sebelum ke R2.
 - Versi Caddy: butuh **v2.11+** (server: v2.11.4; diuji: `caddy:2-alpine` v2.11.9).
-- Server PHP (`kamalan.service` = `php8.4 artisan serve --port=8125`): `App\Console\Commands\ServeCommand`
-  memakai router `public/caddy-router.php` yang menjawab panggilan hop-2 Caddy (`X-Kamalan-Private-Hop`)
-  dengan 204 tanpa bootstrap Laravel; `PHP_CLI_SERVER_WORKERS` (env, mis. 4) memberi beberapa worker
-  sehingga panggilan Laravel dan hop-2 tidak saling menunggu. Aman bila `artisan serve` tidak ada
-  (Caddy → PHP-FPM): hop-2 hanya terjadi sekali, di Caddy.
+- Server PHP (`kamalan.service` = `php8.4 artisan serve --port=8125`): `artisan serve` TIDAK di-override
+  (router bawaan Laravel). `handle_response` tidak memanggil Laravel lagi — log debug Caddy
+  (`tests/proxy/run-caddy-v4.sh`, `tests/proxy/analyze-caddy-debug.mjs`) membuktikan tiap permintaan
+  klien = tepat 1 roundtrip ke Laravel + 1 roundtrip ke R2. 
 
 ## Pemasangan di server (`kamalan.eventaries.cloud`)
 
@@ -107,11 +106,8 @@ nginx.
 6. Validasi lalu muat ulang tanpa memutus koneksi:
    `sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile` lalu `sudo systemctl reload caddy`.
    `deploy/deploy.sh` hanya me-reload `php8.4-fpm` (tidak dipakai Caddy), jadi setelah deploy jalankan
-   `sudo systemctl restart kamalan` supaya `kamalan.service` memakai kode V4 (router
-   `public/caddy-router.php` + `ServeCommand`). Urutan: `deploy/deploy.sh` → restart `kamalan` →
-   `caddy validate` → `reload caddy`. Opsional: drop-in `/etc/systemd/system/kamalan.service.d/workers.conf`
-   `[Service]` + `Environment=PHP_CLI_SERVER_WORKERS=4` lalu `daemon-reload` + restart (server tetap
-   jalan dengan 1 worker tanpa ini; koneksi hop-2 dari Caddy tetap dijawab router).
+   `sudo systemctl restart kamalan` supaya `kamalan.service` memakai kode V4 (VendorMediaController +
+   CaddyVideo). Urutan: `deploy/deploy.sh` → restart `kamalan` → `caddy validate` → `reload caddy`.
 7. Cek: `curl -sI https://kamalan.eventaries.cloud/media/video/<id>` → `200 video/mp4`, `Content-Disposition: inline`,
    `Cache-Control: private, max-age=3600`, tanpa `X-Kamalan-*`/`x-amz-*`/`cloudflarestorage`;
    `curl -sI -H 'Range: bytes=0-99' …` → `206` + `Content-Range: bytes 0-99/<total>`; tanpa `MEDIA_VIDEO_PROXY_SECRET`
@@ -162,12 +158,18 @@ Di produksi selalu 404. `config/filesystems.php` menerima `R2_PRIVATE_DRIVER=loc
   galeri urut foto→video, `/webm` lokal-only.
 - `tests/proxy/run-caddy-v4.sh` (+ `fake-r2.mjs`, `caddy-v4.mjs`, `caddy-Caddyfile`,
   `gen-r2-certs.sh`, `proxy-entrypoint.sh`): **bukti Caddy sungguhan** — `caddy:2-alpine` (v2.11.x)
-  di depan Laravel `APP_ENV=production` (`php artisan serve` + `public/caddy-router.php`) + fake
+  di depan Laravel `APP_ENV=production` (`php artisan serve`, router bawaan Laravel) + fake
   R2 (HTTPS `:9443`, SigV4 diverifikasi, `SNICallback`) dengan snippet yang sama dengan produksi.
   Membuktikan 200/206/416, byte MP4/WebP asli, `Content-Range`, header Laravel dipertahankan,
   tanpa kebocoran host R2/`x-amz-*`/`Set-Cookie`/`Server` R2/`X-Kamalan-*`, penanda klien tidak bisa
   dipalsukan, tanpa penanda di produksi 404, R2 tidak menerima `Authorization`/`Cookie`/`X-Forwarded-*`,
-  dan pemutar Playwright (galeri, poster, fetch MP4 + Range). Jalankan: `sh tests/proxy/run-caddy-v4.sh`
+  dan pemutar Playwright (galeri, poster, fetch MP4 + Range). Log debug Caddy (global `debug` di
+  `tests/proxy/caddy-Caddyfile`) dibuktikan `caddy-v4.mjs` + `analyze-caddy-debug.mjs`: tiap transaksi
+  klien = 1 panggilan ke Laravel + 1 ke R2 (tidak ada panggilan kedua ke Laravel); klien mengirim
+  `X-Kamalan-Proxy` salah/benar ditimpa Caddy dan perilakunya tidak berubah; `X-Kamalan-Private`
+  kiriman klien tidak sampai ke Laravel. Mode `SECRET_MODE=empty` (`caddy-v4-empty.mjs` + mock
+  Laravel): kedua rahasia kosong → media 404, tanpa presign, header ke Laravel = "" (bukan nilai klien).
+  Jalankan: `sh tests/proxy/run-caddy-v4.sh` dan `SECRET_MODE=empty sh tests/proxy/run-caddy-v4.sh`
   (butuh Docker, Node 22 + Playwright di host, image `kamalan-php:latest`; `KEEP=1` menahan container).
 - `tests/browser/run-vendor-video-v4.sh` (+ `vendor-video-v4-entrypoint.sh`, `vendor-video-v4.mjs`):
   Playwright di 127.0.0.1:8024 (container `kamalan-php`, sqlite, disk lokal), cadangan lokal: memutar,
