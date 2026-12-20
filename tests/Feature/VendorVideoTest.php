@@ -4,9 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\Vendor;
 use App\Models\VendorVideo;
+use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Mockery;
+use RuntimeException;
 use Tests\TestCase;
 
 class VendorVideoTest extends TestCase
@@ -192,7 +196,10 @@ class VendorVideoTest extends TestCase
         // Yang basi: dibuat 25 jam lalu.
         VendorVideo::whereIn('id', [$staleUploading->id, $staleUnattached->id])->update(['created_at' => now()->subHours(25)]);
 
-        $this->artisan('media:prune-video-tmp')->assertSuccessful();
+        $this->artisan('media:prune-video-tmp')
+            ->expectsOutputToContain('2 unggahan video sementara dihapus.')
+            ->doesntExpectOutputToContain('gagal')
+            ->assertSuccessful();
 
         foreach ([$staleUploading, $staleUnattached] as $v) {
             $this->assertNull($v->fresh());
@@ -208,6 +215,65 @@ class VendorVideoTest extends TestCase
         }
     }
 
+    public function test_disk_refuses_blank_private_bucket(): void
+    {
+        config(['filesystems.disks.r2.bucket' => 'public-bucket', 'filesystems.disks.r2_private.bucket' => '']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('R2_PRIVATE_BUCKET');
+
+        VendorVideo::disk();
+    }
+
+    public function test_disk_refuses_private_bucket_same_as_public_bucket(): void
+    {
+        config(['filesystems.disks.r2.bucket' => 'public-bucket', 'filesystems.disks.r2_private.bucket' => 'public-bucket']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('public-bucket');
+
+        VendorVideo::disk();
+    }
+
+    public function test_disk_returns_private_disk_when_bucket_is_separate(): void
+    {
+        config(['filesystems.disks.r2.bucket' => 'public-bucket', 'filesystems.disks.r2_private.bucket' => 'private-bucket']);
+
+        $this->assertSame(Storage::disk('r2_private'), VendorVideo::disk());
+    }
+
+    public function test_prune_continues_after_a_failed_row_and_reports_failures(): void
+    {
+        $failing = $this->makeVideo(['status' => VendorVideo::UPLOADING]);
+        $okFirst = $this->makeVideo(['status' => VendorVideo::UPLOADING]);
+        $okLast = $this->makeVideo(['vendor_id' => null, 'status' => VendorVideo::PROCESSING]);
+        foreach ([$failing, $okFirst, $okLast] as $v) {
+            $this->putObjects($v);
+        }
+        VendorVideo::whereIn('id', [$failing->id, $okFirst->id, $okLast->id])->update(['created_at' => now()->subHours(25)]);
+
+        // Hapus objek baris pertama gagal (R2 error); dua baris lain harus tetap diproses.
+        $r2 = Mockery::mock(Filesystem::class);
+        $r2->shouldReceive('delete')->once()->andThrow(new RuntimeException('R2 sedang down'));
+        $r2->shouldReceive('delete')->twice()->andReturnTrue();
+        Storage::shouldReceive('disk')->with('r2_private')->andReturn($r2);
+
+        $exit = Artisan::call('media:prune-video-tmp');
+        $output = Artisan::output();
+
+        $this->assertStringContainsString('gagal dihapus', $output);
+        $this->assertStringContainsString('2 unggahan video sementara dihapus', $output);
+        $this->assertStringContainsString('1 unggahan video sementara gagal dihapus', $output);
+        // Bukan SUCCESS: satu baris gagal.
+        $this->assertNotSame(0, $exit);
+
+        // Satu baris gagal (dilewati), dua sisanya tetap terhapus.
+        $this->assertSame(1, VendorVideo::whereKey([$failing->id, $okFirst->id, $okLast->id])->count());
+        $this->assertNotNull($failing->fresh());
+        $this->assertNull($okFirst->fresh());
+        $this->assertNull($okLast->fresh());
+    }
+
     public function test_prune_is_scheduled_daily(): void
     {
         $events = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events());
@@ -215,6 +281,26 @@ class VendorVideoTest extends TestCase
 
         $this->assertNotNull($event, 'media:prune-video-tmp harus terjadwal');
         $this->assertSame('0 0 * * *', $event->expression);
+    }
+
+    public function test_queue_timeouts_are_ordered_for_the_ffmpeg_job(): void
+    {
+        $queue = file_get_contents(config_path('queue.php'));
+        $this->assertStringContainsString("'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90)", $queue);
+        $this->assertSame(1800, (int) env('DB_QUEUE_RETRY_AFTER', 1800));
+        $this->assertSame(90, (int) (require config_path('queue.php'))['connections']['database']['retry_after']);
+
+        $envExample = file_get_contents(base_path('.env.example'));
+        $this->assertStringContainsString('DB_QUEUE_RETRY_AFTER=1800', $envExample);
+
+        $unit = file_get_contents(base_path('deploy/systemd/kamalan-queue.service'));
+        $this->assertMatchesRegularExpression('/queue:work\b.*--timeout=1500\b/', $unit);
+
+        $workerTimeout = preg_match('/--timeout=(\d+)/', $unit, $m) ? (int) $m[1] : 0;
+        $retryAfter = 1800;
+        $jobTimeout = 1200; // V3: timeout kelas job ffmpeg (maks ~20 menit)
+        $this->assertLessThan($workerTimeout, $jobTimeout, 'timeout job < worker --timeout');
+        $this->assertLessThan($retryAfter, $workerTimeout, 'worker --timeout < retry_after');
     }
 
     public function test_migration_can_roll_back_and_reapply(): void

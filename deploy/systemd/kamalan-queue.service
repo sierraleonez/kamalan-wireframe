@@ -4,6 +4,13 @@
 #   sudo systemctl daemon-reload && sudo systemctl enable --now kamalan-queue.service
 # Memakai QUEUE_CONNECTION=database dari .env (tabel jobs / failed_jobs / job_batches).
 # deploy/deploy.sh menjalankan `php artisan queue:restart` supaya worker memuat kode baru.
+#
+# Timeout (urutan wajib untuk job ffmpeg V3 yang bisa sampai ~20 menit):
+#   timeout job ($timeout di kelas job, ~1200 dtk) < worker --timeout (1500, di bawah) < retry_after (1800).
+# --timeout=1500 membunuh job yang macet sedikit di atas timeout job, tapi tetap di bawah
+# DB_QUEUE_RETRY_AFTER=1800 (lihat .env.example) supaya job yang masih berjalan tidak pernah
+# dianggap kedaluwarsa dan diambil worker lain. --max-time=3600 hanya membatasi umur proses worker
+# (berhenti setelah job selesai, lalu systemd menyalakannya lagi).
 [Unit]
 Description=Kamalan queue worker (video,default)
 After=network.target mysql.service
@@ -13,7 +20,7 @@ Type=simple
 User=ubuntu
 Group=ubuntu
 WorkingDirectory=/home/ubuntu/kamalan-wireframe
-ExecStart=/usr/bin/php artisan queue:work --queue=video,default --sleep=3 --tries=3 --max-time=3600
+ExecStart=/usr/bin/php artisan queue:work --queue=video,default --sleep=3 --tries=3 --timeout=1500 --max-time=3600
 Nice=10
 Restart=always
 RestartSec=5

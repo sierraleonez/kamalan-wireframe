@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 /**
  * Satu video vendor. File ada di disk r2_private (config media.video.disk): potongan unggahan sementara
@@ -38,6 +39,8 @@ class VendorVideo extends Model
     protected static function booted(): void
     {
         // Foreign key cascade tidak menghapus file; hapus objeknya dulu baru barisnya.
+        // PENTING: hapus per model (delete()), jangan query builder (VendorVideo::where(...)->delete()):
+        // delete massal melewati model event, jadi objek video di r2_private tertinggal yatim (orphan).
         static::deleting(function (VendorVideo $video) {
             $video->deleteObjects();
         });
@@ -79,9 +82,28 @@ class VendorVideo extends Model
         return $q->where(fn (Builder $w) => $w->where('status', self::UPLOADING)->orWhereNull('vendor_id'));
     }
 
-    /** Disk privat; tidak pernah punya URL publik. */
+    /**
+     * Disk privat; tidak pernah punya URL publik.
+     *
+     * Menolak jalan kalau bucket r2_private kosong atau sama dengan bucket publik r2: video tidak boleh
+     * pernah tertulis ke bucket yang bisa diakses publik.
+     *
+     * @throws \RuntimeException
+     */
     public static function disk(): \Illuminate\Contracts\Filesystem\Filesystem
     {
-        return Storage::disk(config('media.video.disk', 'r2_private'));
+        $name = config('media.video.disk', 'r2_private');
+        $bucket = trim((string) config("filesystems.disks.{$name}.bucket", ''));
+
+        if ($bucket === '') {
+            throw new RuntimeException("Bucket untuk disk video \"{$name}\" (R2_PRIVATE_BUCKET) belum diisi; video vendor tidak boleh disimpan tanpa bucket privat.");
+        }
+
+        $public = trim((string) config('filesystems.disks.r2.bucket', ''));
+        if ($public !== '' && $bucket === $public) {
+            throw new RuntimeException("Bucket untuk disk video \"{$name}\" sama dengan bucket publik r2 ({$bucket}); video vendor tidak boleh disimpan di bucket publik.");
+        }
+
+        return Storage::disk($name);
     }
 }

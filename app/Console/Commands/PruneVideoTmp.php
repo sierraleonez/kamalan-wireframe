@@ -4,11 +4,15 @@ namespace App\Console\Commands;
 
 use App\Models\VendorVideo;
 use Illuminate\Console\Command;
+use Throwable;
 
 /**
  * Hapus sisa unggahan video yang tidak pernah selesai: baris berstatus 'uploading' atau belum
  * tertaut ke vendor (vendor_id null) yang lebih tua dari config media.video.tmp_retention_hours,
  * beserta objeknya di r2_private (tmp_key, key, poster_key). Dijadwalkan harian.
+ *
+ * Satu baris gagal (mis. R2 sedang error) tidak menghentikan sisanya: baris itu dilaporkan,
+ * hitungan kegagalan dicetak, dan perintah keluar dengan status FAILURE.
  */
 class PruneVideoTmp extends Command
 {
@@ -26,11 +30,27 @@ class PruneVideoTmp extends Command
             ->where('created_at', '<', $cutoff)
             ->get();
 
+        $deleted = 0;
+        $failed = 0;
+
         foreach ($stale as $video) {
-            $video->delete();   // model event menghapus objek di r2_private
+            try {
+                $video->delete();   // model event menghapus objek di r2_private
+                $deleted++;
+            } catch (Throwable $e) {
+                $failed++;
+                $this->warn("Video #{$video->id} gagal dihapus: {$e->getMessage()}");
+                report($e);
+            }
         }
 
-        $this->info($stale->count().' unggahan video sementara dihapus.');
+        $this->info("{$deleted} unggahan video sementara dihapus.");
+
+        if ($failed > 0) {
+            $this->error("{$failed} unggahan video sementara gagal dihapus.");
+
+            return self::FAILURE;
+        }
 
         return self::SUCCESS;
     }

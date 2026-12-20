@@ -42,6 +42,8 @@ class Vendor extends Model
     protected static function booted(): void
     {
         // Hapus file foto di penyimpanan; baris DB-nya ikut terhapus lewat cascade.
+        // PENTING: hapus per model (delete()), jangan query builder (Vendor::where(...)->delete()):
+        // delete massal melewati model event, jadi objek foto/video di R2 tertinggal yatim (orphan).
         static::deleting(function (Vendor $v) {
             $v->vendorPhotos->each->delete();
             $v->reviews->each->delete();   // foto ulasan ikut terhapus
