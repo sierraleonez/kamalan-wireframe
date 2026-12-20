@@ -17,6 +17,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo('/masuk');
         // Mode Segera hadir (admin → Konten → Segera hadir).
         $middleware->web(append: [App\Http\Middleware\ComingSoonGate::class]);
+        // Akun tim (is_admin) untuk rute admin di luar panel Filament, mis. /admin/videos/*.
+        $middleware->alias(['admin' => App\Http\Middleware\EnsureAdmin::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Kiriman terlalu besar (mis. foto ulasan yang tidak sempat dikecilkan browser): kembali dengan pesan.

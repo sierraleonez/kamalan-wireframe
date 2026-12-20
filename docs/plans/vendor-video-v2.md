@@ -46,8 +46,11 @@ halaman buat. Saat halaman buat, hitungannya per `upload_token` formulir.
 
 ## Endpoint dan otorisasi
 
-Semua di `routes/web.php` (sesi web → CSRF + `auth` + `throttle:300,1`), kecuali `start` ditambah
-rate limit `video-start:{userId}` 20/menit (429 + `Retry-After`).
+Semua di `routes/web.php` (sesi web → CSRF + `auth` + `admin` + `throttle:300,1`), kecuali `start`
+ditambah rate limit `video-start:{userId}` 20/menit (429 + `Retry-After`). Middleware `admin`
+(`App\Http\Middleware\EnsureAdmin`) mewajibkan `is_admin` true — aturan yang sama dengan
+`User::canAccessPanel()` untuk panel Filament; pengunjung yang sudah masuk (akun tanpa kata sandi,
+`is_admin` false) ditolak 403 JSON, tamu 401 JSON.
 
 | Metode & path | Otorisasi |
 |---|---|
@@ -59,7 +62,8 @@ rate limit `video-start:{userId}` 20/menit (429 + `Retry-After`).
 | `POST /admin/videos/{video}/move` | sama |
 | `DELETE /admin/videos/{video}` | sama; objek dihapus lewat disk `r2_private`; multipart berjalan dibatalkan dulu |
 
-Tanpa login → 401 (JSON). Semua admin boleh mengelola baris milik vendor mana pun (panel admin).
+Tanpa login → 401 (JSON). Login sebagai pengunjung (bukan admin) → 403 (JSON), tanpa efek samping.
+Semua admin boleh mengelola baris milik vendor mana pun (panel admin).
 
 ## CORS bucket R2 privat
 
@@ -102,8 +106,9 @@ Tidak ada variabel baru. `r2_private` memakai `R2_PRIVATE_*` (fallback ke `R2_*`
 - `tests/Feature/VendorVideoUploadTest.php` — start (bagian 16 MB, kunci server, hanya PUT,
   MIME/ukuran/durasi, rate limit, batas 3 dengan transaksi+kunci), complete (urut bagian, idempoten,
   HeadObject, oversize, kegagalan S3), abort, otorisasi per baris & middleware web, alur buat
-  (attach + afterCreate), caption, hapus, move, render halaman. Klien S3 palsu (Mockery) — tanpa
-  jaringan, tanpa bucket sungguhan.
+  (attach + afterCreate), caption, hapus, move, render halaman, akun pengunjung (non-admin) ditolak
+  403 di semua endpoint tanpa baris/objek/S3 berubah. Klien S3 palsu (Mockery) — tanpa jaringan,
+  tanpa bucket sungguhan.
 - `tests/browser/vendor-video.mjs` — pemeriksaan Playwright (lihat kepala berkas): halaman edit (Simpan
   ditolak selama unggahan berjalan, aktif lagi saat `processing`; retry 503; caption; hapus saat
   processing; simpan form saat processing) dan halaman buat (`/attach` → processing → Create → video

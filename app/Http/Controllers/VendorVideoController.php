@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 
 /**
  * Endpoint unggahan video vendor V2 (admin). Semua rute di routes/web.php di bawah middleware
- * panel admin (auth + CSRF):
+ * panel admin (auth → tamu 401, admin → is_admin true selain itu 403, CSRF):
  *   POST   /admin/videos/start                 mulai unggahan (vendor_id atau upload_token + mime + bytes)
  *   POST   /admin/videos/{video}/complete      CompleteMultipartUpload + HeadObject + job
  *   POST   /admin/videos/{video}/abort         AbortMultipartUpload + hapus baris
@@ -24,6 +24,8 @@ use Illuminate\Support\Str;
  *
  * Otorisasi per baris: baris vendor_id terisi → milik vendor tersebut (semua admin boleh, karena
  * ini panel admin); baris vendor_id null (halaman create) → wajib upload_token formulir yang sama.
+ * Akun pengunjung (is_admin false) sudah ditolak 403 oleh middleware 'admin' (EnsureAdmin) sebelum
+ * controller ini dijalankan.
  */
 class VendorVideoController extends Controller
 {

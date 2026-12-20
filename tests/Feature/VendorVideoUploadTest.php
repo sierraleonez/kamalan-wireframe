@@ -18,6 +18,7 @@ use GuzzleHttp\Psr7\Request as PsrRequest;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -37,6 +38,9 @@ class VendorVideoUploadTest extends TestCase
 
     private User $admin;
 
+    /** Akun pengunjung (masuk lewat Google/kode email, is_admin false): tidak boleh menyentuh endpoint admin. */
+    private User $visitor;
+
     /** @var list<array{0:string, 1:array}> panggilan API S3 yang tercatat */
     public array $s3Calls = [];
 
@@ -52,6 +56,7 @@ class VendorVideoUploadTest extends TestCase
         Storage::fake('r2_private');   // tidak pernah menyentuh bucket sungguhan
         Queue::fake();
         $this->admin = User::factory()->create();
+        $this->visitor = User::factory()->visitor()->create();
         $this->actingAs($this->admin);
         $this->vendor = $this->completeVendor(104);
 
@@ -295,6 +300,11 @@ class VendorVideoUploadTest extends TestCase
         // Admin lain tidak ikut kena.
         $this->actingAs(User::factory()->create());
         $this->startCreate((string) Str::uuid())->assertCreated();
+
+        // Pengunjung (bukan admin) ditolak 403 sebelum rate limit/validasi dijalankan.
+        $this->actingAs($this->visitor);
+        $this->startCreate((string) Str::uuid())->assertStatus(403);
+        $this->startEdit()->assertStatus(403);
     }
 
     // ---- batas jumlah -------------------------------------------------------
@@ -530,6 +540,158 @@ class VendorVideoUploadTest extends TestCase
         $this->assertNull($video->caption);
     }
 
+    /** Pengunjung yang sudah masuk (is_admin false, aturan sama dengan User::canAccessPanel()): 403 JSON. */
+    public function test_non_admin_logged_in_user_is_forbidden_on_every_video_endpoint(): void
+    {
+        $this->assertFalse($this->visitor->is_admin);
+
+        // --- start: tidak membuat baris, tidak ada panggilan S3 sama sekali.
+        $this->fakeS3();
+        $this->actingAs($this->visitor);
+
+        $this->startEdit()->assertStatus(403)->assertJsonPath('message', 'Hanya admin.');
+        $this->postJson('/admin/videos/start', [
+            'upload_token' => (string) Str::uuid(), 'mime' => 'video/mp4', 'bytes' => 3 * 1024 * 1024 + 100,
+        ])->assertStatus(403)->assertJsonPath('message', 'Hanya admin.');
+        $this->assertSame(0, VendorVideo::count());
+        $this->assertSame([], $this->s3Calls);
+
+        // --- Baris milik vendor (uploading) dan baris halaman create (dengan token yang benar).
+        $this->actingAs($this->admin);
+        $this->headBytes = 3 * 1024 * 1024;
+        $vendorRow = $this->startEdit()->assertCreated()->json('id');
+        $token = (string) Str::uuid();
+        $pendingId = $this->startCreate($token)->assertCreated()->json('id');
+        $video = VendorVideo::findOrFail($vendorRow);
+        $video->forceFill(['key' => 'videos/'.$this->vendor->id.'/final.mp4', 'poster_key' => 'videos/'.$this->vendor->id.'/poster.jpg'])->save();
+        $pending = VendorVideo::findOrFail($pendingId);
+        foreach ([$video, $pending] as $v) {
+            foreach ($v->objectKeys() as $key) {
+                Storage::disk('r2_private')->put($key, 'x');
+            }
+        }
+        $this->s3Calls = [];
+        $before = $this->snapshot();
+
+        $this->actingAs($this->visitor);
+        $parts = ['parts' => [['part' => 1, 'etag' => '"etag-1"']]];
+
+        // complete (baris vendor & baris create dengan X-Upload-Token yang benar)
+        $this->complete($vendorRow)->assertStatus(403)->assertJsonPath('message', 'Hanya admin.');
+        $this->postJson("/admin/videos/{$pendingId}/complete", $parts, ['X-Upload-Token' => $token])->assertStatus(403);
+        // abort
+        $this->postJson("/admin/videos/{$vendorRow}/abort")->assertStatus(403);
+        $this->postJson("/admin/videos/{$pendingId}/abort", [], ['X-Upload-Token' => $token])->assertStatus(403);
+        // attach
+        $this->postJson("/admin/videos/{$pendingId}/attach", $parts, ['X-Upload-Token' => $token])->assertStatus(403);
+        $this->postJson("/admin/videos/{$vendorRow}/attach", $parts)->assertStatus(403);
+        // caption
+        $this->patchJson("/admin/videos/{$vendorRow}/caption", ['caption' => 'x'])->assertStatus(403);
+        $this->patchJson("/admin/videos/{$pendingId}/caption", ['caption' => 'x'], ['X-Upload-Token' => $token])->assertStatus(403);
+        // move
+        $this->postJson("/admin/videos/{$vendorRow}/move", ['direction' => 'up'])->assertStatus(403);
+        $this->postJson("/admin/videos/{$pendingId}/move", ['direction' => 'up'], ['X-Upload-Token' => $token])->assertStatus(403);
+        // destroy
+        $this->deleteJson("/admin/videos/{$vendorRow}")->assertStatus(403);
+        $this->deleteJson("/admin/videos/{$pendingId}", [], ['X-Upload-Token' => $token])->assertStatus(403);
+
+        // Tidak ada yang berubah: baris, status, cap, urutan, dan objek di bucket tetap; tidak ada S3, job, atau rate limit.
+        $this->assertSame($before, $this->snapshot());
+        $this->assertSame([], $this->s3Calls);
+        Queue::assertNotPushed(ProcessVendorVideo::class);
+        $this->assertFalse(RateLimiter::tooManyAttempts('video-start:'.$this->visitor->id, 1));
+
+        // Admin (tim) tetap bisa: semua endpoint bekerja seperti biasa.
+        $this->actingAs($this->admin);
+        $this->complete($vendorRow)->assertOk()->assertJsonPath('status', VendorVideo::PROCESSING);
+        $this->patchJson("/admin/videos/{$vendorRow}/caption", ['caption' => 'oleh admin'])->assertOk();
+        $this->postJson("/admin/videos/{$pendingId}/attach", $parts, ['X-Upload-Token' => $token])->assertOk()->assertJsonPath('status', VendorVideo::PROCESSING);
+        $this->postJson("/admin/videos/{$pendingId}/abort", [], ['X-Upload-Token' => $token])->assertStatus(409);   // sudah selesai diunggah → tidak boleh dibatalkan
+        $this->postJson("/admin/videos/{$vendorRow}/move", ['direction' => 'down'])->assertOk();
+        $this->postJson("/admin/videos/{$vendorRow}/move", ['direction' => 'up'])->assertOk();
+        $this->deleteJson("/admin/videos/{$vendorRow}")->assertOk();
+        $this->assertNull(VendorVideo::find($vendorRow));
+        $this->assertNotNull(VendorVideo::find($pendingId));
+    }
+
+    /**
+     * Aksi Livewire di CreateVendor/EditVendor (videos(), pendingVideos(), refreshVideos(), save()) ada di
+     * balik panel Filament: pada permintaan /livewire/update Livewire memutar ulang persistent middleware
+     * rute asal snapshot (path di memo), jadi panel:admin + Filament Authenticate (canAccessPanel)
+     * dijalankan. Pengunjung yang masuk ditolak 403 dan tidak ada data yang bocor; admin tetap bisa.
+     */
+    public function test_livewire_vendor_pages_are_behind_the_filament_panel_for_visitors(): void
+    {
+        $this->fakeS3();
+        $pendingId = $this->startCreate((string) Str::uuid())->assertCreated()->json('id');
+
+        // Snapshot sah (seperti yang dititipkan browser setelah halaman admin dirender) dengan path
+        // halaman edit/create yang sebenarnya; memo path itulah yang dicocokkan Livewire ke rute asal.
+        // Checksum dihitung ulang dengan kunci aplikasi, sama seperti yang dibuat Livewire saat merender.
+        $sign = function (array $snapshot, string $path): array {
+            $snapshot['memo']['path'] = $path;
+            $snapshot['memo']['method'] = 'GET';
+            unset($snapshot['checksum']);
+            // Sama dengan Checksum::generate(): memo children tidak ikut di-hash.
+            $forHash = $snapshot;
+            unset($forHash['memo']['children']);
+            $snapshot['checksum'] = hash_hmac('sha256', json_encode($forHash), app('encrypter')->getKey());
+
+            return $snapshot;
+        };
+        $editSnapshot = $sign(Livewire::test(EditVendor::class, ['record' => $this->vendor->id])->snapshot, 'admin/vendors/'.$this->vendor->id.'/edit');
+        $createSnapshot = $sign(Livewire::test(CreateVendor::class)->snapshot, 'admin/vendors/create');
+
+        $payload = fn (array $snapshot, string $method) => ['components' => [[
+            'snapshot' => json_encode($snapshot), 'calls' => [['method' => $method, 'params' => [], 'path' => '']], 'updates' => [],
+        ]]];
+
+        // Pengunjung yang masuk: aksi baca/daftar ditolak 403, tidak ada nama vendor/video yang bocor.
+        auth()->logout();
+        $this->actingAs($this->visitor);
+        $denied = $this->postJson('/livewire/update', $payload($editSnapshot, 'videos'), ['X-Livewire' => 'true']);
+        $denied->assertStatus(403);
+        $this->assertStringNotContainsString($this->vendor->name, (string) $denied->getContent());
+        $this->assertStringNotContainsString('video-row', (string) $denied->getContent());
+        $this->postJson('/livewire/update', $payload($createSnapshot, 'pendingVideos'), ['X-Livewire' => 'true'])->assertStatus(403);
+        $this->postJson('/livewire/update', $payload($editSnapshot, '$refresh'), ['X-Livewire' => 'true'])->assertStatus(403);
+        $this->postJson('/livewire/update', $payload($editSnapshot, 'refreshVideos'), ['X-Livewire' => 'true'])->assertStatus(403);
+
+        // Pengunjung mencoba menyimpan form edit (save): ditolak 403, vendor tidak berubah.
+        $before = $this->vendor->fresh()->only(['name', 'price', 'updated_at']);
+        $this->postJson('/livewire/update', ['components' => [[
+            'snapshot' => json_encode($editSnapshot), 'calls' => [['method' => 'save', 'params' => [], 'path' => '']],
+            'updates' => ['data.price' => '1.000.000'],
+        ]]], ['X-Livewire' => 'true'])->assertStatus(403);
+        $this->assertEquals($before, $this->vendor->fresh()->only(['name', 'price', 'updated_at']));
+        $this->assertSame($before['price'], $this->vendor->fresh()->price);
+
+        // Tamu ditolak 401 JSON (Authenticate), aksi tidak pernah dijalankan.
+        auth()->logout();
+        $this->postJson('/livewire/update', $payload($editSnapshot, 'videos'), ['X-Livewire' => 'true'])->assertStatus(401);
+
+        // Admin: aksi yang sama berjalan.
+        $this->actingAs($this->admin);
+        $this->postJson('/livewire/update', $payload($editSnapshot, 'videos'), ['X-Livewire' => 'true'])
+            ->assertOk()->assertJsonPath('components.0.snapshot', fn ($s) => is_string($s));
+        $this->postJson('/livewire/update', $payload($createSnapshot, 'pendingVideos'), ['X-Livewire' => 'true'])->assertOk();
+        $this->assertNotNull(VendorVideo::find($pendingId));
+
+        // Middleware panel memang persistent untuk Livewire (kalau tidak, baris di atas 200 untuk pengunjung).
+        $persistent = app(\Livewire\Mechanisms\PersistentMiddleware\PersistentMiddleware::class)->getPersistentMiddleware();
+        $this->assertContains(\Filament\Http\Middleware\Authenticate::class, $persistent);
+        $this->assertContains(\Filament\Http\Middleware\SetUpPanel::class, $persistent);
+    }
+
+    /** Isi tabel vendor_videos + objek r2_private, untuk membandingkan sebelum/sesudah permintaan yang ditolak. */
+    private function snapshot(): array
+    {
+        return [
+            'rows' => VendorVideo::orderBy('id')->get(['id', 'vendor_id', 'upload_token', 'tmp_key', 'key', 'poster_key', 'status', 'error', 'caption', 'sort', 'bytes'])->toArray(),
+            'objects' => Storage::disk('r2_private')->allFiles(),
+        ];
+    }
+
     public function test_create_page_rows_require_the_same_upload_token(): void
     {
         $this->fakeS3();
@@ -570,7 +732,10 @@ class VendorVideoUploadTest extends TestCase
             $resolved = array_map(fn ($m) => $aliases[$m] ?? $m, $middleware);
             $this->assertContains(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, $resolved, $name);
             $this->assertContains(\Illuminate\Auth\Middleware\Authenticate::class, $resolved, $name);
+            $this->assertContains(\App\Http\Middleware\EnsureAdmin::class, $resolved, $name);
             $this->assertContains(\Illuminate\Routing\Middleware\SubstituteBindings::class, $resolved, $name);
+            // Urutan: auth dulu (tamu → 401), baru admin (pengunjung yang masuk → 403).
+            $this->assertLessThan(array_search(\App\Http\Middleware\EnsureAdmin::class, $resolved, true), array_search(\Illuminate\Auth\Middleware\Authenticate::class, $resolved, true), $name);
         }
     }
 

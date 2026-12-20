@@ -44,10 +44,12 @@ Route::middleware(App\Http\Middleware\AccountsEnabled::class)->group(function ()
         Route::post('/ulasan/{slug}/hapus', [App\Http\Controllers\ReviewController::class, 'destroy'])->where('slug', '[a-z0-9-]+');
     });
 });
-// Unggahan video vendor V2 (admin). Wajib login admin (guard web, sama dengan panel Filament) + CSRF
-// (routes/web.php); otorisasi per baris (vendor / upload_token) di VendorVideoController. Batas mulai
-// unggahan (RateLimiter) di controller; throttle umum dilebur dulu supaya hanya berlaku pada grup ini.
-Route::middleware(['auth', 'throttle:300,1'])->prefix('admin/videos')->name('admin.videos.')->group(function () {
+// Unggahan video vendor V2 (admin). Wajib login ADMIN: 'auth' (guard web, sama dengan panel Filament;
+// tamu → 401 JSON) lalu 'admin' (is_admin true, aturan yang sama dengan User::canAccessPanel();
+// pengunjung yang masuk → 403 JSON), plus CSRF (routes/web.php); otorisasi per baris (vendor /
+// upload_token) di VendorVideoController. Batas mulai unggahan (RateLimiter) di controller;
+// throttle umum dilebur dulu supaya hanya berlaku pada grup ini.
+Route::middleware(['auth', 'admin', 'throttle:300,1'])->prefix('admin/videos')->name('admin.videos.')->group(function () {
     Route::post('start', [App\Http\Controllers\VendorVideoController::class, 'start'])->name('start');
     Route::post('{video}/complete', [App\Http\Controllers\VendorVideoController::class, 'complete'])->name('complete');
     Route::post('{video}/abort', [App\Http\Controllers\VendorVideoController::class, 'abort'])->name('abort');
