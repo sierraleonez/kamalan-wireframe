@@ -164,10 +164,9 @@ class VendorHighlightsTest extends TestCase
         $catering = Vendor::where('slug', 'boga-mahardika')->sole();
         $catering->update(['cap_min' => 150, 'cap_max' => 1000, 'halal' => 'certified', 'catering_type' => 'Prasmanan',
             'service_style_text' => 'Buffet', 'specs' => ['takeout_max' => 200, 'waiter_ratio' => 25, 'dp_percent' => 30]]);
-        // Halal Certified, takeout maksimal, minimum order, service style; tipe katering ada di Fasilitas, kapasitas biasa/DP tidak ikut.
+        // Halal Certified, minimum order, service style; tipe katering ada di Fasilitas, kapasitas biasa/DP tidak ikut.
         $this->assertSame([
             ['Halal', 'Certified'],
-            ['Takeout maksimal', '200 pax'],
             ['Minimum order', '150 pax'],
             ['Service style', 'Buffet'],
         ], $this->facts('/wedding/catering/boga-mahardika'));
@@ -230,7 +229,7 @@ class VendorHighlightsTest extends TestCase
     {
         $catering = Vendor::where('slug', 'boga-mahardika')->sole();
         $catering->update(['halal' => 'certified', 'pkp' => false, 'specs' => ['waiter_ratio' => 20, 'tasting_people' => 3]]);
-        // Halal, service style, minimum order, dan takeout ada di Sorotan; tipe katering ada di Fasilitas.
+        // Halal, service style, dan minimum order ada di Sorotan; tipe katering ada di Fasilitas.
         $this->assertSame([['Pramusaji', 'Satu pramusaji untuk setiap 20 tamu'], ['Tes rasa', 'Gratis untuk 3 orang']],
             $this->facilities('/wedding/catering/boga-mahardika'));
     }

@@ -14,12 +14,14 @@ use App\Models\Vendor;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Support\AssertsSorotanFields;
+use Tests\Support\CompletesVendors;
 use Tests\TestCase;
 
 /** Sorotan per kategori: Catering, Dokumentasi, Audio Visual, dan Souvenir punya daftar field sendiri yang tetap. */
 class SorotanCategoriesTest extends TestCase
 {
     use AssertsSorotanFields;
+    use CompletesVendors;
 
     protected function setUp(): void
     {
@@ -86,13 +88,14 @@ class SorotanCategoriesTest extends TestCase
     {
         Livewire::test(CreateVendor::class)
             ->fillForm(['category_id' => $this->category('catering')->id])
-            ->assertFormFieldIsVisible('halal')->assertFormFieldIsVisible('specs.takeout_max')->assertFormFieldIsVisible('cap_min')
+            ->assertFormFieldIsVisible('halal')->assertFormFieldIsVisible('cap_min')
             ->assertFormFieldIsVisible('service_style_text')
+            ->assertFormFieldDoesNotExist('specs.takeout_max')
             ->assertFormFieldIsHidden('cap_max')->assertFormFieldIsHidden('specs.duration_min')->assertFormFieldIsHidden('service_area')
             ->assertFormFieldIsHidden('entertainment_type')->assertFormFieldIsHidden('styling_type')
             ->assertSee('Self service')->assertSee('Buffet')->assertSee('Full service')->assertSee('Stall');
 
-        $this->assertSorotanFields('catering', ['halal', 'specs.takeout_max', 'cap_min', 'service_style_text']);
+        $this->assertSorotanFields('catering', ['halal', 'cap_min', 'service_style_text']);
         // Tipe katering ada di Fasilitas, bukan Sorotan.
         $lw = Livewire::test(CreateVendor::class)->fillForm(['category_id' => $this->category('catering')->id]);
         $fasilitas = collect($lw->instance()->form->getComponents(withHidden: true))
@@ -114,21 +117,19 @@ class SorotanCategoriesTest extends TestCase
         Livewire::test(EditVendor::class, ['record' => $vendor->id])
             ->assertFormFieldExists('catering_type')
             ->fillForm([
-                'halal' => 'certified', 'specs.takeout_max' => 250, 'cap_min' => 100, 'catering_type' => 'Prasmanan',
+                'halal' => 'certified', 'cap_min' => 100, 'catering_type' => 'Prasmanan',
                 'service_style_text' => 'Buffet', 'cap_max' => 1000, 'specs.dp_percent' => 30,
             ])
             ->call('save')->assertHasNoFormErrors();
 
         $vendor->refresh();
         $this->assertSame('certified', $vendor->halal);
-        $this->assertSame(250, (int) $vendor->specs['takeout_max']);
         $this->assertSame('Buffet', $vendor->service_style_text);
         $this->assertSame('Prasmanan', $vendor->catering_type);
 
         $html = $this->get('/wedding/catering/catering-sorotan')->assertOk()->getContent();
         $this->assertSame([
             ['Halal', 'Certified'],
-            ['Takeout maksimal', '250 pax'],
             ['Minimum order', '100 pax'],
             ['Service style', 'Buffet'],
         ], $this->facts($html));
@@ -139,6 +140,26 @@ class SorotanCategoriesTest extends TestCase
         Livewire::test(EditVendor::class, ['record' => $vendor->id])
             ->fillForm(['halal' => 'unknown'])->call('save')->assertHasNoFormErrors();
         $this->assertNotContains('Halal', array_column($this->facts($this->get('/wedding/catering/catering-sorotan')->assertOk()->getContent()), 0));
+    }
+
+    public function test_saving_a_catering_vendor_keeps_a_stored_takeout_max(): void
+    {
+        $vendor = Vendor::where('slug', 'boga-mahardika')->sole();
+        $this->completeVendor($vendor);
+        $vendor->update(['specs' => ['takeout_max' => 200, 'waiter_ratio' => 25, 'dp_percent' => 30]]);
+
+        Livewire::test(EditVendor::class, ['record' => $vendor->id])
+            ->assertFormFieldDoesNotExist('specs.takeout_max')
+            ->fillForm(['cap_min' => 150, 'service_style_text' => 'Buffet'])
+            ->call('save')->assertHasNoFormErrors();
+
+        $vendor->refresh();
+        $this->assertSame(200, (int) $vendor->specs['takeout_max'], 'specs.takeout_max tersimpan tetap ada');
+        $this->assertSame(25, (int) $vendor->specs['waiter_ratio']);
+        $this->assertSame(150, (int) $vendor->cap_min);
+        // Takeout maksimal tidak tampil di kotak fakta (Sorotan) maupun Fasilitas.
+        $this->assertNotContains('Takeout maksimal', array_column(Copy::facts(Catalog::vendor('boga-mahardika')), 0));
+        $this->assertNotContains('Takeout maksimal', array_column(Copy::facilities(Catalog::vendor('boga-mahardika')), 0));
     }
 
     public function test_entertainment_sorotan_fields_are_visible_and_saved(): void
@@ -365,7 +386,7 @@ class SorotanCategoriesTest extends TestCase
         $catering->update(['cap_min' => 150, 'cap_max' => 1000, 'halal' => 'certified', 'open_from' => '08:00', 'open_to' => '20:00',
             'catering_type' => 'Prasmanan', 'service_style_text' => 'Buffet', 'specs' => ['takeout_max' => 200, 'waiter_ratio' => 25]]);
         $this->assertSame(
-            ['Halal', 'Takeout maksimal', 'Minimum order', 'Service style'],
+            ['Halal', 'Minimum order', 'Service style'],
             array_column(Copy::facts(Catalog::vendor('boga-mahardika')), 0)
         );
         $this->assertContains(['Tipe katering', 'Prasmanan'], Copy::facilities(Catalog::vendor('boga-mahardika')));

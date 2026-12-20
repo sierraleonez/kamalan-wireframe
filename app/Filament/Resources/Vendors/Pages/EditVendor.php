@@ -56,6 +56,9 @@ class EditVendor extends EditRecord
         $this->pendingPackageUrls = (string) ($data['new_package_urls'] ?? '');
         unset($data['new_photos'], $data['new_photo_urls']);
         unset($data['new_package_photos'], $data['new_package_urls']);
+        // Form hanya memuat sebagian kunci specs (mis. takeout_max tidak lagi tampil); rincian lama yang
+        // tidak ada di form dipertahankan, rincian yang diedit menimpa.
+        $data['specs'] = array_replace($this->record->specs ?? [], $data['specs'] ?? []);
 
         return $data;
     }

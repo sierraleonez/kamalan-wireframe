@@ -47,9 +47,8 @@ class VendorResource extends Resource
 {
     /**
      * Skrip pengisi slug dari Nama di browser (afterStateUpdatedJs), hanya dipasang di halaman create.
-     * Dipanggil Filament sebagai eval(...) dengan $state (nama baru), $old (nama sebelumnya; undefined
-     * pada perubahan pertama setelah halaman dimuat), $get, $set, dan $wire. Nama sebelumnya diingat di
-     * $wire.__sorotanNamePrev (hanya di browser, tidak dikirim ke server) selama $old belum tersedia.
+     * Dipanggil Filament sebagai eval(...) dengan $state (nama baru), $old (nama sebelumnya; Alpine
+     * mengirim nilai awal field pada perubahan pertama, jadi sudah terisi), $get, dan $set.
      * Hanya mengisi kalau slug kosong atau masih slugify(nama sebelumnya); aturan Str::slug dipadankan
      * di slugify (aksen dibuang, '&' dibuang, '@' -> 'at', deret non [a-z0-9] jadi '-').
      */
@@ -58,7 +57,7 @@ class VendorResource extends Resource
         $slugify = "v => String(v ?? '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/&/g, '').replace(/@/g, ' at ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')";
 
         return <<<JS
-        (() => { const slugify = {$slugify}; const current = String(\$get('slug') ?? ''); const prev = \$old !== undefined ? \$old : \$wire.__sorotanNamePrev; if (current === '' || current === slugify(prev)) \$set('slug', slugify(\$state)); \$wire.__sorotanNamePrev = \$get('name'); })()
+        (() => { const slugify = {$slugify}; const current = String(\$get('slug') ?? ''); const prev = \$old ?? ''; if (current === '' || current === slugify(prev)) \$set('slug', slugify(\$state)); })()
         JS;
     }
 
@@ -116,7 +115,7 @@ class VendorResource extends Resource
      * default di sini dipakai kalau daftar itu kosong.
      *
      * - venue: jam operasional, kapasitas, tipe (setting), minimum jam sewa.
-     * - catering: halal, takeout maksimal, minimum order, service style (teks bebas + pilihan).
+     * - catering: halal, minimum order, service style (teks bebas + pilihan).
      * - hiburan: tipe Band / DJ / MC / Singer (teks bebas + pilihan) + minimal durasi + area layanan.
      * - dekorasi: area layanan + tipe Indoor / Outdoor / both (setting) +
      *   pemasangan termasuk / tidak (decor_installation) + kustomisasi ya / tidak (decor_customization).
@@ -177,7 +176,7 @@ class VendorResource extends Resource
         }
         unset($keys['duration_hours']); // "Minimum jam sewa" ada di Sorotan
         unset($keys['min_order']); // "Minimum order" souvenir ada di Sorotan
-        unset($keys['takeout_max']); // "Takeout maksimal" catering ada di Sorotan
+        unset($keys['takeout_max']); // "Takeout maksimal" tidak ditampilkan di form (dihapus dari Sorotan maupun Fasilitas)
         // "Minimal durasi" (hiburan, dokumentasi, AV) ada di Sorotan
         $keys += array_splice($keys, array_search('dp_percent', array_keys($keys), true), 1); // DP paling akhir
 
@@ -288,9 +287,6 @@ class VendorResource extends Resource
                         Select::make('halal')->label('Halal')->options(['certified' => 'Certified', 'no' => 'No', 'unknown' => 'Unknown'])
                             ->dehydrateStateUsing(fn (?string $state) => $state ?: 'unknown')
                             ->visible(fn (Get $get) => self::cat($get) === 'catering'),
-                        TextInput::make('specs.takeout_max')->label('Takeout maksimal')->numeric()->minValue(1)->suffix('pax')
-                            ->visible(fn (Get $get) => self::cat($get) === 'catering')
-                            ->helperText('Kapasitas bawa pulang maksimal sekaligus.'),
                         TextInput::make('service_style_text')->label('Service style')->maxLength(120)
                             ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['service_style'] ?? ['Self service', 'Buffet', 'Full service', 'Stall']))
                             ->placeholder('Pilih atau ketik, mis. Buffet')

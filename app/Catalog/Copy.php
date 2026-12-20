@@ -149,7 +149,6 @@ final class Copy
             'catering' => [
                 ($v['halal'] ?? 'unknown') === 'certified' ? ['Halal', 'Certified'] : null,
                 ($v['halal'] ?? 'unknown') === 'no' ? ['Halal', 'No'] : null,
-                ($m = Specs::given($v, 'takeout_max')) !== null ? ['Takeout maksimal', P::num($m).' pax'] : null,
                 $min !== null ? ['Minimum order', P::num($min).' pax'] : null,
                 ($v['serviceStyleText'] ?? null) ? ['Service style', $v['serviceStyleText']] : null,
                 ! ($v['serviceStyleText'] ?? null) && ($v['serviceStyle'] ?? []) ? ['Service style', implode(', ', $v['serviceStyle'])] : null,
@@ -232,7 +231,7 @@ final class Copy
             }
         }
         if ($in('catering')) {
-            // Service style, minimum order, takeout, dan halal ada di kotak fakta (Sorotan).
+            // Service style, minimum order, dan halal ada di kotak fakta (Sorotan).
             ($v['cateringType'] ?? null) && $L[] = ['Tipe katering', $v['cateringType']];
             $n('waiter_ratio') && $L[] = ['Pramusaji', 'Satu pramusaji untuk setiap '.$n('waiter_ratio').' tamu'];
             $n('tasting_people') && $L[] = ['Tes rasa', 'Gratis untuk '.$n('tasting_people').' orang'];
