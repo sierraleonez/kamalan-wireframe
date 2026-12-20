@@ -194,6 +194,21 @@ final class Present
         return '/'.$type.'/'.$cat.($area ? '/'.$area : '').($qs !== '' ? '?'.$qs : '');
     }
 
+    /**
+     * Alamat halaman semua vendor /{type}/vendor. Halaman ini hanya satu, jadi area dan filter
+     * dibawa di query string: ?area=jakarta-selatan&kategori=venue&…
+     *
+     * @param  array  $q  kunci query (kategori, area, filter, urut); nilai kosong dibuang
+     * @param  string|null  $anchor  bagian yang dituju, mis. 'daftar' sesudah ganti kategori
+     */
+    public static function allVendorsPath(string $type, array $q = [], ?string $anchor = null): string
+    {
+        $q = array_filter($q, fn ($v) => $v !== null && $v !== '');
+        $qs = http_build_query($q, '', '&', PHP_QUERY_RFC3986);
+
+        return '/'.$type.'/vendor'.($qs !== '' ? '?'.$qs : '').($anchor && $qs !== '' ? '#'.$anchor : '');
+    }
+
     /* ---------- WhatsApp ---------- */
 
     public static function refCode(string $ref, string $placement): string
@@ -286,6 +301,7 @@ final class Present
             'verifiedMonth' => self::verifiedMonth($v),
             'rating' => self::cardRating($v),
             'cat' => Catalog::category($v['cat'])['name'],
+            'catHref' => '/'.$type.'/'.$v['cat'],
             'chip' => $v['cat'] === 'venue' && $v['setting'] ? self::settingText($v['setting']) : Catalog::category($v['cat'])['name'],
             'meta' => implode(' · ', array_filter(array_merge([$v['hood'], self::capText($v, $type)], self::extras($v, $type)))),
             // Tanpa chip foto (kartu "serupa" di halaman detail), suasana pindah ke meta.

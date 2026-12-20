@@ -50,5 +50,8 @@ Route::get('/go/{ref}', [S::class, 'go'])->where('ref', '[A-Z]{3}-[0-9]{4}');
 Route::get('/{type}', [S::class, 'branch'])->where('type', $type);
 Route::get('/{type}/bundle', [S::class, 'bundles'])->where('type', $type);
 Route::get('/{type}/bundle/{slug}', [S::class, 'bundle'])->where(['type' => $type, 'slug' => $slug]);
+// Semua vendor satu jenis acara: satu halaman, pilihan kategori & area lewat query string.
+// Harus di atas /{type}/{cat}; "vendor" dicegah jadi slug kategori (Catalog::RESERVED_CATEGORY).
+Route::get('/{type}/vendor', [S::class, 'allVendors'])->where('type', $type);
 Route::get('/{type}/{cat}', [S::class, 'listing'])->where(['type' => $type, 'cat' => $slug]);
 Route::get('/{type}/{cat}/{slug}', [S::class, 'areaOrVendor'])->where(['type' => $type, 'cat' => $slug, 'slug' => $slug]);

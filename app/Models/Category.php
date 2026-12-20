@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Catalog\Catalog;
 use App\Models\Concerns\FlushesCatalog;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -14,6 +15,16 @@ class Category extends Model
     protected $guarded = ['id', 'slug', 'code'];
 
     protected $casts = ['hero_slides' => 'array', 'highlights' => 'array'];
+
+    /** Slug kategori tidak boleh memakai kata yang sudah dipakai halaman lain (mis. "vendor" → /{type}/vendor). */
+    protected static function booted(): void
+    {
+        static::saving(function (self $c) {
+            if (in_array($c->slug, Catalog::RESERVED_CATEGORY, true)) {
+                throw new \InvalidArgumentException('Slug kategori "'.$c->slug.'" dipakai halaman lain situs.');
+            }
+        });
+    }
 
     /** Satuan kolom harga vendor, untuk label di admin. Sama dengan Present::priceFrom(). */
     public function priceUnitLabel(): string

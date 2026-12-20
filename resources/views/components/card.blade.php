@@ -11,7 +11,7 @@
   @endif
   <div class="body">
 @if ($cat && ($c['cat'] ?? null))
-    <div class="ct">{{ $c['cat'] }}</div>
+    <div class="ct">@if (! empty($c['catHref']))<a href="{{ $c['catHref'] }}" wire:navigate>{{ $c['cat'] }}</a>@else{{ $c['cat'] }}@endif</div>
 @endif
 @if (! empty($c['verified']))
     <div class="nm-row"><a class="nm card-link" href="{{ $c['href'] }}" wire:navigate>{{ $c['name'] }}</a><x-verified-tick :name="$c['name']" :month="$c['verifiedMonth'] ?? null" /></div>

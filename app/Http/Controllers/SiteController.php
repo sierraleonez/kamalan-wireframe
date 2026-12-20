@@ -36,6 +36,12 @@ class SiteController extends Controller
         return $this->page('listing', Pages::listing($type, $cat, $area, $request->query()));
     }
 
+    /** /{type}/vendor: semua vendor jenis acara ini; kategori & area lewat query string. */
+    public function allVendors(Request $request, string $type): Response
+    {
+        return $this->page('listing', Pages::listing($type, null, null, $request->query()));
+    }
+
     /** /{type}/{cat}/{slug}: slug area menang atas slug vendor. */
     public function areaOrVendor(Request $request, string $type, string $cat, string $slug): Response
     {

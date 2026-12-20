@@ -392,4 +392,23 @@ final class Copy
 
         return [$p1, $p2];
     }
+
+    /** Pengantar halaman semua vendor /{type}/vendor (semua kategori): netral kategori. */
+    public static function allIntro(string $type, ?string $area, int $total): array
+    {
+        $where = $area ? Catalog::area($area)['name'] : 'Jabodetabek';
+        $noun = mb_strtolower(Catalog::type($type)['noun']);
+
+        $cats = array_map(fn ($c) => mb_strtolower(Catalog::category($c)['name']), Catalog::type($type)['cats'] ?? []);
+        $list = count($cats) > 1 ? implode(', ', array_slice($cats, 0, -1)).' hingga '.end($cats) : ($cats[0] ?? 'vendor');
+        $p1 = 'Kami mendatangi '.$total.' vendor '.$noun.' di '.$where.' — '.$list.' — '
+            .'sepanjang 2026. Harga "mulai dari" adalah harga yang dikutip vendor ke kami bulan ini; '
+            .'satuan harganya berbeda per kategori, jadi cek rinciannya di halaman tiap vendor.';
+
+        $p2 = $type === 'corporate'
+            ? 'Untuk acara kantor, mulai dari jumlah peserta, kemampuan AV, parkir bus, sampai faktur pajak. Pilih kategori di atas untuk memakai filter khasnya.'
+            : 'Pilih kategori di atas untuk memakai filter khasnya, atau lihat semuanya dulu: tiap kartu memuat kategori, kawasan, dan kapasitasnya sendiri, jadi kamu bisa mencoret sebelum menghubungi siapa pun.';
+
+        return [$p1, $p2];
+    }
 }

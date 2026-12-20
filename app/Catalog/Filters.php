@@ -81,8 +81,28 @@ final class Filters
         return null;
     }
 
-    public static function defs(string $type, string $cat): array
+    /**
+     * Filter halaman semua vendor /{type}/vendor saat kategori belum dipilih ("Semua"): Area
+     * (dipilih terpisah lewat $area) plus "Hanya terverifikasi". Tanpa harga dan kapasitas karena
+     * satuannya beda per kategori (juta per acara, ribu per pax, ribu per pcs).
+     */
+    public static function allDefs(): array
     {
+        return [self::flag('terverifikasi', 'Hanya terverifikasi', 'Kamalan', fn ($v) => Present::verified($v))];
+    }
+
+    /** Semua kunci band yang dikenal (semua kategori), untuk bawa-pilihan antarhalaman. */
+    public static function allBandKeys(): array
+    {
+        return ['kapasitas', 'harga', 'tipe'];
+    }
+
+    public static function defs(string $type, ?string $cat): array
+    {
+        if ($cat === null) {
+            return self::allDefs();
+        }
+
         $f = [];
 
         if (in_array($cat, ['venue', 'catering', 'eo', 'av-produksi'], true)) {

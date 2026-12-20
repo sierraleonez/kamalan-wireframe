@@ -163,8 +163,12 @@ final class Pages
 
     /* ---------------- listing ---------------- */
 
-    /** Kueri yang sah untuk halaman ini, termasuk urutan. */
-    public static function listingQuery(string $type, string $cat, array $raw): array
+    /**
+     * Kueri yang sah untuk halaman ini, termasuk urutan. $cat = null untuk halaman semua vendor
+     * /{type}/vendor tanpa kategori dipilih: yang masuk hanya filter "Semua" (terverifikasi);
+     * pilihan kategori dan area dibaca terpisah.
+     */
+    public static function listingQuery(string $type, ?string $cat, array $raw): array
     {
         $q = Filters::normalize(Filters::defs($type, $cat), $raw);
         if (isset($raw['urut']) && isset(Filters::SORTS[$raw['urut']]) && $raw['urut'] !== 'editor') {
@@ -174,76 +178,166 @@ final class Pages
         return $q;
     }
 
-    public static function countFor(string $type, string $cat, ?string $area, array $q): int
+    public static function countFor(string $type, ?string $cat, ?string $area, array $q): int
     {
         return count(Filters::apply(Catalog::vendorsOf($type, $cat, $area), Filters::defs($type, $cat), $q));
     }
 
-    public static function listing(string $type, string $cat, ?string $area, array $raw, int $shown = self::PER_PAGE): array
+    /**
+     * Jumlah vendor per kategori di halaman semua vendor saat kategori belum dipilih: sama dengan
+     * countFor() tiap kategori (dengan filter yang dikenal kategori itu), dan jumlahnya = total baris.
+     *
+     * @return array<string,int> slug kategori → jumlah
+     */
+    public static function allCounts(string $type, ?string $area, array $q = []): array
     {
-        $defs = Filters::defs($type, $cat);
-        $q = self::listingQuery($type, $cat, $raw);
-        $sort = $q['urut'] ?? 'editor';
-        $base = Catalog::vendorsOf($type, $cat, $area);
-        $results = Filters::apply($base, $defs, $q);
-        Filters::sort($results, $sort);
-
-        $promo = null;
-        foreach ($results as $i => $v) {
-            if ($v['promoted']) {
-                $promo = $v;
-                array_splice($results, $i, 1);
-                array_unshift($results, $v);
-                break;
-            }
+        $out = [];
+        foreach (Catalog::type($type)['cats'] as $c) {
+            $out[$c] = self::countFor($type, $c, $area, self::listingQuery($type, $c, $q));
         }
 
-        $catName = Catalog::category($cat)['name'];
-        $h1Noun = Catalog::category($cat)['h1'][$type] ?? $catName;
+        return $out;
+    }
+
+    /**
+     * Props listing. $cat = kategori, atau null untuk halaman semua vendor /{type}/vendor:
+     * - $cat = null, $pick = null: semua kategori digabung (urutan kategori seperti halaman jenis
+     *   acara; filter "Semua": area + Hanya terverifikasi);
+     * - $cat = null, $pick = 'venue': kategori itu dipilih — hasilnya sama dengan listing kategori
+     *   itu sendiri /{type}/venue: filter, urutan, kartu, dan tautannya.
+     * Saat dipanggil pertama kali lewat URL, $pick diambil dari $raw['kategori'] (kategori yang
+     * tidak dilayani jenis acara ini diabaikan). Alamat halaman semua vendor hanya satu, jadi
+     * area ada di query ($raw['area']).
+     */
+    public static function listing(string $type, ?string $cat, ?string $area, array $raw, int $shown = self::PER_PAGE, ?string $pick = null): array
+    {
+        $all = $cat === null;
+        if ($all) {
+            $area = is_string($raw['area'] ?? null) && Catalog::area($raw['area']) ? $raw['area'] : null;
+            $pick ??= is_string($raw['kategori'] ?? null) ? $raw['kategori'] : null;
+            $pick = $pick !== null && Catalog::hasCategory($type, $pick) ? $pick : null;
+        } else {
+            $pick = $cat;
+        }
         $where = $area ? Catalog::area($area)['name'] : 'Jabodetabek';
+
+        $defs = Filters::defs($type, $pick);
+        // Pilihan yang boleh dibawa saat pindah kategori: Hanya terverifikasi + urutan untuk semua
+        // kategori; ukuran (kapasitas/harga/tipe) ikut kalau kategorinya punya kunci itu. Pilihan
+        // fasilitas khas kategori (catering bebas, halal, …) tidak ikut ke kategori lain.
+        $shared = $all ? array_intersect_key($raw, array_flip([...Filters::allBandKeys(), 'terverifikasi', 'urut'])) : [];
+        $q = self::listingQuery($type, $pick, $all ? array_intersect_key($shared, array_flip(array_column($defs, 'key'))) : $raw);
+        $sort = $q['urut'] ?? 'editor';
+        $cats = $pick !== null ? [$pick] : Catalog::type($type)['cats'];
+
+        // Tiap kategori difilter & diurutkan dengan aturan kategorinya sendiri (promosi di depan),
+        // lalu digabung berurutan sesuai kategori. Pilihan urut selain editorial mengurutkan ulang
+        // gabungan secara stabil; promosi pertama tetap paling atas.
+        $base = [];
+        $results = [];
+        $promo = null;
+        foreach ($cats as $c) {
+            $cq = $all ? self::listingQuery($type, $c, $shared) : $q;
+            $of = Catalog::vendorsOf($type, $c, $area);
+            $base = array_merge($base, $of);
+            $list = Filters::apply($of, Filters::defs($type, $c), $cq);
+            Filters::sort($list, $all ? ($cq['urut'] ?? 'editor') : $sort);
+            $p = null;
+            foreach ($list as $i => $v) {
+                if ($v['promoted']) {
+                    $p = $v;
+                    array_splice($list, $i, 1);
+                    array_unshift($list, $v);
+                    break;
+                }
+            }
+            // Promosi kategori pertama jadi promosi halaman (paling atas); yang lain tetap di depan
+            // kategorinya, dan untuk urutan editorial ikut urutannya.
+            $promo ??= $p;
+            $results = array_merge($results, $list);
+        }
+        if ($all && $sort !== 'editor') {
+            $rest = array_values(array_filter($results, fn ($v) => $promo === null || $v !== $promo));
+            Filters::sort($rest, $sort);
+            $results = $promo === null ? $rest : array_merge([$promo], $rest);
+        }
+
+        $typeName = Catalog::type($type)['name'];
+        $typeNoun = Catalog::type($type)['noun'];
+        $catName = $pick !== null ? Catalog::category($pick)['name'] : null;
+        $h1Noun = $pick !== null ? (Catalog::category($pick)['h1'][$type] ?? $catName) : 'Semua vendor '.$typeNoun;
         $act = Filters::active($defs, $q);
         $total = count($results);
         $zero = $total === 0;
         $thin = $total > 0 && $total <= 3 && count($act) > 0;
         $filterQ = array_diff_key($q, ['urut' => 1]);
+        // Alamat halaman: biasa /{type}/{cat}/… atau /{type}/vendor?kategori=&area=&…
+        $path = fn (?string $a, array $qq = [], ?string $anchor = null) => $all
+            ? P::allVendorsPath($type, ['kategori' => $pick, 'area' => $a] + $qq, $anchor)
+            : P::listingPath($type, $cat, $a, $qq);
 
         $chips = [];
         if ($area) {
-            $chips[] = ['label' => $where, 'href' => P::listingPath($type, $cat, null, $q), 'key' => 'area'];
+            $chips[] = ['label' => $where, 'href' => $path(null, $q), 'key' => 'area'];
         }
         foreach ($act as $d) {
-            $chips[] = ['label' => Filters::chipLabel($d, $q), 'href' => P::listingPath($type, $cat, $area, array_diff_key($q, [$d['key'] => 1])), 'key' => $d['key']];
+            $chips[] = ['label' => Filters::chipLabel($d, $q), 'href' => $path($area, array_diff_key($q, [$d['key'] => 1])), 'key' => $d['key']];
         }
 
-        $crumb = [['Beranda', '/'], [Catalog::type($type)['name'], '/'.$type], [$catName, $area ? '/'.$type.'/'.$cat : null]];
+        $crumb = [['Beranda', '/'], [$typeName, '/'.$type]];
+        if ($all) {
+            $crumb[] = ['Semua vendor', $pick === null ? null : P::allVendorsPath($type, array_filter(['area' => $area]))];
+            if ($pick !== null) {
+                $crumb[] = [$catName, $area ? P::allVendorsPath($type, ['kategori' => $pick]) : null];
+            }
+        } else {
+            $crumb[] = [$catName, $area ? '/'.$type.'/'.$cat : null];
+        }
         if ($area) {
             $crumb[] = [$where];
         }
         $slice = array_slice($results, 0, $shown);
+        $h1 = match (true) {
+            // Kategori: tanpa area = nama kategorinya sendiri; dengan area: "… di {Area}".
+            $pick !== null => mb_strtolower($catName) === mb_strtolower($h1Noun) ? $h1Noun : $h1Noun.' di '.$where,
+            $area !== null => $h1Noun.' di '.$where,
+            default => $h1Noun,
+        };
+        $title = $pick !== null ? $h1Noun.' di '.$where : $h1Noun;
 
-        return self::base($h1Noun.' di '.$where, 'listing', [
+        // Halaman semua vendor membawa judul/ringkasan sebagai meta (canonical + OG) lewat share(),
+        // sama seperti halaman detail; kanonik selalu alamat halaman ini (query diabaikan).
+        $share = $all ? self::share(
+            P::allVendorsPath($type),
+            $h1,
+            'Daftar '.(count($base) ? count($base).' ' : '').'vendor '.mb_strtolower($typeNoun).' di '.$where.' — venue, catering, dekorasi, dokumentasi, hingga hiburan.',
+        ) : [];
+
+        return self::base($title, 'listing', $share + [
+            'all' => $all,
             'type' => $type,
-            'cat' => $cat,
+            'typeNoun' => $typeNoun,
+            'cat' => $pick,
             'area' => $area,
             'crumb' => P::crumb($crumb),
-            'banner' => Catalog::image('categoryHeroes', $cat),
-            'eyebrow' => count($base).' '.mb_strtolower($catName).' · '.$where,
-            'h1' => (mb_strtolower($catName) === mb_strtolower($h1Noun) ? $h1Noun : $h1Noun.' di '.$where),
-            'intro' => $zero ? null : Copy::listingIntro($type, $cat, $area, count($base)),
-            'catNoun' => mb_strtolower($catName),
+            'banner' => $pick !== null ? Catalog::image('categoryHeroes', $pick) : null,
+            'eyebrow' => count($base).' '.($pick === null ? 'vendor '.mb_strtolower($typeNoun) : mb_strtolower($catName)).' · '.$where,
+            'h1' => $h1,
+            'intro' => $zero ? null : ($pick === null ? Copy::allIntro($type, $area, count($base)) : Copy::listingIntro($type, $pick, $area, count($base))),
+            'catNoun' => $pick === null ? 'vendor' : mb_strtolower($catName),
             'query' => $q,
-            'basePath' => P::listingPath($type, $cat, $area),
-            'areaOptions' => array_values(array_map(fn ($a) => ['value' => $a['slug'], 'label' => $a['name'], 'short' => $a['short'], 'href' => P::listingPath($type, $cat, $a['slug'], $q)], Catalog::areas())),
-            'allAreasHref' => P::listingPath($type, $cat, null, $q),
+            'basePath' => $path($area),
+            'areaOptions' => array_values(array_map(fn ($a) => ['value' => $a['slug'], 'label' => $a['name'], 'short' => $a['short'], 'href' => $path($a['slug'], $q)], Catalog::areas())),
+            'allAreasHref' => $all ? $path(null, $q, 'daftar') : $path(null, $q),
             'filters' => Filters::public($defs, $q),
             'activeCount' => count($act) + ($area ? 1 : 0),
             'chips' => $chips,
-            'resetHref' => P::listingPath($type, $cat, null, isset($q['urut']) ? ['urut' => $q['urut']] : []),
+            'resetHref' => $path(null, isset($q['urut']) ? ['urut' => $q['urut']] : []),
             'sort' => $sort,
             'sorts' => array_map(fn ($k, $l) => ['value' => $k, 'label' => $l], array_keys(Filters::SORTS), Filters::SORTS),
             'total' => $total,
             'shown' => min($shown, $total),
-            'results' => array_map(fn ($v, $i) => P::vendorCard($v, $type, $i === 0 && $v === $promo), $slice, array_keys($slice)),
+            'results' => array_map(fn ($v, $i) => P::vendorCard($v, $type, $i === 0 && $promo !== null && $v['slug'] === $promo['slug'] && $v['cat'] === $promo['cat']), $slice, array_keys($slice)),
             'zero' => $zero,
             'thin' => $thin,
             'zeroMessage' => $zero ? [
@@ -251,18 +345,95 @@ final class Pages
                 'summary' => implode(' · ', array_map(fn ($d) => mb_strtolower(Filters::chipLabel($d, $q)), $act)),
                 'where' => $where,
             ] : null,
-            'relaxations' => ($zero || $thin) ? self::relaxations($type, $cat, $area, $defs, $filterQ, $total, $q['urut'] ?? null) : [],
-            'prefill' => ($zero || $thin) ? self::prefill($type, $cat, $area, $defs, $q) : null,
+            'relaxations' => ($zero || $thin) ? self::relaxations($type, $pick, $area, $defs, $filterQ, $total, $q['urut'] ?? null) : [],
+            'prefill' => ($zero || $thin) ? self::prefill($type, $pick, $area, $defs, $q) : null,
             'formOptions' => ($zero || $thin) ? self::formOptions() : null,
-            'asal' => P::listingPath($type, $cat, $area, $q),
-            'sideLinks' => $zero ? [] : self::sideLinks($type, $cat, $area, $defs),
-            'bandHref' => '/kasih-tau-kami?'.http_build_query(array_filter(['jenis' => $type, 'kategori' => $cat, 'area' => $area])),
+            'asal' => $path($area, $q),
+            'sideLinks' => $zero ? [] : ($pick === null ? self::allSideLinks($type, $area) : self::sideLinks($type, $pick, $area, $defs)),
+            'bandHref' => '/kasih-tau-kami?'.http_build_query(array_filter(['jenis' => $type, 'kategori' => $pick, 'area' => $area])),
+            // Halaman semua vendor: pilihan kategori (Semua + tiap kategori yang punya vendor).
+            'catOptions' => $all ? self::catOptions($type, $pick, $area, $shared) : [],
+            'catAnchor' => $all ? 'daftar' : null,
         ]);
     }
 
-    public static function relaxations(string $type, string $cat, ?string $area, array $defs, array $q, int $current, ?string $sort = null): array
+    /**
+     * Pilihan kategori di halaman semua vendor: "Semua" dulu, lalu tiap kategori jenis acara ini
+     * yang punya vendor, dengan jumlahnya pada area + filter bersama yang sedang berlaku (hanya
+     * filter yang dikenal kategori itu). href = daftar kategori itu; null untuk yang sedang dipilih.
+     * Urutan: Semua, Venue, … seperti halaman jenis acara.
+     */
+    private static function catOptions(string $type, ?string $pick, ?string $area, array $shared): array
+    {
+        $keep = array_filter($shared, fn ($v) => $v !== null && $v !== '');
+        $out = [[
+            'value' => '',
+            'label' => 'Semua',
+            'count' => self::countFor($type, null, $area, $shared),
+            // Dari kategori lain "Semua" kembali ke halaman semua vendor (dengan area & filter bersama).
+            // Di Semua sendiri tetap alamat Semua (bukan null): <option value=""> harus membawa
+            // data-href supaya memilihnya dari kategori lain kembali ke halaman ini.
+            'href' => P::allVendorsPath($type, array_filter(['area' => $area]) + array_intersect_key($keep, array_flip(['terverifikasi', 'urut'])), 'daftar'),
+        ]];
+        foreach (Catalog::type($type)['cats'] as $c) {
+            if (! Catalog::vendorsOf($type, $c, $area)) {
+                continue;
+            }
+            $out[] = [
+                'value' => $c,
+                'label' => Catalog::category($c)['name'],
+                'count' => self::countFor($type, $c, $area, self::listingQuery($type, $c, $shared)),
+                // Pilihan yang sedang aktif membawa href = null (atribut data-href tidak ditulis).
+                'href' => $pick === $c ? null : P::allVendorsPath($type, ['kategori' => $c, 'area' => $area] + $keep, 'daftar'),
+            ];
+        }
+
+        return $out;
+    }
+
+    /** Tautan terkait di halaman semua vendor saat kategori belum dipilih: area dan per kategori. */
+    private static function allSideLinks(string $type, ?string $area): array
+    {
+        $cols = [];
+        $noun = mb_strtolower(Catalog::type($type)['noun']);
+        if ($area) {
+            $links = [];
+            foreach (Catalog::area($area)['near'] as $a) {
+                $n = count(Catalog::vendorsOf($type, null, $a));
+                if ($n) {
+                    $links[] = ['label' => 'Semua vendor '.$noun.' di '.Catalog::area($a)['name'], 'href' => P::allVendorsPath($type, ['area' => $a]), 'count' => $n];
+                }
+            }
+            if ($links) {
+                $cols[] = ['title' => 'Area terdekat', 'links' => $links];
+            }
+        } else {
+            $links = [];
+            foreach (array_slice(Catalog::areas(), 0, 5) as $a) {
+                $n = count(Catalog::vendorsOf($type, null, $a['slug']));
+                if ($n) {
+                    $links[] = ['label' => $a['name'], 'href' => P::allVendorsPath($type, ['area' => $a['slug']]), 'count' => $n];
+                }
+            }
+            if ($links) {
+                $cols[] = ['title' => 'Per area', 'links' => $links];
+            }
+        }
+        $cats = array_values(array_filter(Catalog::type($type)['cats'], fn ($c) => Catalog::vendorsOf($type, $c)));
+        if ($cats) {
+            $cols[] = [
+                'title' => 'Per kategori',
+                'links' => array_map(fn ($c) => ['label' => Catalog::category($c)['name'], 'href' => P::allVendorsPath($type, ['kategori' => $c]), 'count' => null], $cats),
+            ];
+        }
+
+        return $cols;
+    }
+
+    public static function relaxations(string $type, ?string $cat, ?string $area, array $defs, array $q, int $current, ?string $sort = null): array
     {
         $out = [];
+        $path = fn (?string $a, array $qq) => $cat === null ? P::allVendorsPath($type, ['area' => $a] + $qq) : P::listingPath($type, $cat, $a, $qq);
         $count = fn (?string $ar, array $qq) => count(Filters::apply(Catalog::vendorsOf($type, $cat, $ar), $defs, $qq));
         $keep = $sort ? ['urut' => $sort] : [];
         $act = Filters::active($defs, $q);
@@ -273,17 +444,17 @@ final class Pages
                 $i = array_search($q[$d['key']], $ids, true);
                 if ($i !== false && $i < count($ids) - 1) {
                     $q2 = array_merge($q, [$d['key'] => $ids[$i + 1]]);
-                    $out[] = ['pre' => $d['label'].' ', 'strong' => $d['options'][$i + 1]['label'], 'href' => P::listingPath($type, $cat, $area, $q2 + $keep), 'n' => $count($area, $q2)];
+                    $out[] = ['pre' => $d['label'].' ', 'strong' => $d['options'][$i + 1]['label'], 'href' => $path($area, $q2 + $keep), 'n' => $count($area, $q2)];
                 }
             }
             $q3 = array_diff_key($q, [$d['key'] => 1]);
-            $out[] = ['pre' => 'Hapus ', 'strong' => mb_strtolower(Filters::chipLabel($d, $q)), 'href' => P::listingPath($type, $cat, $area, $q3 + $keep), 'n' => $count($area, $q3)];
+            $out[] = ['pre' => 'Hapus ', 'strong' => mb_strtolower(Filters::chipLabel($d, $q)), 'href' => $path($area, $q3 + $keep), 'n' => $count($area, $q3)];
         }
 
         if ($area) {
             $sum = implode(', ', array_map(fn ($d) => Filters::valueLabel($d, $q), $act));
             foreach (Catalog::area($area)['near'] as $a2) {
-                $out[] = ['pre' => $sum !== '' ? $sum.' di ' : 'Di ', 'strong' => Catalog::area($a2)['name'], 'href' => P::listingPath($type, $cat, $a2, $q + $keep), 'n' => $count($a2, $q)];
+                $out[] = ['pre' => $sum !== '' ? $sum.' di ' : 'Di ', 'strong' => Catalog::area($a2)['name'], 'href' => $path($a2, $q + $keep), 'n' => $count($a2, $q)];
             }
         }
 
@@ -293,9 +464,9 @@ final class Pages
         return array_slice($out, 0, 4);
     }
 
-    private static function prefill(string $type, string $cat, ?string $area, array $defs, array $q): array
+    private static function prefill(string $type, ?string $cat, ?string $area, array $defs, array $q): array
     {
-        $pre = ['jenis' => $type, 'area' => $area ?? '', 'kategori' => $cat, 'tamu' => '', 'budget' => '', 'tanggal' => '', 'wa' => ''];
+        $pre = ['jenis' => $type, 'area' => $area ?? '', 'kategori' => $cat ?? '', 'tamu' => '', 'budget' => '', 'tanggal' => '', 'wa' => ''];
         foreach ($defs as $d) {
             if ($d['key'] === 'kapasitas' && isset($q['kapasitas'])) {
                 $pre['tamu'] = Filters::valueLabel($d, $q);
@@ -305,7 +476,8 @@ final class Pages
             }
         }
         $rest = array_map(fn ($d) => mb_strtolower(Filters::valueLabel($d, $q)), array_filter(Filters::active($defs, $q), fn ($d) => ! in_array($d['key'], ['kapasitas', 'harga'], true)));
-        $pre['cari'] = (Catalog::category($cat)['h1'][$type] ?? Catalog::category($cat)['name']).($rest ? ', '.implode(', ', $rest) : '').'.';
+        $noun = $cat !== null ? (Catalog::category($cat)['h1'][$type] ?? Catalog::category($cat)['name']) : 'Semua vendor '.Catalog::type($type)['noun'];
+        $pre['cari'] = $noun.($rest ? ', '.implode(', ', $rest) : '').'.';
 
         return $pre;
     }

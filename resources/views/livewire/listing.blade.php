@@ -22,6 +22,12 @@
 
   {{-- filter: desktop --}}
   <form class="fbar" onsubmit="return false" aria-label="Filter">
+    @if ($p['all'])
+      <label class="fpill{{ ($p['cat'] ?? '') !== '' ? ' on' : '' }}"><span>Kategori</span>
+        <select x-data @change="Livewire.navigate($event.target.selectedOptions[0].dataset.href)">
+          @foreach ($p['catOptions'] as $c)<option value="{{ $c['value'] }}" data-href="{{ $c['href'] }}" @selected(($p['cat'] ?? '') === $c['value'])>{{ $c['label'] }} ({{ $c['count'] }})</option>@endforeach
+        </select></label>
+    @endif
     <label class="fpill{{ $p['area'] ? ' on' : '' }}"><span>Area</span>
       <select x-data @change="Livewire.navigate($event.target.selectedOptions[0].dataset.href)">
         <option value="" data-href="{{ $p['allAreasHref'] }}">Semua</option>
@@ -71,7 +77,7 @@
       @endif
     </div>
   @else
-    <x-row :items="$p['results']" save />
+    <x-row :items="$p['results']" save :cat="$p['all']" />
     @if ($p['total'] > $p['shown'])
       <button type="button" class="btn btn-line more-btn more" wire:click="more">Muat lebih banyak · {{ $p['shown'] }} dari {{ $p['total'] }}</button>
     @endif
@@ -122,6 +128,13 @@
         <div class="grab"></div>
         <div class="sheet-head"><h2>Filter</h2><button type="button" class="linkish" wire:click="sheetReset">Reset</button></div>
         <div class="sheet-body">
+          @if ($p['all'])
+            <div class="grp"><div class="k">Kategori</div><div class="chips">
+              @foreach ($p['catOptions'] as $c)
+                <button type="button" class="chip{{ ($p['cat'] ?? '') === $c['value'] ? ' on' : '' }}" wire:click="sheetCat('{{ $c['value'] }}')">{{ $c['label'] }} <small>{{ $c['count'] }}</small></button>
+              @endforeach
+            </div></div>
+          @endif
           <div class="grp"><div class="k">Area</div><div class="chips">
             @foreach ($p['areaOptions'] as $a)
               <button type="button" class="chip{{ $draftArea === $a['value'] ? ' on' : '' }}" wire:click="sheetArea('{{ $a['value'] }}')">{{ $a['short'] }}</button>
