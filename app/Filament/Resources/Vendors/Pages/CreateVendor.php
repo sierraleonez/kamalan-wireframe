@@ -54,7 +54,7 @@ class CreateVendor extends CreateRecord
         return VendorVideo::query()->pending()->where('upload_token', $this->uploadToken)->orderBy('sort')->orderBy('id')
             ->get()->map(fn (VendorVideo $v) => [
                 'id' => $v->id, 'status' => $v->status, 'status_label' => $v->statusLabel(), 'error' => $v->error,
-                'caption' => $v->caption, 'bytes' => $v->bytes, 'poster_url' => null,
+                'caption' => $v->caption, 'bytes' => $v->bytes, 'poster_url' => $v->posterUrl(),
             ])->all();
     }
 

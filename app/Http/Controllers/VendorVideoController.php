@@ -208,7 +208,7 @@ class VendorVideoController extends Controller
             'caption' => $video->caption,
             'bytes' => $video->bytes,
             'duration_s' => $video->duration_s,
-            'poster_url' => null,   // V4: rute pemutar/sampul; sementara placeholder di form
+            'poster_url' => $video->posterUrl(),
             'sort' => $video->sort,
         ];
     }

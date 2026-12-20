@@ -50,7 +50,7 @@ class EditVendor extends EditRecord
     {
         return $this->record->videos()->get()->map(fn (VendorVideo $v) => [
             'id' => $v->id, 'status' => $v->status, 'status_label' => $v->statusLabel(), 'error' => $v->error,
-            'caption' => $v->caption, 'bytes' => $v->bytes, 'poster_url' => null,
+            'caption' => $v->caption, 'bytes' => $v->bytes, 'poster_url' => $v->posterUrl(),
         ])->all();
     }
 

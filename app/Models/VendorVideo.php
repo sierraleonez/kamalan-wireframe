@@ -99,6 +99,18 @@ class VendorVideo extends Model
         return $this->status === self::PROCESSING;
     }
 
+    /** URL media lewat domain kita (V4; X-Accel-Redirect ke R2 privat di belakang nginx). */
+    public function videoUrl(): string
+    {
+        return url('/media/video/'.$this->id);
+    }
+
+    /** URL sampul (rute admin-only untuk vendor yang belum tampil di katalog); null kalau belum ada sampul. */
+    public function posterUrl(): ?string
+    {
+        return $this->isReady() && filled($this->poster_key) ? url('/media/video/'.$this->id.'/poster') : null;
+    }
+
     /** Label status di form admin. */
     public function statusLabel(): string
     {

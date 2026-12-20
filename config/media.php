@@ -49,5 +49,14 @@ return [
         'job_tries' => 3,
         'job_backoff' => [30, 120],              // jeda (detik) sebelum percobaan ke-2 dan ke-3
         'tmp_dir' => 'tmp',                      // folder kerja under storage/app (storage_path('app/tmp'))
+        // Pemutar (V4): rute publik /media/video/{video}[/poster] memberi tahu nginx (X-Accel-Redirect)
+        // untuk mengambil dari R2 lewat tautan GET bertanda tangan. Prefix internal harus sama dengan
+        // `location ^~ /_private_r2/` di deploy/nginx/private-r2.conf; endpoint = alamat S3/R2
+        // (R2_PRIVATE_ENDPOINT atau R2_ENDPOINT) yang dipecah jadi host + path oleh NginxVideo.
+        'accel_prefix' => '/_private_r2',
+        'presign_ttl' => 60,                     // detik; umur tautan GET bertanda tangan yang dipakai nginx
+        // Cadangan lokal (tanpa nginx, HANYA APP_ENV local/testing): stream langsung dari disk supaya
+        // pemutar bisa diuji. Di produksi selalu X-Accel-Redirect (fallback ini tidak pernah jalan).
+        'accel_fallback' => true,
     ],
 ];

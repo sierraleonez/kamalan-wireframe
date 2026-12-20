@@ -66,7 +66,9 @@ return [
         // boleh membaca: tidak ada 'url', visibility privat, dan tidak pernah dipakai untuk URL publik.
         // Pakai kredensial/endpoint R2_PRIVATE_* kalau diisi (bucket privat terpisah), selain itu ikut R2_*.
         // Akses klien hanya lewat tautan unggah bertanda tangan (V2) dan rute pemutar (V4) di server kita.
-        'r2_private' => [
+        // R2_PRIVATE_DRIVER=local + R2_PRIVATE_ROOT: HANYA untuk uji lokal/Playwright tanpa jaringan
+        // (berkas video uji dibaca cadangan lokal pemutar V4 dari folder biasa); produksi tetap s3.
+        'r2_private' => array_merge([
             'driver' => 's3',
             'key' => env('R2_PRIVATE_ACCESS_KEY_ID') ?: env('R2_ACCESS_KEY_ID'),
             'secret' => env('R2_PRIVATE_SECRET_ACCESS_KEY') ?: env('R2_SECRET_ACCESS_KEY'),
@@ -77,7 +79,13 @@ return [
             'use_path_style_endpoint' => true,
             'throw' => true,
             'report' => false,
-        ],
+        ], env('R2_PRIVATE_DRIVER') === 'local' ? [
+            'driver' => 'local',
+            'root' => env('R2_PRIVATE_ROOT') ?: storage_path('app/private'),
+            'visibility' => 'private',
+            'throw' => true,
+            'report' => false,
+        ] : []),
 
         's3' => [
             'driver' => 's3',
