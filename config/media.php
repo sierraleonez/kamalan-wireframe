@@ -49,14 +49,16 @@ return [
         'job_tries' => 3,
         'job_backoff' => [30, 120],              // jeda (detik) sebelum percobaan ke-2 dan ke-3
         'tmp_dir' => 'tmp',                      // folder kerja under storage/app (storage_path('app/tmp'))
-        // Pemutar (V4): rute publik /media/video/{video}[/poster] memberi tahu nginx (X-Accel-Redirect)
-        // untuk mengambil dari R2 lewat tautan GET bertanda tangan. Prefix internal harus sama dengan
-        // `location ^~ /_private_r2/` di deploy/nginx/private-r2.conf; endpoint = alamat S3/R2
-        // (R2_PRIVATE_ENDPOINT atau R2_ENDPOINT) yang dipecah jadi host + path oleh NginxVideo.
-        'accel_prefix' => '/_private_r2',
-        'presign_ttl' => 60,                     // detik; umur tautan GET bertanda tangan yang dipakai nginx
-        // Cadangan lokal (tanpa nginx, HANYA APP_ENV local/testing): stream langsung dari disk supaya
-        // pemutar bisa diuji. Di produksi selalu X-Accel-Redirect (fallback ini tidak pernah jalan).
+        // Pemutar (V4): rute publik /media/video/{video}[/poster] menyerahkan byte ke Caddy lewat header
+        // internal X-Kamalan-Private (tautan GET R2 bertanda tangan; deploy/caddy/private-video.caddy).
+        // Caddy hanya dipercaya bila membawa penanda X-Kamalan-Proxy yang sama dengan rahasia ini.
+        // Isi MEDIA_VIDEO_PROXY_SECRET di .env (acak, panjang) dan pasang nilai yang sama di Caddyfile
+        // (`header_up X-Kamalan-Proxy {$KAMALAN_PRIVATE_VIDEO_SECRET}`). Kosong = serah terima mati
+        // (produksi: 404 untuk /media/video/...; lokal: cadangan stream).
+        'proxy_secret' => env('MEDIA_VIDEO_PROXY_SECRET', ''),
+        'presign_ttl' => 60,                     // detik; umur tautan GET bertanda tangan yang dipakai Caddy
+        // Cadangan lokal (tanpa Caddy, HANYA APP_ENV local/testing): stream langsung dari disk supaya
+        // pemutar bisa diuji. Di produksi cabang ini tidak pernah jalan (tanpa penanda Caddy → 404).
         'accel_fallback' => true,
     ],
 ];

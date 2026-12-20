@@ -3,7 +3,7 @@
 # seed katalog, buat akun admin uji, video siap tayang (mp4 asli + sampul WebP dari ffmpeg) di
 # disk r2_private LOKAL (disk 'local' berakar /app/storage/app/private), lalu jalankan server PHP
 # di 8024. Cadangan lokal (stream dari disk + Range) aktif karena APP_ENV=local dan tidak ada
-# header X-Accel-Nginx.
+# penanda Caddy X-Kamalan-Proxy.
 set -e
 DB="${DB_DATABASE:-/app/storage/framework/testing/vendor-video-v4.sqlite}"
 mkdir -p "$(dirname "$DB")"

@@ -1,0 +1,25 @@
+# Caddyfile untuk tes serah terima video V4 (tests/proxy/run-caddy-v4.sh).
+#
+# Meniru /etc/caddy/Caddyfile produksi (Caddy v2.11, blok kamalan.eventaries.cloud: `tls ...` lalu
+# `reverse_proxy 127.0.0.1:8125 { header_up X-Forwarded-Proto/Host ...; import private-video.caddy }`):
+#   - klien tes memakai HTTP biasa di :8030 (produksi memakai HTTPS dari `tls ...`);
+#   - Laravel = server PHP CLI 127.0.0.1:8025 (produksi: kamalan.service `artisan serve` 8125);
+#   - tautan R2 = https://127.0.0.1:9443/<bucket>/<key>?X-Amz-... → fake-r2 TLS (tests/proxy/fake-r2.mjs)
+#     dengan sertifikat uji dari CA yang dipercaya Caddy di container tes (R2_CA → bundle sistem),
+#     sehingga blok `transport http { tls; tls_server_name ... }` yang diuji SAMA dengan produksi.
+{
+	admin off
+	auto_https off
+	servers :8030 {
+		trusted_proxies static private_ranges
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+:8030 {
+	reverse_proxy 127.0.0.1:8025 {
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-Host {host}
+		import /etc/caddy/private-video.caddy
+	}
+}

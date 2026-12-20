@@ -1,5 +1,5 @@
 // Pemeriksaan browser V4 (pemutar video di halaman vendor lewat domain kita, cadangan lokal
-// tanpa nginx): galeri (sampul foto tetap pertama + tile video ▶ durasi + chip "▶ Video"),
+// tanpa Caddy): galeri (sampul foto tetap pertama + tile video ▶ durasi + chip "▶ Video"),
 // pemutar: poster, putar (tidak autoplay), seek (Range → 206 dari cadangan lokal), caption,
 // hanya satu video berbunyi, label aksesibel, tidak ada host R2 di HTML.
 //

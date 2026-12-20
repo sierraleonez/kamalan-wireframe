@@ -58,9 +58,11 @@ Route::middleware(['auth', 'admin', 'throttle:300,1'])->prefix('admin/videos')->
     Route::post('{video}/move', [App\Http\Controllers\VendorVideoController::class, 'move'])->name('move');
     Route::delete('{video}', [App\Http\Controllers\VendorVideoController::class, 'destroy'])->name('destroy');
 });
-// Media video vendor (V4): pemutar & sampul lewat domain kita, tanpa login. Laravel hanya membalas
-// X-Accel-Redirect (tautan GET R2 bertanda tangan) untuk nginx (deploy/nginx/private-r2.conf);
-// 404 untuk video yang belum 'ready' atau vendor yang tidak tampil di katalog publik.
+// Media video vendor (V4): pemutar & sampul lewat domain kita, tanpa login. Untuk pembaca Caddy
+// (penanda X-Kamalan-Proxy), Laravel hanya membalas header internal X-Kamalan-Private (tautan GET R2
+// bertanda tangan; deploy/caddy/private-video.caddy) tanpa badan — PHP tidak pernah mengalirkan byte
+// di produksi (tanpa penanda: 404). 404 juga untuk video yang belum 'ready' atau vendor yang tidak
+// tampil di katalog publik.
 // Tanpa middleware sesi/CSRF/cookie (grup web): respons bisa di-cache (sampul publik 1 hari,
 // video privat 1 jam) jadi tidak boleh memasang cookie sesi/XSRF; tidak ada state sesi yang
 // dipakai. Admin (sampul vendor belum tayang) dicek lewat guard web yang membaca cookie auth.

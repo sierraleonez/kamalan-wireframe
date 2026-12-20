@@ -153,7 +153,7 @@ final class Catalog
             ? DB::table('vendor_packages')->orderBy('sort')->orderBy('id')->get()->groupBy('vendor_id')
             : collect();
         // Video vendor yang siap tayang (V4): hanya baris 'ready' dengan file mp4 (dan sampul bila ada).
-        // Rute media ada di domain kita; berkasnya sendiri di R2 privat lewat nginx.
+        // Rute media ada di domain kita; berkasnya sendiri di R2 privat lewat serah terima Caddy.
         $videosOf = Schema::hasTable('vendor_videos')
             ? DB::table('vendor_videos')->where('status', 'ready')->whereNotNull('key')->orderBy('sort')->orderBy('id')->get()->groupBy('vendor_id')
             : collect();

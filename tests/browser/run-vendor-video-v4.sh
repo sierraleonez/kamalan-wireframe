@@ -2,9 +2,10 @@
 # Pemeriksaan browser V4 (pemutar video vendor lewat domain kita) dari host, satu perintah:
 #  - container kamalan-php (php artisan serve --no-reload di 0.0.0.0:8024, sqlite di dalam
 #    worktree, admin uji, 2 video siap tayang + sampul WebP asli di disk r2_private lokal)
-#  - Cadangan lokal (APP_ENV=local, tanpa nginx): /media/video/{id} mengalirkan mp4 dari disk
+#  - Cadangan lokal (APP_ENV=local, tanpa Caddy): /media/video/{id} mengalirkan mp4 dari disk
 #    dengan Range (206); /media/video/{id}/poster mengalirkan WebP. Di produksi rute yang sama
-#    membalas X-Accel-Redirect ke nginx (deploy/nginx/private-r2.conf).
+#    menyerahkan ke Caddy lewat header internal X-Kamalan-Private (deploy/caddy/private-video.caddy;
+#    bukti Caddy sungguhan: tests/proxy/run-caddy-v4.sh).
 #  - Playwright di host → http://127.0.0.1:8024 (node + chromium).
 # Semua dihentikan setelah selesai (trap EXIT; KEEP=1 mempertahankan container untuk debugging).
 set -e

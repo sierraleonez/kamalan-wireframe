@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Pasang perubahan terbaru di server ini (Caddy → PHP-FPM pool "kamalan").
+# Pasang perubahan terbaru di server ini (Caddy → kamalan.service `artisan serve` 127.0.0.1:8125).
+# Catatan: `sudo systemctl reload php8.4-fpm` di bawah tidak menyentuh kamalan.service (FPM tidak
+# dipakai Caddy); setelah skrip ini jalankan `sudo systemctl restart kamalan` supaya kode baru
+# dipakai. Video V4 butuh `import /etc/caddy/private-video.caddy` di Caddyfile, lihat
+# docs/plans/vendor-video-v4.md.
 # Pakai: deploy/deploy.sh            (tanpa git pull)
 #        deploy/deploy.sh --pull     (ambil dulu dari origin, hanya fast-forward)
 set -euo pipefail

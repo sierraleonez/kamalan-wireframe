@@ -133,18 +133,38 @@ hari), kolom "Klik WA (30 hari)" di daftar vendor, dan widget vendor teratas di 
 
 ### Server (kamalan.eventaries.cloud)
 
-Caddy (HTTPS, file statis dari `public/`) → PHP-FPM pool `kamalan` (`/etc/php/8.4/fpm/pool.d/kamalan.conf`,
-berjalan sebagai `ubuntu`, unggahan maks. 16 MB) → Laravel. `.env` produksi: `APP_ENV=production`,
-`APP_DEBUG=false`. Memasang perubahan:
+Caddy (HTTPS, file statis dari `public/`) → `kamalan.service` (`php8.4 artisan serve --port=8125`,
+user `ubuntu`, `reverse_proxy 127.0.0.1:8125` di `/etc/caddy/Caddyfile`; router
+`public/caddy-router.php`, unggahan maks. 16 MB lewat drop-in `uploads.conf`) → Laravel.
+`.env` produksi: `APP_ENV=production`, `APP_DEBUG=false`, `MEDIA_VIDEO_PROXY_SECRET` (lihat
+bagian Video vendor di bawah). Memasang perubahan:
 
 ```sh
 deploy/deploy.sh          # atau deploy/deploy.sh --pull untuk git pull --ff-only dulu
 ```
 
-Skrip itu menjalankan composer, migrasi, build aset, cache rute/view/event/Filament, lalu reload
-PHP-FPM. Config sengaja tidak di-cache supaya `php artisan test` di server tetap memakai SQLite dan
-penyimpanan tes. Layanan lama `kamalan.service` (`artisan serve`) dimatikan; untuk kembali sementara:
-`sudo systemctl enable --now kamalan.service` dan kembalikan blok `reverse_proxy 127.0.0.1:8125` di Caddyfile.
+Skrip itu menjalankan composer, migrasi, build aset, cache rute/view/event/Filament, reload
+`php8.4-fpm`, lalu `queue:restart` (ini milik setup PHP-FPM lama; dengan `kamalan.service` kode
+baru dipakai setelah `sudo systemctl restart kamalan`). Config sengaja tidak di-cache supaya
+`php artisan test` di server tetap memakai SQLite dan penyimpanan tes. Layanan `kamalan.service`
+(`php8.4 artisan serve --port=8125`, user `ubuntu`, ke `reverse_proxy 127.0.0.1:8125` di Caddyfile)
+melayani Caddy; `php artisan serve` memakai router `public/caddy-router.php`
+(App\Console\Commands\ServeCommand) dan menerima `PHP_CLI_SERVER_WORKERS` (mis.
+`PHP_CLI_SERVER_WORKERS=4` lewat drop-in systemd) supaya beberapa permintaan dilayani bersamaan.
+
+### Video vendor (V4)
+
+Pemutar video di halaman vendor: `/media/video/{id}` (MP4) dan `/media/video/{id}/poster` (WebP),
+berkas di bucket R2 privat. Di produksi Laravel tidak pernah mengalirkan byte: Caddy
+(`/etc/caddy/Caddyfile`, `import /etc/caddy/private-video.caddy`) memanggil Laravel dengan penanda
+`X-Kamalan-Proxy` (`MEDIA_VIDEO_PROXY_SECRET`), mendapat header internal `X-Kamalan-Private` berisi
+tautan GET R2 bertanda tangan (60 dtk), lalu mengambil byte dari R2 lewat `reverse_proxy` kedua
+(Host + SNI R2, Range/If-Range ikut, `Content-Type`/`Cache-Control`/`Content-Disposition` Laravel
+dipertahankan, `x-amz-*`/`Set-Cookie`/`Server` R2 dibuang). Klien hanya melihat domain kita. Tanpa
+penanda yang cocok di produksi rute media menjawab 404. Langkah pemasangan lengkap & tabel header:
+[`docs/plans/vendor-video-v4.md`](docs/plans/vendor-video-v4.md). Tanpa Caddy (local/testing) ada
+cadangan lokal stream dari disk dengan Range; `tests/proxy/run-caddy-v4.sh` membuktikan serah terima
+dengan Caddy sungguhan (`caddy:2-alpine`) di depan Laravel + R2 palsu.
 
 ### Cache katalog
 

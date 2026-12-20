@@ -8,7 +8,7 @@ use App\Models\Category;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Models\VendorVideo;
-use App\Support\NginxVideo;
+use App\Support\CaddyVideo;
 use App\Support\VendorVideoUploads;
 use Aws\CommandInterface;
 use Aws\S3\S3ClientInterface;
@@ -20,13 +20,16 @@ use Tests\Support\CompletesVendors;
 use Tests\TestCase;
 
 /**
- * V4: pemutar video di halaman vendor lewat domain kita (X-Accel-Redirect ke nginx → R2 privat).
+ * V4: pemutar video di halaman vendor lewat domain kita (serah terima Caddy reverse_proxy +
+ * handle_response → R2 privat; deploy/caddy/private-video.caddy).
  * Klien S3 palsu (tanpa jaringan, tanpa bucket sungguhan); Storage::fake('r2_private') untuk
  * cadangan lokal / cek kunci objek.
  */
 class VendorVideoPlaybackTest extends TestCase
 {
     use CompletesVendors;
+
+    private const SECRET = 'test-secret';
 
     private Vendor $vendor;
 
@@ -43,7 +46,8 @@ class VendorVideoPlaybackTest extends TestCase
         config([
             'filesystems.disks.r2.bucket' => 'public-bucket',
             'filesystems.disks.r2_private.bucket' => 'private-bucket',
-            'media.video.accel_fallback' => false,   // tes header X-Accel: selalu rute nginx
+            'media.video.proxy_secret' => self::SECRET,
+            'media.video.accel_fallback' => false,   // tes header serah terima: selalu lewat Caddy
         ]);
         Storage::fake('r2_private');
         $this->admin = User::factory()->create();
@@ -115,59 +119,67 @@ class VendorVideoPlaybackTest extends TestCase
         $this->assertNotContains('no-store', $parts);
     }
 
-    /** Permintaan seperti yang diteruskan nginx (header penanda X-Accel-Nginx) dari tamu. */
-    private function viaNginx(string $uri)
+    /**
+     * Permintaan seperti yang diteruskan Caddy (header penanda X-Kamalan-Proxy) dari tamu.
+     * Keluar pakai forgetGuards(): logout() memutar remember_token user, sehingga $this->admin (model
+     * di memori) tidak cocok lagi dengan baris DB untuk actingAs() berikutnya.
+     */
+    private function viaCaddy(string $uri)
     {
-        auth()->logout();
+        $this->app['auth']->forgetGuards();
         $this->flushHeaders();
 
-        return $this->withHeaders([NginxVideo::NGINX_HEADER => '1'])->get($uri);
+        return $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET])->get($uri);
     }
 
-    /** Permintaan tanpa header nginx (cadangan lokal di local/testing) dari tamu. */
+    /** Permintaan tanpa penanda Caddy (cadangan lokal di local/testing, atau 404 di produksi). */
     private function direct(string $uri)
     {
-        auth()->logout();
+        $this->app['auth']->forgetGuards();
         $this->flushHeaders();
 
-        return $this->withHeaders([NginxVideo::NGINX_HEADER => '0'])->get($uri);
+        return $this->get($uri);
     }
 
-    private function adminGet(string $uri, bool $nginx = false)
+    private function adminGet(string $uri, bool $caddy = false)
     {
-        auth()->logout();
+        $this->app['auth']->forgetGuards();
         $this->flushHeaders();
         $this->actingAs($this->admin);
 
-        return ($nginx ? $this->withHeaders([NginxVideo::NGINX_HEADER => '1']) : $this->withHeaders([NginxVideo::NGINX_HEADER => '0']))->get($uri);
+        return ($caddy ? $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET]) : $this)->get($uri);
     }
 
-    private function visitorGet(string $uri, bool $nginx = false)
+    private function visitorGet(string $uri, bool $caddy = false)
     {
-        auth()->logout();
+        $this->app['auth']->forgetGuards();
         $this->flushHeaders();
         $this->actingAs($this->visitor);
 
-        return ($nginx ? $this->withHeaders([NginxVideo::NGINX_HEADER => '1']) : $this->withHeaders([NginxVideo::NGINX_HEADER => '0']))->get($uri);
+        return ($caddy ? $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET]) : $this)->get($uri);
     }
 
-    public function test_ready_video_answers_with_x_accel_redirect_to_internal_r2_location(): void
+    public function test_ready_video_answers_with_caddy_handoff_headers_to_r2_private_url(): void
     {
         $this->fakeS3();
         $v = $this->readyVideo();
 
-        $res = $this->viaNginx('/media/video/'.$v->id)->assertOk();
+        $res = $this->viaCaddy('/media/video/'.$v->id)->assertOk();
         $this->assertNull($res->headers->get('Location'), 'Tidak boleh redirect ke R2.');
         $this->assertSame([], $res->headers->getCookies(), 'Respons video tidak boleh memasang cookie.');
         $this->assertSame('', (string) $res->headers->get('Set-Cookie'));
 
-        $accel = (string) $res->headers->get('X-Accel-Redirect');
-        $this->assertStringStartsWith('/_private_r2/acc123.r2.cloudflarestorage.com/private-bucket/videos/'.$this->vendor->id.'/clip.mp4?', $accel);
-        $this->assertStringContainsString('X-Amz-Signature=', $accel);
-        $this->assertStringContainsString('X-Amz-Expires=60', $accel);
+        // Serah terima: tautan GET R2 bertanda tangan penuh + bagian-bagian untuk Caddy.
+        $url = (string) $res->headers->get(CaddyVideo::HEADER);
+        $this->assertStringStartsWith('https://acc123.r2.cloudflarestorage.com/private-bucket/videos/'.$this->vendor->id.'/clip.mp4?', $url);
+        $this->assertStringContainsString('X-Amz-Signature=', $url);
+        $this->assertStringContainsString('X-Amz-Expires=60', $url);
+        $this->assertSame('acc123.r2.cloudflarestorage.com', $res->headers->get(CaddyVideo::HOST_HEADER));
+        $this->assertSame('acc123.r2.cloudflarestorage.com', $res->headers->get(CaddyVideo::SNI_HEADER));
+        $this->assertSame('acc123.r2.cloudflarestorage.com:443', $res->headers->get(CaddyVideo::UPSTREAM_HEADER));
         // Byte tidak dialirkan Laravel.
         $this->assertSame('', $res->getContent());
-        // Header respons: Content-Type, Cache-Control private, Content-Disposition inline.
+        // Header respons yang dilihat klien: Content-Type, Cache-Control private, Content-Disposition inline.
         $res->assertHeader('Content-Type', 'video/mp4');
         $this->assertCacheControl($res, 'private', 3600);
         $res->assertHeader('Content-Disposition', 'inline');
@@ -180,14 +192,15 @@ class VendorVideoPlaybackTest extends TestCase
         $this->assertEqualsWithDelta(now()->timestamp + 60, $this->presigns[0]['expires'], 5);
     }
 
-    public function test_poster_answers_with_x_accel_redirect_webp_public_cache(): void
+    public function test_poster_answers_with_caddy_handoff_webp_public_cache(): void
     {
         $this->fakeS3();
         $v = $this->readyVideo();
 
-        $res = $this->viaNginx('/media/video/'.$v->id.'/poster')->assertOk();
-        $accel = (string) $res->headers->get('X-Accel-Redirect');
-        $this->assertStringStartsWith('/_private_r2/acc123.r2.cloudflarestorage.com/private-bucket/videos/'.$this->vendor->id.'/clip.webp?', $accel);
+        $res = $this->viaCaddy('/media/video/'.$v->id.'/poster')->assertOk();
+        $url = (string) $res->headers->get(CaddyVideo::HEADER);
+        $this->assertStringStartsWith('https://acc123.r2.cloudflarestorage.com/private-bucket/videos/'.$this->vendor->id.'/clip.webp?', $url);
+        $this->assertSame('acc123.r2.cloudflarestorage.com', $res->headers->get(CaddyVideo::HOST_HEADER));
         $this->assertSame([], $res->headers->getCookies(), 'Respons sampul (Cache-Control publik) tidak boleh memasang cookie sesi/XSRF.');
         $this->assertSame('', (string) $res->headers->get('Set-Cookie'));
         $res->assertHeader('Content-Type', 'image/webp');
@@ -203,14 +216,15 @@ class VendorVideoPlaybackTest extends TestCase
         $noPoster = $this->readyVideo(['poster_key' => null]);
         $noKey = $this->readyVideo(['key' => null]);
 
-        $this->viaNginx('/media/video/'.$noPoster->id.'/poster')->assertNotFound();
-        $this->viaNginx('/media/video/'.$noKey->id)->assertNotFound();
-        $this->viaNginx('/media/video/'.$noKey->id.'/poster')->assertOk();   // sampul tetap bisa
+        $this->viaCaddy('/media/video/'.$noPoster->id.'/poster')->assertNotFound();
+        $this->viaCaddy('/media/video/'.$noKey->id)->assertNotFound();
+        $this->viaCaddy('/media/video/'.$noKey->id.'/poster')->assertOk();   // sampul tetap bisa
     }
 
     public function test_unpublished_vendor_is_404_for_video_and_poster(): void
     {
         $this->fakeS3();
+        Storage::fake('r2_private');
         // Vendor ada di database tapi tidak tampil di katalog publik: tanpa jenis acara (halaman
         // vendornya juga 404 di /{type}/{cat}/{slug}).
         $hidden = Vendor::create([
@@ -219,15 +233,19 @@ class VendorVideoPlaybackTest extends TestCase
             'area_id' => $this->vendor->area_id, 'hood' => 'Cipete', 'price' => 1000000, 'wa' => '081234567890',
         ]);
         $v = $this->readyVideo(['vendor_id' => $hidden->id, 'key' => 'videos/'.$hidden->id.'/a.mp4', 'poster_key' => 'videos/'.$hidden->id.'/a.webp']);
+        Storage::disk('r2_private')->put($v->poster_key, 'WEBP');
+        // Cadangan lokal aktif (di produksi tanpa penanda Caddy tetap 404, lihat tes produksi).
+        config(['media.video.accel_fallback' => true]);
 
-        $this->viaNginx('/media/video/'.$v->id)->assertNotFound();
-        $this->viaNginx('/media/video/'.$v->id.'/poster')->assertNotFound();
+        $this->viaCaddy('/media/video/'.$v->id)->assertNotFound();
+        $this->viaCaddy('/media/video/'.$v->id.'/poster')->assertNotFound();
         // Halaman vendor-nya memang 404.
         $this->get('/wedding/venue/vendor-belum-tayang')->assertNotFound();
 
-        // Admin tetap boleh melihat sampulnya (form admin), juga lewat cadangan lokal tanpa header nginx.
-        $this->adminGet('/media/video/'.$v->id.'/poster')->assertOk()->assertHeader('Content-Type', 'image/webp');
+        // Admin tetap boleh melihat sampulnya (form admin) lewat Caddy, juga lewat cadangan lokal
+        // tanpa penanda Caddy (mis. di server pengembangan).
         $this->adminGet('/media/video/'.$v->id.'/poster', true)->assertOk()->assertHeader('Content-Type', 'image/webp');
+        $this->adminGet('/media/video/'.$v->id.'/poster')->assertOk()->assertHeader('Content-Type', 'image/webp');
         // Admin tidak bisa memutar video vendor yang belum tampil di katalog publik (hanya sampul).
         $this->adminGet('/media/video/'.$v->id, true)->assertNotFound();
         // Pengunjung biasa yang masuk: tidak.
@@ -242,8 +260,8 @@ class VendorVideoPlaybackTest extends TestCase
         $v = $this->readyVideo();
         $this->vendor->occasions()->detach();
 
-        $this->viaNginx('/media/video/'.$v->id)->assertNotFound();
-        $this->viaNginx('/media/video/'.$v->id.'/poster')->assertNotFound();
+        $this->viaCaddy('/media/video/'.$v->id)->assertNotFound();
+        $this->viaCaddy('/media/video/'.$v->id.'/poster')->assertNotFound();
     }
 
     public function test_non_ready_videos_are_404(): void
@@ -251,8 +269,8 @@ class VendorVideoPlaybackTest extends TestCase
         $this->fakeS3();
         foreach ([VendorVideo::UPLOADING, VendorVideo::PROCESSING, VendorVideo::FAILED] as $status) {
             $v = $this->readyVideo(['status' => $status]);
-            $this->viaNginx('/media/video/'.$v->id)->assertNotFound();
-            $this->viaNginx('/media/video/'.$v->id.'/poster')->assertNotFound();
+            $this->viaCaddy('/media/video/'.$v->id)->assertNotFound();
+            $this->viaCaddy('/media/video/'.$v->id.'/poster')->assertNotFound();
             $this->direct('/media/video/'.$v->id)->assertNotFound();
             $this->adminGet('/media/video/'.$v->id.'/poster')->assertNotFound();
             $this->adminGet('/media/video/'.$v->id.'/poster', true)->assertNotFound();
@@ -260,8 +278,8 @@ class VendorVideoPlaybackTest extends TestCase
         // Baris milik halaman create (vendor_id null, belum tertaut ke vendor): belum tayang untuk
         // publik; admin boleh melihat sampulnya di form buat vendor (pendingVideos).
         $pending = $this->readyVideo(['vendor_id' => null]);
-        $this->viaNginx('/media/video/'.$pending->id)->assertNotFound();
-        $this->viaNginx('/media/video/'.$pending->id.'/poster')->assertNotFound();
+        $this->viaCaddy('/media/video/'.$pending->id)->assertNotFound();
+        $this->viaCaddy('/media/video/'.$pending->id.'/poster')->assertNotFound();
         $this->visitorGet('/media/video/'.$pending->id.'/poster')->assertNotFound();
         $this->adminGet('/media/video/'.$pending->id.'/poster', true)->assertOk()->assertHeader('Content-Type', 'image/webp');
         $this->adminGet('/media/video/'.$pending->id, true)->assertNotFound();
@@ -272,20 +290,20 @@ class VendorVideoPlaybackTest extends TestCase
         $this->fakeS3();
         $v = $this->readyVideo();
         foreach (['999999', '0', '-1', 'abc', '1abc', '1.0', '../../etc/passwd', '999999999999999999999'] as $id) {
-            $this->viaNginx('/media/video/'.$id)->assertNotFound();
-            $this->viaNginx('/media/video/'.$id.'/poster')->assertNotFound();
+            $this->viaCaddy('/media/video/'.$id)->assertNotFound();
+            $this->viaCaddy('/media/video/'.$id.'/poster')->assertNotFound();
         }
-        $this->viaNginx('/media/video/'.$v->id.'/poster/extra')->assertNotFound();
+        $this->viaCaddy('/media/video/'.$v->id.'/poster/extra')->assertNotFound();
     }
 
     public function test_no_login_needed_and_visitor_can_play_published_vendor(): void
     {
         $this->fakeS3();
         $v = $this->readyVideo();
-        auth()->logout();
+        $this->app['auth']->forgetGuards();
 
-        $this->viaNginx('/media/video/'.$v->id)->assertOk()->assertHeader('Content-Type', 'video/mp4');
-        $this->actingAs($this->visitor)->withHeaders([NginxVideo::NGINX_HEADER => '1'])->get('/media/video/'.$v->id)->assertOk();   // pengunjung yang masuk juga boleh memutar
+        $this->viaCaddy('/media/video/'.$v->id)->assertOk()->assertHeader('Content-Type', 'video/mp4');
+        $this->actingAs($this->visitor)->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET])->get('/media/video/'.$v->id)->assertOk();   // pengunjung yang masuk juga boleh memutar
     }
 
     public function test_no_r2_host_or_presigned_url_leaks_into_public_vendor_html(): void
@@ -432,7 +450,7 @@ class VendorVideoPlaybackTest extends TestCase
         Storage::disk('r2_private')->put($v->key, $bytes);
         Storage::disk('r2_private')->put($v->poster_key, 'WEBP');
 
-        // Permintaan tanpa header nginx (php artisan serve): byte mengalir dari disk, 206 untuk Range.
+        // Permintaan tanpa penanda Caddy (php artisan serve): byte mengalir dari disk, 206 untuk Range.
         $full = $this->get('/media/video/'.$v->id)->assertOk();
         $full->assertHeader('Content-Type', 'video/mp4');
         $this->assertCacheControl($full, 'private', 3600);
@@ -464,34 +482,78 @@ class VendorVideoPlaybackTest extends TestCase
         $this->get('/media/video/'.$v->id)->assertNotFound();
     }
 
-    public function test_local_fallback_is_disabled_in_production(): void
+    public function test_production_without_caddy_marker_is_404_and_never_streams(): void
     {
         $this->fakeS3();
         $v = $this->readyVideo();
-        config(['media.video.accel_fallback' => true]);
+        $bytes = str_repeat('0123456789abcdef', 64);
+        Storage::fake('r2_private');
+        Storage::disk('r2_private')->put($v->key, $bytes);
+        Storage::disk('r2_private')->put($v->poster_key, 'WEBP');
+        config(['media.video.accel_fallback' => true]);   // cadangan lokal pun tidak boleh aktif di produksi
         $this->app['env'] = 'production';
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->app->instance('env', 'production');
 
-        // Produksi tanpa nginx sekalipun: tetap X-Accel-Redirect (tidak pernah stream sendiri).
         try {
-            $res = $this->get('/media/video/'.$v->id)->assertOk();
-            $this->assertStringStartsWith('/_private_r2/', (string) $res->headers->get('X-Accel-Redirect'));
+            // Tanpa penanda Caddy: 404, tidak ada byte berkas, tidak ada header serah terima, tidak ada presign.
+            // (Badan 404 adalah halaman error HTML biasa, bukan isi MP4/WebP.)
+            foreach (['/media/video/'.$v->id, '/media/video/'.$v->id.'/poster', '/media/video/'.$v->id.'/webm'] as $uri) {
+                $res = $this->direct($uri)->assertNotFound();
+                $this->assertStringNotContainsString($bytes, (string) $res->getContent());
+                $this->assertStringNotContainsString('WEBP', (string) $res->getContent());
+                $this->assertNull($res->headers->get(CaddyVideo::HEADER));
+                $this->assertNull($res->headers->get('X-Accel-Redirect'));
+            }
+            // Penanda salah → 404 juga.
+            $this->withHeaders([CaddyVideo::PROXY_HEADER => 'salah'])->get('/media/video/'.$v->id)->assertNotFound();
+            $this->flushHeaders();
+            $this->withHeaders([CaddyVideo::PROXY_HEADER => ''])->get('/media/video/'.$v->id)->assertNotFound();
+
+            // Rahasia tidak diisi di .env → penanda apa pun tidak dianggap lewat Caddy → 404.
+            config(['media.video.proxy_secret' => '']);
+            $this->flushHeaders();
+            $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET])->get('/media/video/'.$v->id)->assertNotFound();
+
+            // Dengan penanda yang benar: serah terima (bukan stream dari PHP), badan kosong.
+            config(['media.video.proxy_secret' => self::SECRET]);
+            $this->flushHeaders();
+            $res = $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET])->get('/media/video/'.$v->id)->assertOk();
             $this->assertSame('', $res->getContent());
+            $this->assertStringStartsWith('https://acc123.r2.cloudflarestorage.com/private-bucket/', (string) $res->headers->get(CaddyVideo::HEADER));
         } finally {
             $this->app['env'] = 'testing';
+            $this->app->detectEnvironment(fn () => 'testing');
+            $this->app->instance('env', 'testing');
         }
     }
 
-    public function test_internal_uri_parsing_and_validation(): void
+    public function test_target_parsing_and_validation(): void
     {
-        $uri = NginxVideo::internalUri('https://acc.r2.cloudflarestorage.com/private-bucket/videos/104/a.mp4?X-Amz-Algorithm=AWS4&X-Amz-Signature=abc%2Fdef&X-Amz-Expires=60');
-        $this->assertSame('acc.r2.cloudflarestorage.com', $uri['host']);
-        $this->assertSame('/private-bucket/videos/104/a.mp4', $uri['path']);
-        $this->assertSame('/_private_r2/acc.r2.cloudflarestorage.com/private-bucket/videos/104/a.mp4?X-Amz-Algorithm=AWS4&X-Amz-Signature=abc%2Fdef&X-Amz-Expires=60', $uri['uri']);
-        $this->assertStringNotContainsString('https://', $uri['uri']);
+        $t = CaddyVideo::target('https://acc.r2.cloudflarestorage.com/private-bucket/videos/104/a.mp4?X-Amz-Algorithm=AWS4&X-Amz-Signature=abc%2Fdef&X-Amz-Expires=60');
+        $this->assertSame('acc.r2.cloudflarestorage.com', $t['host']);
+        $this->assertSame('acc.r2.cloudflarestorage.com', $t['hostname']);
+        $this->assertSame('/private-bucket/videos/104/a.mp4', $t['path']);
+        $this->assertSame('X-Amz-Algorithm=AWS4&X-Amz-Signature=abc%2Fdef&X-Amz-Expires=60', $t['query']);
+        $this->assertSame('acc.r2.cloudflarestorage.com:443', $t['upstream']);
 
-        foreach (['https://acc.r2.cloudflarestorage.com/k', 'https:///k?x=1', 'not a url?x=1', "https://a/r2.evil.com/x?x=1\nSet-Cookie: a=b", 'https://acc.r2.cloudflarestorage.com/../x?y=1'] as $bad) {
+        // Port non-standar: Host ikut port (SigV4 mengikat Host), SNI tanpa port, dial = host:port.
+        $t = CaddyVideo::target('https://localhost:9443/private-bucket/v.mp4?X-Amz-Signature=x');
+        $this->assertSame('localhost:9443', $t['host']);
+        $this->assertSame('localhost', $t['hostname']);
+        $this->assertSame('localhost:9443', $t['upstream']);
+
+        foreach ([
+            'https://acc.r2.cloudflarestorage.com/k',                       // tanpa query
+            'https:///k?x=1',                                               // tanpa host
+            'not a url?x=1',                                                // bukan URL
+            "https://a/r2.evil.com/x?x=1\nSet-Cookie: a=b",                // CRLF
+            'https://acc.r2.cloudflarestorage.com/../x?y=1',                // ..
+            'https://user:pass@acc.r2.cloudflarestorage.com/x?y=1',         // kredensial
+            'ftp://acc.r2.cloudflarestorage.com/x?y=1',                     // skema lain
+        ] as $bad) {
             try {
-                NginxVideo::internalUri($bad);
+                CaddyVideo::target($bad);
                 $this->fail('Sebaiknya ditolak: '.$bad);
             } catch (\RuntimeException) {
                 $this->addToAssertionCount(1);
@@ -499,14 +561,28 @@ class VendorVideoPlaybackTest extends TestCase
         }
     }
 
-    public function test_accel_prefix_is_configurable(): void
+    public function test_caddy_marker_must_match_secret_exactly(): void
     {
         $this->fakeS3();
-        config(['media.video.accel_prefix' => '/_r2_internal/']);
         $v = $this->readyVideo();
+        Storage::disk('r2_private')->put($v->key, 'MP4BYTES');
+        config(['media.video.accel_fallback' => false]);   // tanpa cadangan: hanya jalur serah terima
 
-        $res = $this->viaNginx('/media/video/'.$v->id)->assertOk();
-        $this->assertStringStartsWith('/_r2_internal/acc123.r2.cloudflarestorage.com/private-bucket/', (string) $res->headers->get('X-Accel-Redirect'));
+        $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET])->get('/media/video/'.$v->id)->assertOk();
+        $this->assertCount(1, $this->presigns);
+
+        // Penanda beda (salah / kosong / beda huruf) bukan lewat Caddy: ditolak, tidak membuat tautan R2.
+        foreach ([self::SECRET.'x', 'x'.self::SECRET, '', 'TEST-SECRET', 'test-secret '] as $wrong) {
+            $this->flushHeaders();
+            $this->withHeaders([CaddyVideo::PROXY_HEADER => $wrong])->get('/media/video/'.$v->id)->assertNotFound();
+        }
+        $this->assertCount(1, $this->presigns, 'Penanda salah tidak boleh membuat tautan R2.');
+
+        // Di luar produksi dengan cadangan lokal aktif, penanda salah jatuh ke cadangan lokal (stream),
+        // bukan serah terima.
+        config(['media.video.accel_fallback' => true]);
+        $this->withHeaders([CaddyVideo::PROXY_HEADER => 'salah'])->get('/media/video/'.$v->id)->assertOk()->assertHeader('Content-Type', 'video/mp4');
+        $this->assertCount(1, $this->presigns);
     }
 
     public function test_webm_fallback_route_is_local_only_and_streams_webm(): void
@@ -515,23 +591,28 @@ class VendorVideoPlaybackTest extends TestCase
         Storage::disk('r2_private')->put('videos/1/v.webm', 'webm-bytes');
         $video = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => 'ready', 'key' => 'videos/1/v.mp4', 'poster_key' => 'videos/1/v.webp', 'duration_s' => 4, 'sort' => 0]);
 
-        // Di luar produksi + tanpa nginx (permintaan langsung): /webm menyajikan salinan .webm lokal.
+        // Di luar produksi + tanpa penanda Caddy (permintaan langsung): /webm menyajikan salinan .webm lokal.
         config(['media.video.accel_fallback' => true]);
-        $this->flushHeaders();   // tes lain bisa saja membiarkan header X-Accel-Nginx: 1 terbawa
-        $res = $this->withHeaders([NginxVideo::NGINX_HEADER => '0'])->get('/media/video/'.$video->id.'/webm');
+        $this->flushHeaders();
+        $res = $this->get('/media/video/'.$video->id.'/webm');
         $res->assertOk();
         $this->assertSame('video/webm', $res->headers->get('content-type'));
         $this->assertSame('webm-bytes', $res->streamedContent());
 
-        // Lewat nginx (penanda X-Accel-Nginx): /webm tidak ada (404), bukan X-Accel.
-        $this->viaNginx('/media/video/'.$video->id.'/webm')->assertNotFound();
+        // Lewat Caddy (penanda X-Kamalan-Proxy): /webm tidak ada (404), bukan serah terima.
+        config(['media.video.proxy_secret' => self::SECRET]);
+        $this->viaCaddy('/media/video/'.$video->id.'/webm')->assertNotFound();
 
         // Di produksi selalu 404: cadangan lokal tidak pernah ada di produksi.
         $this->app['env'] = 'production';
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->app->instance('env', 'production');
         try {
             $this->direct('/media/video/'.$video->id.'/webm')->assertNotFound();
         } finally {
             $this->app['env'] = 'testing';
+            $this->app->detectEnvironment(fn () => 'testing');
+            $this->app->instance('env', 'testing');
         }
     }
 }

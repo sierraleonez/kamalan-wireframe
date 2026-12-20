@@ -7,8 +7,7 @@ use App\Models\Area;
 use App\Models\Category;
 use App\Models\Vendor;
 use App\Models\VendorVideo;
-use App\Support\NginxVideo;
-use Filament\Facades\Filament;
+use App\Support\CaddyVideo;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -22,11 +21,15 @@ use Throwable;
  *   GET /media/video/{video}/poster    sampul WebP (admin: boleh juga untuk vendor yang belum tampil di katalog)
  *   GET /media/video/{video}/webm      HANYA cadangan lokal (local/testing), lihat fallbackWebm()
  *
- * Laravel tidak mengalirkan byte: ia membalas X-Accel-Redirect ke lokasi internal nginx
- * (deploy/nginx/private-r2.conf) berisi tautan GET R2 bertanda tangan (umur ~60 dtk). nginx yang
- * mengambil dari R2 (Range ikut diteruskan; klien hanya melihat domain kita). Tanpa nginx di luar
- * produksi (APP_ENV local/testing, media.video.accel_fallback) controller mengalirkan berkas
- * dari disk media.video.disk sendiri; di produksi cabang itu tidak pernah aktif.
+ * Di produksi Laravel tidak mengalirkan byte: ia menyerahkan respons ke Caddy
+ * (deploy/caddy/private-video.caddy) lewat header internal X-Kamalan-Private (+ Host/Sni/Upstream)
+ * berisi tautan GET R2 bertanda tangan (umur ~60 dtk). Caddy yang mengambil dari R2 (Range ikut
+ * diteruskan → 206; klien hanya melihat domain kita, tautan R2 tidak pernah sampai ke browser).
+ * Serah terima hanya diberikan bila permintaan membawa penanda Caddy X-Kamalan-Proxy yang cocok
+ * dengan MEDIA_VIDEO_PROXY_SECRET; tanpa itu di produksi rute media menjawab 404 (tidak pernah
+ * stream dari PHP). Di luar produksi (APP_ENV local/testing, media.video.accel_fallback) dan
+ * tanpa penanda Caddy, controller mengalirkan berkas dari disk media.video.disk sendiri (dengan
+ * Range 206) untuk tes otomatis dan `php artisan serve`.
  *
  * Aturan 404 (sama dengan halaman vendor publik): video harus 'ready', punya kunci objek, dan
  * vendornya punya halaman publik — ada di katalog publik (Catalog::vendor) dengan kategori, area,
@@ -76,12 +79,12 @@ class VendorMediaController extends Controller
         }
     }
 
-    /** Hanya di luar produksi (local/testing): tidak pernah di produksi; nginx tetap 404 (deliver). */
+    /** Hanya di luar produksi (local/testing): tidak pernah di produksi; lewat Caddy tetap 404. */
     private function fallbackWebm(): bool
     {
         return ! app()->environment('production')
             && (bool) config('media.video.accel_fallback', true)
-            && ! NginxVideo::viaNginx(request());
+            && ! CaddyVideo::viaCaddy(request());
     }
 
     /** Penanda internal (tidak dari request): streamLocal() menyajikan salinan .webm untuk /webm. */
@@ -115,12 +118,12 @@ class VendorMediaController extends Controller
         return $row && $row->isReady() ? $row : null;
     }
 
-    /** Akun tim: aturan yang sama dengan panel admin (EnsureAdmin / User::canAccessPanel). */
+    /** Akun tim: same rule as the admin panel (is_admin, the flag Filament's User::canAccessPanel reads). */
     private function isAdmin(Request $request): bool
     {
         $user = $request->user();
 
-        return $user !== null && $user->is_admin === true && $user->canAccessPanel(Filament::getPanel('admin'));
+        return $user !== null && $user->is_admin === true;
     }
 
     /**
@@ -146,9 +149,10 @@ class VendorMediaController extends Controller
     }
 
     /**
-     * X-Accel-Redirect (nginx) atau, tanpa nginx di luar produksi, cadangan lokal dari disk.
-     * Respons dari sini bisa di-cache (sampul publik 1 hari, video privat 1 jam), jadi cookie sesi
-     * (sisa StartSession di grup web) dibuang supaya tidak ikut tersimpan di cache browser/CDN.
+     * Serah terima ke Caddy (header X-Kamalan-Private) atau, tanpa penanda Caddy di luar produksi,
+     * cadangan lokal dari disk. Respons dari sini bisa di-cache (sampul publik 1 hari, video privat
+     * 1 jam), jadi cookie sesi (sisa StartSession di grup web) dibuang supaya tidak ikut tersimpan
+     * di cache browser/CDN.
      */
     private function serve(Request $request, VendorVideo $row, string $key, string $mime, string $cache): SymfonyResponse
     {
@@ -172,25 +176,31 @@ class VendorMediaController extends Controller
 
     private function deliver(Request $request, VendorVideo $row, string $key, string $mime, string $cache): SymfonyResponse
     {
-        if (NginxVideo::viaNginx($request) || ! NginxVideo::allowsLocalFallback()) {
+        if (CaddyVideo::viaCaddy($request)) {
             try {
-                $url = NginxVideo::presignedGet($row, $key, $mime);
+                $url = CaddyVideo::presignedGet($row, $key, $mime);
+                $headers = CaddyVideo::headers($url, $mime, $cache);
             } catch (Throwable $e) {
                 Log::warning('Media video: gagal membuat tautan R2 bertanda tangan', [
                     'video_id' => $row->id, 'error' => $e->getMessage(),
                 ]);
                 abort(404);
             }
-            $parts = NginxVideo::internalUri($url);
 
-            return response('', 200, NginxVideo::headers($parts['uri'], $mime, $cache));
+            return response('', 200, $headers);
+        }
+
+        // Tanpa penanda Caddy: di produksi TIDAK PERNAH stream dari PHP (404), di luar produksi
+        // cadangan lokal (stream dari disk, dengan Range) bila media.video.accel_fallback aktif.
+        if (app()->environment('production') || ! CaddyVideo::allowsLocalFallback()) {
+            abort(404);
         }
 
         return $this->streamLocal($request, $key, $mime, $cache);
     }
 
     /**
-     * CADANGAN LOKAL saja (tidak pernah di produksi; APP_ENV local/testing tanpa nginx): alirkan
+     * CADANGAN LOKAL saja (tidak pernah di produksi; APP_ENV local/testing tanpa Caddy): alirkan
      * berkas dari disk media.video.disk (palsu di tes) dengan dukungan Range (206) untuk menguji pemutar.
      */
     private function streamLocal(Request $request, string $key, string $mime, string $cache): StreamedResponse|SymfonyResponse
@@ -199,7 +209,7 @@ class VendorMediaController extends Controller
         // Hanya cadangan lokal (APP_ENV local/testing): untuk pemeriksaan browser tanpa codec H.264
         // (Chromium resmi Linux), /media/video/{id}/webm menyajikan salinan WebM uji berdasarkan
         // path disk yang sama ({uuid}.mp4 → {uuid}.webm). Di produksi cabang ini tidak pernah ada
-        // (selalu X-Accel-Redirect); di sini cek dulu supaya berkas .mp4 tidak wajib ada.
+        // (tanpa penanda Caddy selalu 404); di sini cek dulu supaya berkas .mp4 tidak wajib ada.
         if ($this->fallbackWebm && $mime === 'video/mp4') {
             $webmKey = $key === '' ? '' : preg_replace('/\.mp4$/i', '.webm', $key);
             if ($webmKey !== $key && $disk->exists($webmKey)) {
