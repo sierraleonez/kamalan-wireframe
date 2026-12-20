@@ -13,11 +13,14 @@ use App\Models\User;
 use App\Models\Vendor;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Tests\Support\AssertsSorotanFields;
 use Tests\TestCase;
 
 /** Sorotan per kategori: Catering, Dokumentasi, Audio Visual, dan Souvenir punya daftar field sendiri yang tetap. */
 class SorotanCategoriesTest extends TestCase
 {
+    use AssertsSorotanFields;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -57,34 +60,6 @@ class SorotanCategoriesTest extends TestCase
         preg_match_all('#<b>(.*?)</b>(?: — (.*?))?</span>#s', $sec[1], $m, PREG_SET_ORDER);
 
         return array_map(fn ($x) => [html_entity_decode($x[1]), html_entity_decode($x[2] ?? '')], $m);
-    }
-
-    /**
-     * Field yang tampil saat kategori dipilih, diperiksa per bagian: Sorotan harus persis $sorotan,
-     * dan field Sorotan kategori lain tidak ikut tampil di bagian Sorotan.
-     */
-    private function assertSorotanFields(string $slug, array $sorotan): void
-    {
-        $all = ['halal', 'specs.takeout_max', 'cap_min', 'service_style_text', 'catering_type',
-            'entertainment_type', 'specs.duration_min', 'service_area',
-            'setting', 'decor_installation', 'decor_customization', 'styling_type', 'home_service',
-            'doc_type', 'av_scope', 'cap_max', 'av_operator',
-            'souvenir_type', 'specs.min_order', 'souvenir_customization'];
-
-        $lw = Livewire::test(CreateVendor::class)->fillForm(['category_id' => $this->category($slug)->id]);
-        $section = collect($lw->instance()->form->getComponents(withHidden: true))
-            ->first(fn ($s) => $s instanceof \Filament\Schemas\Components\Section && $s->getHeading() === 'Sorotan');
-        // getComponents(withHidden: false) = hanya yang tampil (setelah filter visible()).
-        $names = [];
-        foreach ($section->getChildSchemas() as $child) {
-            foreach ($child->getFlatFields() as $field) {
-                $names[] = $field->getName();
-            }
-        }
-        $this->assertEqualsCanonicalizing($sorotan, array_values(array_intersect($all, $names)), "Field Sorotan {$slug}");
-        foreach ($sorotan as $field) {
-            $lw->assertFormFieldIsVisible($field);
-        }
     }
 
     public function test_catering_sorotan_fields_are_visible_and_saved(): void
@@ -247,21 +222,54 @@ class SorotanCategoriesTest extends TestCase
 
     public function test_av_scope_is_a_select_and_legacy_value_survives_edit_and_save(): void
     {
-        Livewire::test(CreateVendor::class)
+        // Opsi adalah pasangan nilai => label: KEY array = nilai yang dikirim browser.
+        $expected = ['Sound only', 'Lighting only', 'LED / visual', 'Staging / rigging', 'Full AV package'];
+        $this->assertSame(array_combine($expected, $expected), \App\Filament\Resources\Vendors\VendorResource::avScopeOptions($this->category('av-produksi')));
+        $withLegacy = \App\Filament\Resources\Vendors\VendorResource::avScopeOptions($this->category('av-produksi'), 'Sound + Lightning');
+        $this->assertSame([...$expected, 'Sound + Lightning'], array_keys($withLegacy));
+        $this->assertSame([...$expected, 'Sound + Lightning'], array_values($withLegacy));
+
+        $lw = Livewire::test(CreateVendor::class)
             ->fillForm(['category_id' => $this->category('av-produksi')->id])
             ->assertFormFieldExists('av_scope');
+        $options = $lw->instance()->form->getComponent('av_scope')->getOptions();
+        $this->assertSame(array_combine($expected, $expected), $options);
+        $this->assertSame(array_keys($options), array_values($options));
 
+        // Memilih opsi bawaan: tersimpan apa adanya dan lolos validasi.
+        Livewire::test(CreateVendor::class)
+            ->fillForm($this->base(['slug' => 'av-pilihan', 'category_id' => $this->category('av-produksi')->id]))
+            ->call('create')->assertHasNoFormErrors();
+        $picked = Vendor::where('slug', 'av-pilihan')->sole();
+        Livewire::test(EditVendor::class, ['record' => $picked->id])
+            ->fillForm(['av_scope' => 'Sound only'])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame('Sound only', $picked->fresh()->av_scope);
+        $this->assertContains(['Layanan', 'Sound only'], $this->facts($this->get('/wedding/av-produksi/av-pilihan')->assertOk()->getContent()));
+
+        // Nilai di luar daftar ditolak validasi.
+        Livewire::test(EditVendor::class, ['record' => $picked->id])
+            ->fillForm(['av_scope' => 'Not an option'])
+            ->call('save')
+            ->assertHasFormErrors(['av_scope']);
+        $this->assertSame('Sound only', $picked->fresh()->av_scope);
+
+        // Nilai lama di luar daftar pilihan bawaan.
         Livewire::test(CreateVendor::class)
             ->fillForm($this->base(['slug' => 'av-lama', 'category_id' => $this->category('av-produksi')->id]))
             ->call('create')->assertHasNoFormErrors();
         $vendor = Vendor::where('slug', 'av-lama')->sole();
-        // Nilai lama di luar daftar pilihan bawaan.
         $vendor->update(['av_scope' => 'Sound + Lightning']);
 
-        Livewire::test(EditVendor::class, ['record' => $vendor->id])
+        $edit = Livewire::test(EditVendor::class, ['record' => $vendor->id])
             ->assertFormSet(['av_scope' => 'Sound + Lightning'])
-            ->assertSee('Sound + Lightning')
-            ->fillForm(['cap_max' => 300, 'setting' => 'indoor'])
+            ->assertSee('Sound + Lightning');
+        $legacyOptions = $edit->instance()->form->getComponent('av_scope')->getOptions();
+        $this->assertSame([...$expected, 'Sound + Lightning'], array_keys($legacyOptions));
+        $this->assertSame([...$expected, 'Sound + Lightning'], array_values($legacyOptions));
+        $this->assertArrayHasKey('Sound + Lightning', $legacyOptions);
+        // Simpan tanpa menyentuh av_scope: nilai lama tetap.
+        $edit->fillForm(['cap_max' => 300, 'setting' => 'indoor'])
             ->call('save')->assertHasNoFormErrors();
 
         $vendor->refresh();
@@ -271,6 +279,23 @@ class SorotanCategoriesTest extends TestCase
         $facts = $this->facts($this->get('/wedding/av-produksi/av-lama')->assertOk()->getContent());
         $this->assertContains(['Layanan', 'Sound + Lightning'], $facts);
         $this->assertContains(['Kapasitas', '300 tamu'], $facts);
+    }
+
+    public function test_av_vendor_with_duration_min_shows_no_duration_facility(): void
+    {
+        Livewire::test(CreateVendor::class)
+            ->fillForm($this->base(['slug' => 'av-durasi', 'category_id' => $this->category('av-produksi')->id]))
+            ->call('create')->assertHasNoFormErrors();
+        $vendor = Vendor::where('slug', 'av-durasi')->sole();
+        $vendor->update(['av_scope' => 'Sound only', 'specs' => ['duration_min' => 4, 'duration_max' => 6]]);
+
+        $row = Catalog::vendor('av-durasi');
+        $this->assertNotEmpty($row['specs']['duration_min'] ?? null);
+        $this->assertNotContains('Durasi standar', array_column(Copy::facilities($row), 0));
+
+        $html = $this->get('/wedding/av-produksi/av-durasi')->assertOk()->getContent();
+        $this->assertStringNotContainsString('Durasi standar', $html);
+        $this->assertContains(['Layanan', 'Sound only'], $this->facts($html));
     }
 
     public function test_souvenir_sorotan_fields_are_visible_and_saved(): void

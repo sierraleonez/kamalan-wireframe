@@ -130,20 +130,21 @@ class VendorResource extends Resource
     }
 
     /**
-     * Daftar opsi Layanan AV (pilihan tetap). Nilai lama yang tersimpan dan tidak ada di daftar
-     * (mis. data sebelum pilihan dikunci) ikut dimasukkan supaya tidak terhapus saat form edit disimpan.
+     * Daftar opsi Layanan AV (pilihan tetap) sebagai pasangan nilai => label (Filament memakai KEY
+     * array sebagai nilai opsi). Nilai lama yang tersimpan dan tidak ada di daftar (mis. data sebelum
+     * pilihan dikunci) ikut dimasukkan supaya tidak terhapus saat form edit disimpan.
      *
-     * @return list<string>
+     * @return array<string, string>
      */
     public static function avScopeOptions(?Category $category, ?string $legacy = null): array
     {
-        $options = array_values(array_map('strval', (array) (self::highlightOptions($category)['av_scope']
+        $values = array_values(array_map('strval', (array) (self::highlightOptions($category)['av_scope']
             ?? ['Sound only', 'Lighting only', 'LED / visual', 'Staging / rigging', 'Full AV package'])));
-        if (filled($legacy) && ! in_array($legacy, $options, true)) {
-            $options[] = $legacy;
+        if (filled($legacy) && ! in_array($legacy, $values, true)) {
+            $values[] = $legacy;
         }
 
-        return $options;
+        return array_combine($values, $values);
     }
 
     private static function cat(Get $get): ?string
@@ -324,7 +325,7 @@ class VendorResource extends Resource
                         Select::make('av_scope')->label('Layanan')
                             ->options(fn (Get $get, ?Vendor $record) => self::avScopeOptions(self::category($get), $record?->av_scope))
                             // Nilai lama di luar daftar tetap lolos validasi (selama masih sama dengan yang tersimpan).
-                            ->in(fn (Get $get, ?Vendor $record) => self::avScopeOptions(self::category($get), $record?->av_scope))
+                            ->in(fn (Get $get, ?Vendor $record) => array_keys(self::avScopeOptions(self::category($get), $record?->av_scope)))
                             ->dehydrateStateUsing(fn ($state) => $state ?: null)
                             ->visible(fn (Get $get) => self::cat($get) === 'av-produksi'),
                         Select::make('av_operator')->label('Operator')->options(['included' => 'Included', 'excluded' => 'Not included'])

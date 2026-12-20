@@ -14,11 +14,14 @@ use App\Models\Vendor;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Tests\Support\AssertsSorotanFields;
 use Tests\TestCase;
 
 /** Sorotan kategori Dekorasi (tipe, area layanan, installation, customization) dan Beauty and Styling (tipe, area layanan, home service). */
 class HighlightCategoriesTest extends TestCase
 {
+    use AssertsSorotanFields;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -99,6 +102,8 @@ class HighlightCategoriesTest extends TestCase
             ->assertSee('Indoor')
             ->assertSee('Pemasangan')->assertSee('Termasuk')->assertSee('Tidak termasuk')
             ->assertDontSee('Included')->assertDontSee('Excluded');
+
+        $this->assertSorotanFields('dekorasi', ['service_area', 'setting', 'decor_installation', 'decor_customization']);
     }
 
     public function test_switching_category_swaps_the_sorotan_fields(): void
@@ -134,6 +139,8 @@ class HighlightCategoriesTest extends TestCase
             ->assertFormFieldIsHidden('av_operator')->assertFormFieldIsHidden('souvenir_type')
             ->assertFormFieldIsHidden('specs.min_order')->assertFormFieldIsHidden('souvenir_customization')
             ->assertSee('MUA')->assertSee('Sewa pakaian')->assertSee('Salon');
+
+        $this->assertSorotanFields('beauty', ['styling_type', 'service_area', 'home_service']);
     }
 
     public function test_dekorasi_highlights_are_saved_and_rendered_as_facts(): void

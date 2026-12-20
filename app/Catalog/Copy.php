@@ -248,7 +248,8 @@ final class Copy
         if ($in('venue', 'eo')) {
             $v['av'] && $L[] = ['Sound & lighting', 'Milik sendiri, tanpa vendor AV tambahan'];
         }
-        if ($in('hiburan', 'av-produksi', 'dekorasi', 'dokumentasi', 'beauty')) {
+        // AV tidak menampilkan durasi standar (disembunyikan di form, Fasilitas, dan halaman).
+        if ($in('hiburan', 'dekorasi', 'dokumentasi', 'beauty')) {
             if ($spec('duration_min') || $spec('duration_max')) {
                 $a = $spec('duration_min');
                 $b = $spec('duration_max');
