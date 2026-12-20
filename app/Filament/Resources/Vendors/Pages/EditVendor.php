@@ -19,6 +19,7 @@ class EditVendor extends EditRecord
 {
     protected static string $resource = VendorResource::class;
 
+    /** Teks halaman yang di-refresh di form setelah "Tulis ulang dari rincian" (dan disimpan kosong oleh simpan). */
     private const TEXT_FIELDS = ['writeup', 'price_note', 'faqs'];
 
     protected function getHeaderActions(): array
@@ -59,11 +60,19 @@ class EditVendor extends EditRecord
         // Form hanya memuat sebagian kunci specs (mis. takeout_max tidak lagi tampil); rincian lama yang
         // tidak ada di form dipertahankan, rincian yang diedit menimpa.
         $data['specs'] = array_replace($this->record->specs ?? [], $data['specs'] ?? []);
+        // Teks halaman yang dikosongkan admin disimpan '' / [] (bukan null), supaya VendorText::fill tidak
+        // mengisinya lagi dari template.
+        foreach (self::TEXT_FIELDS as $field) {
+            if (blank($data[$field] ?? null)) {
+                $data[$field] = $field === 'faqs' ? [] : '';
+            }
+        }
 
         return $data;
     }
 
-    /** Teks yang masih kosong diisi template. Lalu sisa foto baru dan gambar paket. */
+    /** Teks yang masih null (vendor lama) diisi template; teks yang dikosongkan admin ('' / []) tidak disentuh.
+     *  Lalu sisa foto baru dan gambar paket. */
     protected function afterSave(): void
     {
         VendorText::fill($this->record);

@@ -82,8 +82,10 @@
         @if ($p['tags'])
           <div class="tags">@foreach ($p['tags'] as $t)<span class="tag">{{ $t }}</span>@endforeach</div>
         @endif
+@if ($p['hasWriteup'])
         <p class="lead">{{ $p['lead'] }}</p>
         @foreach ($p['paras'] as $para)<p>{{ $para }}</p>@endforeach
+@endif
 
         @if ($p['facts'])
         <div class="facts" data-n="{{ count($p['facts']) }}">
@@ -150,6 +152,7 @@
         </div>
       </section>
 
+@if ($p['faqs'])
       <section class="blk">
         <h2 class="display">Pertanyaan yang sering masuk</h2>
         @foreach ($p['faqs'] as $i => $f)
@@ -159,6 +162,7 @@
           </details>
         @endforeach
       </section>
+@endif
 
       @include('pages.partials.reviews', ['rv' => $rv, 'slug' => $p['vendorRef']['slug'], 'type' => $p['type']])
 

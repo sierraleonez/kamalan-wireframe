@@ -3,7 +3,8 @@
 <div class="cta-card">
   <div class="price-k">{{ $cta['label'] }}</div>
   <div class="price">{{ $cta['price'] }}</div>
-  <div class="price-n">{{ $cta['note'] }}</div>
+@if ($cta['note'] !== '')  <div class="price-n">{{ $cta['note'] }}</div>
+@endif
 
   <a class="btn btn-orange btn-block" :href="wa" href="{{ $cta['wa'] }}" target="_blank" rel="noopener">{{ $cta['waLabel'] }}</a>
   <button type="button" class="btn btn-line btn-block save" x-data="{ k: @js($saveKey) }" @click="$store.saved.toggle(k)"

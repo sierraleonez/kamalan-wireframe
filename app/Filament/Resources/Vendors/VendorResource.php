@@ -374,16 +374,16 @@ class VendorResource extends Resource
                         ->formatStateUsing(fn ($state) => $state ? number_format((int) $state, 0, ',', '.') : ''),
                     TextInput::make('price_note')->label('Catatan harga')->maxLength(200)->columnSpanFull()
                         ->placeholder('mis. Belum termasuk catering dan dekorasi')
-                        ->helperText('Tampil di bawah harga di halaman vendor.'),
+                        ->helperText('Tampil di bawah harga di halaman vendor. Kosongkan kalau tidak mau menampilkan catatan.'),
                 ]),
 
             // 3. Teks halaman (deskripsi wajib)
             Section::make('Teks halaman')
-                ->description('Semua teks di halaman vendor. Kolom yang dikosongkan saat membuat vendor diisi dari template; yang sudah kamu tulis tidak ditimpa. Setelah itu bebas diedit. "Tulis ulang dari rincian" (di halaman edit) menimpa semuanya.')
+                ->description('Semua teks di halaman vendor. Kolom yang dikosongkan saat membuat vendor tetap kosong di halaman (tidak diisi template); teks yang dikosongkan saat edit juga tidak diisi ulang. "Tulis ulang dari rincian" (di halaman edit) mengisi ulang semuanya dari rincian.')
                 ->collapsible()
                 ->components([
                     Textarea::make('writeup')->label('Deskripsi')->rows(6)
-                        ->helperText('Paragraf pertama jadi pembuka. Pisahkan paragraf dengan baris kosong.'),
+                        ->helperText('Paragraf pertama jadi pembuka. Pisahkan paragraf dengan baris kosong. Kosongkan kalau tidak mau menampilkan deskripsi.'),
                     Repeater::make('faqs')->label('Tanya jawab')
                         ->schema([
                             TextInput::make('q')->label('Pertanyaan')->required()->maxLength(160),

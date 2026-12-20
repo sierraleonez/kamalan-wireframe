@@ -464,7 +464,9 @@ final class Pages
             'gallery' => $v['images'],
             'tones' => ['s1', 's2', 's3', 's4'],
             'tags' => $tags,
-            'lead' => $words[0],
+            // Teks deskripsi dikosongkan admin: tidak ada paragraf pembuka/isi (tetap '', bukan null).
+            'lead' => $words[0] ?? '',
+            'hasWriteup' => $words !== [],
             'paras' => array_slice($words, 1),
             'facts' => Copy::facts($v),
             'occasions' => $occasions,
@@ -475,11 +477,12 @@ final class Pages
             'location' => Copy::locationLine($v),
             'mapLabel' => P::place($v),
             'address' => $v['address'],
-            'faqs' => $v['faqs'] ?? Copy::faqs($v),
+            // Kosong sengaja ([] / '') tidak diisi template; template hanya untuk vendor lama (null).
+            'faqs' => ($v['faqs'] ?? null) === null ? Copy::faqs($v) : ($v['faqs'] ?? []),
             'cta' => [
                 'label' => 'Mulai dari',
                 'price' => P::priceLong($v),
-                'note' => $v['priceNote'] ?? P::priceNote($v),
+                'note' => ($v['priceNote'] ?? null) === null ? P::priceNote($v) : (string) ($v['priceNote'] ?? ''),
                 'wa' => P::goHref($v['ref'], $type, 'DETAIL'),
                 'waLabel' => 'Hubungi via WhatsApp',
                 'refCode' => P::refCode($v['ref'], 'DETAIL'),

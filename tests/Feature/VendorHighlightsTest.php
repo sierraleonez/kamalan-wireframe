@@ -499,8 +499,14 @@ class VendorHighlightsTest extends TestCase
 
         $v = Vendor::where('slug', 'sorot-baru')->sole();
         $this->assertSame(['duration_hours' => 6], $v->specs);
-        $texts = $v->price_note.' '.json_encode($v->faqs, JSON_UNESCAPED_UNICODE);
-        $this->assertStringContainsString('Sewa venue 6 jam', $v->price_note);
+        // Teks halaman yang dikosongkan tetap kosong (tidak diisi template).
+        $this->assertSame('', $v->writeup);
+        $this->assertSame('', $v->price_note);
+        $this->assertSame([], $v->faqs);
+        // Template (Copy) untuk vendor lama tetap tidak menyebut angka yang belum dikonfirmasi.
+        $row = ['specs' => ['duration_hours' => 6], 'writeup' => null] + Catalog::vendor('sorot-baru');
+        $texts = Present::priceNote($row).' '.json_encode(\App\Catalog\Copy::faqs($row), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Sewa venue 6 jam', Present::priceNote($row));
         $this->assertStringNotContainsString('DP', $texts);
         $this->assertStringNotContainsString('25 rb', $texts);
         $this->assertStringNotContainsString('rb per pax', $texts);
@@ -508,6 +514,9 @@ class VendorHighlightsTest extends TestCase
         // Tanpa minimum jam sewa pun, catatan harga tidak menyebut jam.
         $page = $this->get('/wedding/venue/sorot-baru')->assertOk();
         $this->assertStringNotContainsString('DP ', strip_tags($page->getContent()));
+        $this->assertStringNotContainsString('price-n', $page->getContent());
+        $this->assertStringNotContainsString('Pertanyaan yang sering masuk', $page->getContent());
+        $this->assertStringNotContainsString('<p class="lead">', $page->getContent());
         $this->assertSame([], $this->facilities('/wedding/venue/sorot-baru'));
     }
 

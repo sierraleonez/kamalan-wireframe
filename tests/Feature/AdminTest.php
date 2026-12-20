@@ -144,10 +144,14 @@ class AdminTest extends TestCase
 
         $v = Vendor::where('slug', 'pendopo-cipete')->sole();
         $this->assertSame('VNU-'.str_pad((string) $v->id, 4, '0', STR_PAD_LEFT), $v->ref);
-        $this->assertNotNull($v->faqs);
+        $this->assertSame([], $v->faqs);
+        $this->assertSame('', $v->price_note);
+        $this->assertSame('', $v->writeup);
         $this->assertSame(6, $v->specs['duration_hours']);
         $this->assertCount(1, $v->vendorPhotos);
-        $this->get('/wedding/venue/pendopo-cipete')->assertOk()->assertSee('Pendopo Cipete')->assertSee('Kalau hujan bagaimana?')->assertDontSee('Boleh bawa catering sendiri?')
+        $this->get('/wedding/venue/pendopo-cipete')->assertOk()->assertSee('Pendopo Cipete')
+            ->assertDontSee('Kalau hujan bagaimana?')->assertDontSee('Pertanyaan yang sering masuk')->assertDontSee('Boleh bawa catering sendiri?')
+            ->assertDontSee('price-n', false)->assertDontSee('Sewa venue 6 jam, belum termasuk')
             ->assertSee('Jl. Cipete Raya No. 12, Jakarta Selatan');
         $this->get('/go/'.$v->ref.'?t=wedding&p=DETAIL')->assertRedirectContains('wa.me/628120001111');
     }
@@ -235,11 +239,12 @@ class AdminTest extends TestCase
             ->assertSee('Statistik')->assertSee('Kode referral')->assertSee('Tulis ulang dari rincian')->assertDontSee('Panel per jenis acara');
     }
 
-    public function test_template_fills_only_the_text_left_empty_on_create(): void
+    public function test_filled_texts_are_kept_exactly_and_not_refilled_on_create(): void
     {
         Livewire::test(CreateVendor::class)
             ->fillForm($this->requiredOnly([
                 'writeup' => "Tulisan saya sendiri.\n\nParagraf kedua.",
+                'price_note' => 'Belum termasuk AC.',
                 'faqs' => [['q' => 'Ada parkir?', 'a' => 'Ada, luas.']],
             ]))
             ->call('create')
@@ -247,10 +252,101 @@ class AdminTest extends TestCase
 
         $v = Vendor::where('slug', 'pendopo-cipete')->sole();
         $this->assertSame("Tulisan saya sendiri.\n\nParagraf kedua.", $v->writeup);
+        $this->assertSame('Belum termasuk AC.', $v->price_note);
         $this->assertSame([['q' => 'Ada parkir?', 'a' => 'Ada, luas.']], $v->faqs);
         $this->assertEmpty($v->included, 'Fasilitas bebas tidak diisi template');
-        $this->assertNotEmpty($v->price_note);
-        $this->get('/wedding/venue/pendopo-cipete')->assertSee('Tulisan saya sendiri.')->assertSee('Ada parkir?')->assertDontSee('Boleh bawa catering sendiri?');
+        $this->get('/wedding/venue/pendopo-cipete')->assertSee('Tulisan saya sendiri.')->assertSee('Paragraf kedua.')->assertSee('Belum termasuk AC.')
+            ->assertSee('Ada parkir?')->assertSee('Ada, luas.')->assertSee('Pertanyaan yang sering masuk')->assertSee('price-n', false)
+            ->assertDontSee('Boleh bawa catering sendiri?');
+    }
+
+    public function test_empty_texts_stay_empty_on_create_and_show_nothing_on_the_page(): void
+    {
+        Livewire::test(CreateVendor::class)
+            ->fillForm($this->requiredOnly(['writeup' => '', 'price_note' => '', 'faqs' => []]))
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $v = Vendor::where('slug', 'pendopo-cipete')->sole();
+        $this->assertSame('', $v->writeup);
+        $this->assertSame('', $v->price_note);
+        $this->assertSame([], $v->faqs);
+        // Tersimpan di DB sebagai '' dan [], bukan null.
+        $raw = \Illuminate\Support\Facades\DB::table('vendors')->where('id', $v->id)->first();
+        $this->assertSame('', $raw->price_note);
+        $this->assertSame('', $raw->writeup);
+        $this->assertSame('[]', $raw->faqs);
+
+        $html = $this->get('/wedding/venue/pendopo-cipete')->assertOk()->getContent();
+        $this->assertStringNotContainsString('Pertanyaan yang sering masuk', $html);
+        $this->assertStringNotContainsString('<details class="faq"', $html);
+        $this->assertStringNotContainsString('price-n', $html);
+        $this->assertStringNotContainsString('<p class="lead">', $html);
+        $this->assertStringNotContainsString('Boleh bawa catering sendiri?', $html);
+        $this->assertStringNotContainsString('Sewa venue 6 jam, belum termasuk', $html);
+        // Meta/OG tetap terisi (tidak kosong) walau deskripsi kosong.
+        $this->assertMatchesRegularExpression('/<meta property="og:description" content="Pendopo Cipete — [^"]+"/', $html);
+    }
+
+    public function test_clearing_texts_on_edit_keeps_them_empty_with_no_refill(): void
+    {
+        $undo = Repeater::fake();
+
+        Livewire::test(EditVendor::class, ['record' => 104])
+            ->fillForm(['writeup' => '', 'price_note' => '', 'faqs' => []])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $undo();
+
+        $v = Vendor::where('slug', 'ballroom-kebayoran')->sole();
+        $this->assertSame('', $v->writeup);
+        $this->assertSame('', $v->price_note);
+        $this->assertSame([], $v->faqs);
+        $this->assertSame('[]', \Illuminate\Support\Facades\DB::table('vendors')->where('id', $v->id)->value('faqs'));
+
+        $html = $this->get('/wedding/venue/ballroom-kebayoran')->assertOk()->getContent();
+        $this->assertStringNotContainsString('Pertanyaan yang sering masuk', $html);
+        $this->assertStringNotContainsString('price-n', $html);
+        $this->assertStringNotContainsString('<p class="lead">', $html);
+
+        // Simpan lagi tanpa mengubah apa pun: tetap kosong (tidak diisi template).
+        Livewire::test(EditVendor::class, ['record' => 104])->call('save')->assertHasNoFormErrors();
+        $v->refresh();
+        $this->assertSame('', $v->writeup);
+        $this->assertSame('', $v->price_note);
+        $this->assertSame([], $v->faqs);
+    }
+
+    public function test_legacy_null_texts_still_show_the_template_and_regenerate_still_works(): void
+    {
+        // Vendor lama (belum pernah disentuh sejak impor): kolom teks masih null -> template tampil.
+        \Illuminate\Support\Facades\DB::table('vendors')->where('id', 104)
+            ->update(['writeup' => null, 'price_note' => null, 'faqs' => null]);
+        \App\Catalog\Catalog::flush();
+
+        $html = $this->get('/wedding/venue/ballroom-kebayoran')->assertOk()->getContent();
+        $this->assertStringContainsString('Pertanyaan yang sering masuk', $html);
+        $this->assertStringContainsString('Sewa venue 6 jam, belum termasuk dekorasi', $html);
+        $this->assertStringContainsString('<p class="lead">Ballroom Kebayoran ada di Kebayoran Baru.', $html);
+
+        // "Tulis ulang dari rincian" tetap menulis ulang ketiganya.
+        Livewire::test(EditVendor::class, ['record' => 104])
+            ->fillForm(['writeup' => 'Teks lama.', 'price_note' => 'Catatan lama.', 'faqs' => [['q' => 'Lama?', 'a' => 'Ya.']]])
+            ->call('save')->assertHasNoFormErrors();
+        Livewire::test(EditVendor::class, ['record' => 104])->callAction('regenerate');
+
+        $v = Vendor::where('slug', 'ballroom-kebayoran')->sole();
+        $this->assertNotEmpty($v->writeup);
+        $this->assertStringContainsString('Sewa venue 6 jam, belum termasuk dekorasi', $v->price_note);
+        $this->assertNotSame([['q' => 'Lama?', 'a' => 'Ya.']], $v->faqs);
+        $this->assertStringContainsString('Boleh bawa catering sendiri?', json_encode($v->faqs));
+        $this->get('/wedding/venue/ballroom-kebayoran')->assertSee('Sewa venue 6 jam, belum termasuk dekorasi')->assertSee('Boleh bawa catering sendiri?')->assertDontSee('Catatan lama.');
+
+        // Setelah ditulis ulang (bukan null, bukan ''), simpan biasa tidak mengosongkan atau mengisi ulang.
+        $before = [$v->writeup, $v->price_note, $v->faqs];
+        Livewire::test(EditVendor::class, ['record' => 104])->call('save')->assertHasNoFormErrors();
+        $v->refresh();
+        $this->assertSame($before, [$v->writeup, $v->price_note, $v->faqs]);
     }
 
     /**

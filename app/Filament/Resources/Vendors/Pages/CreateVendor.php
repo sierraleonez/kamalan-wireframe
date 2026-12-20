@@ -17,7 +17,8 @@ class CreateVendor extends CreateRecord
 {
     protected static string $resource = VendorResource::class;
 
-    /** Teks halaman yang dikosongkan admin (null) diisi template; yang sudah ditulis tidak disentuh. */
+    /** Teks halaman yang masih null (belum pernah disentuh) diisi template; teks yang sengaja dikosongkan admin
+     *  disimpan kosong ('' / []) supaya tidak diisi template. 'included' tidak diisi template di admin. */
     private const TEXT_FIELDS = ['writeup', 'price_note', 'included', 'faqs'];
 
     private array $packageUploads = [];
@@ -56,10 +57,13 @@ class CreateVendor extends CreateRecord
             $data['halal'] = 'unknown';
         }
 
+        // Kolom teks yang kosong disimpan sebagai '' atau [] (bukan null), supaya VendorText::fill tidak
+        // mengisinya dari template. null hanya untuk vendor lama (belum pernah disimpan lewat form).
         foreach (self::TEXT_FIELDS as $field) {
-            if (blank($data[$field] ?? null)) {
-                $data[$field] = null;
+            if (! blank($data[$field] ?? null)) {
+                continue;
             }
+            $data[$field] = $field === 'faqs' ? [] : ($field === 'included' ? null : '');
         }
 
         return $data;
@@ -86,7 +90,8 @@ class CreateVendor extends CreateRecord
         });
     }
 
-    /** Teks yang masih kosong diisi dari template; lalu simpan gambar paket dan dibuka di halaman edit. */
+    /** Teks yang masih null (dulu) diisi dari template; teks yang dikosongkan admin ('' / []) tidak disentuh.
+     *  Lalu simpan gambar paket dan dibuka di halaman edit. */
     protected function afterCreate(): void
     {
         VendorText::fill($this->record);

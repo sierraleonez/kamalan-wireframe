@@ -18,6 +18,10 @@ final class Copy
         if (trim((string) ($v['writeup'] ?? '')) !== '') {
             return VendorText::paras($v['writeup']);
         }
+        // Teks yang sengaja dikosongkan admin ('') tampil kosong; template hanya untuk vendor lama (null).
+        if (array_key_exists('writeup', $v) && $v['writeup'] !== null) {
+            return [];
+        }
 
         $area = Catalog::area($v['area'])['name'];
 
