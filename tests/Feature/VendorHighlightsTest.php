@@ -134,46 +134,44 @@ class VendorHighlightsTest extends TestCase
         $this->assertSame([['Jam operasional', '07.30–23.00'], ['Kapasitas', '100–250 orang'], ['Tipe', 'Outdoor'], ['Minimum jam sewa', '4 jam']], $this->facts());
     }
 
-    public function test_non_venue_without_highlights_keeps_its_category_facts(): void
+    public function test_non_venue_shows_only_its_own_sorotan_fields(): void
     {
         $slug = 'selaras-entertainment';
         $vendor = Vendor::where('slug', $slug)->sole();
-        $vendor->update(['open_from' => null, 'open_to' => null, 'cap_max' => null, 'setting' => null]);
-        $before = $this->facts('/wedding/hiburan/'.$slug);
-        $this->assertContains('Area layanan', array_column($before, 0));
-        $this->assertNotContains('Jam operasional', array_column($before, 0));
+        $vendor->update(['open_from' => '10:00', 'open_to' => '23:00', 'entertainment_type' => 'Band', 'specs' => ['duration_min' => 3, 'dp_percent' => 30]]);
+        // Jam operasional, DP, dan fakta lain di luar daftar Sorotan hiburan tidak ikut kotak fakta.
+        $this->assertSame([
+            ['Tipe', 'Band'],
+            ['Minimal durasi', '3 jam'],
+        ], $this->facts('/wedding/hiburan/'.$slug));
 
-        $vendor->update(['open_from' => '10:00', 'open_to' => '23:00']);
-        // Dengan sorotan: sorotan dulu, lalu fakta bawaan kategori.
-        $after = $this->facts('/wedding/hiburan/'.$slug);
-        $this->assertSame(['Jam operasional', '10.00–23.00'], $after[0]);
-        $this->assertSame($before, array_slice($after, 1));
+        $vendor->update(['entertainment_type' => null, 'specs' => []]);
+        $this->assertSame([], $this->facts('/wedding/hiburan/'.$slug));
     }
 
-    public function test_catering_and_eo_keep_their_category_facts_next_to_the_highlights(): void
+    public function test_catering_and_eo_show_only_their_listed_sorotan_fields(): void
     {
-        // Vendor demo punya cap_max; sebelumnya itu menghapus Halal dan Minimum dari kotak fakta.
         $catering = Vendor::where('slug', 'boga-mahardika')->sole();
-        $catering->update(['cap_min' => 150, 'cap_max' => 1000, 'halal' => 'certified']);
-        $facts = $this->facts('/wedding/catering/boga-mahardika');
-        $this->assertSame(['Kapasitas', '150–1.000 pax'], $facts[0]);
-        $this->assertContains(['Halal', 'Bersertifikat'], $facts);
-        $this->assertNotContains('Minimum', array_column($facts, 0), 'sudah tercakup rentang kapasitas');
-        $this->assertNotContains('Maksimum', array_column($facts, 0));
+        $catering->update(['cap_min' => 150, 'cap_max' => 1000, 'halal' => 'certified', 'catering_type' => 'Prasmanan',
+            'service_style_text' => 'Buffet', 'specs' => ['takeout_max' => 200, 'waiter_ratio' => 25, 'dp_percent' => 30]]);
+        // Halal Certified, takeout maksimal, minimum order, tipe katering, service style; kapasitas biasa/DP tidak ikut.
+        $this->assertSame([
+            ['Halal', 'Certified'],
+            ['Takeout maksimal', '200 pax'],
+            ['Minimum order', '150 pax'],
+            ['Tipe katering', 'Prasmanan'],
+            ['Service style', 'Buffet'],
+        ], $this->facts('/wedding/catering/boga-mahardika'));
 
-        $catering->update(['cap_min' => null]);
-        $facts = $this->facts('/wedding/catering/boga-mahardika');
-        $this->assertSame(['Kapasitas maksimal', '1.000 pax'], $facts[0]);
-        $this->assertContains(['Halal', 'Bersertifikat'], $facts);
-        $this->assertNotContains('Maksimum', array_column($facts, 0));
+        // Halal "unknown" tidak ditampilkan.
+        $catering->update(['halal' => 'unknown']);
+        $this->assertNotContains('Halal', array_column($this->facts('/wedding/catering/boga-mahardika'), 0));
+        $catering->update(['halal' => 'no']);
+        $this->assertContains(['Halal', 'No'], $this->facts('/wedding/catering/boga-mahardika'));
 
         $eo = Vendor::where('slug', 'gita-event')->sole();
         $eo->update(['cap_min' => null, 'cap_max' => 800, 'av' => true, 'pkp' => true]);
-        $facts = $this->facts('/wedding/eo/gita-event');
-        $this->assertSame(['Kapasitas maksimal', '800 orang'], $facts[0]);
-        $this->assertContains(['Sound & lighting', 'Milik sendiri'], $facts);
-        $this->assertContains(['Faktur pajak', 'Bisa'], $facts);
-        $this->assertNotContains('Skala acara', array_column($facts, 0));
+        $this->assertSame([], $this->facts('/wedding/eo/gita-event'));
     }
 
     public function test_overnight_hours_render_as_entered(): void
@@ -222,36 +220,37 @@ class VendorHighlightsTest extends TestCase
     {
         $catering = Vendor::where('slug', 'boga-mahardika')->sole();
         $catering->update(['halal' => 'certified', 'pkp' => false, 'specs' => ['waiter_ratio' => 20, 'tasting_people' => 3]]);
-        $this->assertSame([['Pramusaji', 'Satu pramusaji untuk setiap 20 tamu'], ['Tes rasa', 'Gratis untuk 3 orang'], ['Halal', 'Bersertifikat halal']],
+        // Halal, tipe katering, service style, minimum order, dan takeout ada di Sorotan, bukan Fasilitas.
+        $this->assertSame([['Pramusaji', 'Satu pramusaji untuk setiap 20 tamu'], ['Tes rasa', 'Gratis untuk 3 orang']],
             $this->facilities('/wedding/catering/boga-mahardika'));
-
-        $catering->update(['halal' => 'unknown']);
-        $this->assertSame([['Pramusaji', 'Satu pramusaji untuk setiap 20 tamu'], ['Tes rasa', 'Gratis untuk 3 orang']], $this->facilities('/wedding/catering/boga-mahardika'));
     }
 
-    public function test_catering_type_and_service_style_show_in_facilities_and_highlights(): void
+    public function test_catering_type_and_service_style_show_in_highlights(): void
     {
         $catering = Vendor::where('slug', 'boga-mahardika')->sole();
         $catering->update(['catering_type' => 'Prasmanan', 'service_style' => ['Buffet', 'Stall']]);
 
-        $this->assertContains(['Gaya layanan', 'Buffet, Stall'], $this->facts('/wedding/catering/boga-mahardika'));
-        $this->assertContains(['Tipe katering', 'Prasmanan'], $this->facilities('/wedding/catering/boga-mahardika'));
+        $this->assertContains(['Tipe katering', 'Prasmanan'], $this->facts('/wedding/catering/boga-mahardika'));
+        $this->assertContains(['Service style', 'Buffet, Stall'], $this->facts('/wedding/catering/boga-mahardika'));
+        $this->assertNotContains('Tipe katering', array_column($this->facilities('/wedding/catering/boga-mahardika'), 0));
     }
 
     public function test_admin_can_fill_catering_type_and_service_style(): void
     {
         $this->completeVendor(520);
+        $slug = Vendor::find(520)->slug;
 
         Livewire::test(EditVendor::class, ['record' => 520])
             ->assertFormFieldExists('catering_type')
-            ->assertFormFieldExists('service_style')
-            ->fillForm(['catering_type' => 'Box', 'service_style' => ['Self service', 'Buffet']])
+            ->assertFormFieldExists('service_style_text')
+            ->fillForm(['catering_type' => 'Box', 'service_style_text' => 'Self service'])
             ->call('save')
             ->assertHasNoFormErrors();
 
         $catering = Vendor::find(520);
         $this->assertSame('Box', $catering->catering_type);
-        $this->assertSame(['Self service', 'Buffet'], $catering->service_style);
+        $this->assertSame('Self service', $catering->service_style_text);
+        $this->assertContains(['Service style', 'Self service'], app(\App\Catalog\Copy::class)::facts(Catalog::vendor($slug)));
     }
 
     public function test_free_form_points_come_after_the_derived_lines(): void
@@ -471,11 +470,12 @@ class VendorHighlightsTest extends TestCase
     {
         $row = ['specs' => [], 'cat' => 'souvenir'] + Catalog::vendor('ballroom-kebayoran');
         $this->assertSame('', Present::capText($row, 'wedding'));
-        $this->assertSame(['Pengiriman'], array_column(\App\Catalog\Copy::facts(['cap' => null, 'setting' => null, 'hours' => null] + $row), 0));
+        $this->assertSame([], \App\Catalog\Copy::facts(['cap' => null, 'setting' => null, 'hours' => null] + $row));
         $this->assertSame(['Bisa cetak nama dan tanggal acara?'], array_column(\App\Catalog\Copy::faqs($row), 'q'));
 
         $row['specs'] = ['min_order' => 50, 'production_days' => 10];
         $this->assertSame('min. 50 pcs', Present::capText($row, 'wedding'));
+        $this->assertSame([['Minimum order', '50 pcs']], \App\Catalog\Copy::facts($row));
         $this->assertContains('Berapa lama produksinya?', array_column(\App\Catalog\Copy::faqs($row), 'q'));
     }
 

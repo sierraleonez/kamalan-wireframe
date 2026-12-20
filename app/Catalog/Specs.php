@@ -25,6 +25,7 @@ final class Specs
                 'corkage' => ['label' => 'Biaya bawa catering sendiri', 'unit' => 'ribu / pax', 'default' => 25],
             ],
             'catering' => [
+                'takeout_max' => ['label' => 'Takeout maksimal', 'unit' => 'pax', 'default' => null],
                 'waiter_ratio' => ['label' => 'Satu pramusaji untuk setiap', 'unit' => 'tamu', 'default' => 25],
                 'tasting_people' => ['label' => 'Tes rasa gratis untuk', 'unit' => 'orang', 'default' => 2],
             ],
@@ -46,7 +47,8 @@ final class Specs
             'beauty' => $duration + [
                 'setup_hours' => ['label' => 'Waktu persiapan', 'unit' => 'jam', 'default' => null],
             ],
-            default => $duration, // hiburan, av-produksi
+            'av-produksi' => $duration,
+            default => $duration, // hiburan
         } + [
             'dp_percent' => ['label' => 'DP', 'unit' => '%', 'default' => 30],
         ];

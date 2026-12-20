@@ -51,7 +51,7 @@ class SouvenirCategoryTest extends TestCase
         $this->get('/wedding')->assertSee('/wedding/souvenir', false);
         $this->get('/wedding/souvenir')->assertOk()->assertSee('Souvenir pernikahan')->assertSee('Kriya Souvenir')
             ->assertSee('15 rb')->assertSee('min. 100 pcs');
-        $this->get('/wedding/souvenir/kriya-souvenir')->assertOk()->assertSee('Minimum pesan')->assertSee('Waktu produksi')
+        $this->get('/wedding/souvenir/kriya-souvenir')->assertOk()->assertSee('Minimum order')->assertSee('Waktu produksi')
             ->assertSee('Per pcs untuk desain standar');
     }
 
@@ -60,6 +60,6 @@ class SouvenirCategoryTest extends TestCase
         $this->actingAs(User::factory()->create());
         Livewire::test(CreateVendor::class)
             ->fillForm(['category_id' => Category::where('slug', 'souvenir')->value('id')])
-            ->assertSee('Minimum pesan')->assertSee('Waktu produksi');
+            ->assertSee('Minimum order')->assertSee('Waktu produksi');
     }
 }

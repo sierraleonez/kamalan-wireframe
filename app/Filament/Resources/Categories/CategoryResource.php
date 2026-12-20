@@ -101,6 +101,10 @@ class CategoryResource extends Resource
         'dekorasi' => ['setting' => 'Tipe (Indoor / Outdoor / both)', 'service_area' => 'Area layanan'],
         'hiburan' => ['entertainment_type' => 'Tipe (Band, DJ, MC, Singer)', 'service_area' => 'Area layanan'],
         'beauty' => ['styling_type' => 'Tipe (MUA, Sewa pakaian, Salon)', 'service_area' => 'Area layanan'],
+        'catering' => ['service_style' => 'Service style (Self service, Buffet, Full service, Stall)'],
+        'dokumentasi' => ['doc_type' => 'Tipe (Photo, Video, Live streaming, Wedding content creator)'],
+        'av-produksi' => ['av_scope' => 'Layanan (Sound only, Lighting only, LED / visual, Staging / rigging, Full AV package)'],
+        'souvenir' => ['souvenir_type' => 'Tipe (Souvenir Dikirim / Souvenir + Booth)'],
     ];
 
     /** @return list<TagsInput> */

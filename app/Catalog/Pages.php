@@ -407,7 +407,7 @@ final class Pages
         $summary = implode(', ', array_filter([$v['hood'], P::capText($v, $type), 'mulai '.P::priceFrom($v)]));
 
         $tags = [];
-        if ($v['setting']) {
+        if ($v['setting'] && in_array($v['cat'], ['venue', 'dekorasi', 'av-produksi'], true)) {
             $tags[] = P::settingText($v['setting']);
         }
         foreach ([['cateringBebas', 'Catering bebas'], ['transit', 'Ruang transit'], ['av', 'AV in-house']] as [$k, $label]) {

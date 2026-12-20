@@ -187,10 +187,16 @@ final class Catalog
                     ? str_replace(':', '.', substr((string) $v->open_from, 0, 5)).'–'.str_replace(':', '.', substr((string) $v->open_to, 0, 5)) : null,
                 'setting' => $v->setting,
                 'serviceStyle' => array_values(array_filter(
-                    array_map(fn ($s) => trim((string) $s), (array) (is_string($v->service_style) ? json_decode($v->service_style, true) : $v->service_style)),
+                    array_map(fn ($s) => trim((string) $s), (array) (is_string($v->service_style) ? json_decode($v->service_style, true) : ($v->service_style ?? []))),
                     fn ($s) => $s !== ''
                 )),
                 'cateringType' => filled($v->catering_type) ? trim((string) $v->catering_type) : null,
+                'serviceStyleText' => filled($v->service_style_text ?? null) ? trim((string) $v->service_style_text) : null,
+                'docType' => filled($v->doc_type ?? null) ? trim((string) $v->doc_type) : null,
+                'avScope' => filled($v->av_scope ?? null) ? trim((string) $v->av_scope) : null,
+                'avOperator' => $v->av_operator === null ? null : (bool) $v->av_operator,
+                'souvenirType' => filled($v->souvenir_type ?? null) ? trim((string) $v->souvenir_type) : null,
+                'souvenirCustomization' => $v->souvenir_customization === null ? null : (bool) $v->souvenir_customization,
                 'entertainmentType' => filled($v->entertainment_type ?? null) ? trim((string) $v->entertainment_type) : null,
                 'serviceArea' => filled($v->service_area ?? null) ? trim((string) $v->service_area) : null,
                 'stylingType' => filled($v->styling_type ?? null) ? trim((string) $v->styling_type) : null,

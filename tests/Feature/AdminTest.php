@@ -317,7 +317,17 @@ class AdminTest extends TestCase
             ->assertFormFieldIsVisible('specs.duration_min')->assertFormFieldIsHidden('cap_min')->assertFormFieldIsHidden('av')
             ->assertFormFieldIsVisible('pkp')->assertFormFieldIsVisible('specs.dp_percent')
             ->fillForm(['category_id' => $id('dokumentasi')])
-            ->assertFormFieldIsVisible('specs.delivery_days')->assertFormFieldIsHidden('specs.setup_hours');
+            ->assertFormFieldIsVisible('doc_type')->assertFormFieldIsVisible('service_area')->assertFormFieldIsVisible('specs.duration_min')
+            ->assertFormFieldIsHidden('specs.setup_hours')
+            ->fillForm(['category_id' => $id('av-produksi')])
+            ->assertFormFieldIsVisible('av_scope')->assertFormFieldIsVisible('cap_min')->assertFormFieldIsVisible('cap_max')
+            ->assertFormFieldIsVisible('setting')->assertFormFieldIsVisible('av_operator')
+            ->assertFormFieldIsHidden('doc_type')->assertFormFieldIsHidden('halal');
+        \App\Catalog\CatalogDefaults::souvenir();
+        Livewire::test(CreateVendor::class)
+            ->fillForm(['category_id' => $id('souvenir')])
+            ->assertFormFieldIsVisible('souvenir_type')->assertFormFieldIsVisible('specs.min_order')->assertFormFieldIsVisible('souvenir_customization')
+            ->assertFormFieldIsHidden('av_scope')->assertFormFieldIsHidden('cap_max');
     }
 
     public function test_venue_minimum_hours_updates_facts_and_rewrite_updates_text(): void

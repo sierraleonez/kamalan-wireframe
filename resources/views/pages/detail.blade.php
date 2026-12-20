@@ -85,9 +85,11 @@
         <p class="lead">{{ $p['lead'] }}</p>
         @foreach ($p['paras'] as $para)<p>{{ $para }}</p>@endforeach
 
+        @if ($p['facts'])
         <div class="facts" data-n="{{ count($p['facts']) }}">
           @foreach ($p['facts'] as [$k, $val])<div class="fact"><div class="k">{{ $k }}</div><div class="v">{{ $val }}</div></div>@endforeach
         </div>
+        @endif
       </section>
 
 @if ($p['facilities'])

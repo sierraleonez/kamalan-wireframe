@@ -105,6 +105,11 @@ final class Present
                 default => 's.d. '.self::num($max).' '.$guests(),
             },
             'catering' => $min !== null ? 'min. '.self::num($min).' pax' : 's.d. '.self::num($max).' pax',
+            'av-produksi' => match (true) {
+                $min !== null && $max !== null => self::num($min).'–'.self::num($max).' '.$guests(),
+                $min !== null => 'min. '.self::num($min).' '.$guests(),
+                default => 's.d. '.self::num($max).' '.$guests(),
+            },
             'eo' => $max !== null ? 's.d. '.self::num($max).' '.($type === 'corporate' ? 'peserta' : 'tamu') : 'dari '.self::num($min).' '.($type === 'corporate' ? 'peserta' : 'tamu'),
             default => '',
         };

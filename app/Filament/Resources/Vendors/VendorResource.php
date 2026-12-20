@@ -94,23 +94,29 @@ class VendorResource extends Resource
                     ->orWhereNull('setting')->orWhere('setting', '')->orWhereNull('specs->duration_hours'))));
     }
 
-    /** Kategori yang punya kapasitas (min/maks). */
-    private const WITH_CAPACITY = ['venue', 'catering', 'eo'];
-
     /**
      * Pilihan tetap bagian Sorotan tiap kategori: [kolom => [label => opsi]]. Admin bisa menambah /
      * mengganti daftar per kategori di halaman Kategori (kolom JSON categories.highlights);
      * default di sini dipakai kalau daftar itu kosong.
      *
-     * - dekorasi: area layanan (service_area) + tipe Indoor / Outdoor / both (setting) +
+     * - venue: jam operasional, kapasitas, tipe (setting), minimum jam sewa.
+     * - catering: halal, takeout maksimal, minimum order, tipe katering, service style (teks bebas + pilihan).
+     * - hiburan: tipe Band / DJ / MC / Singer (teks bebas + pilihan) + minimal durasi + area layanan.
+     * - dekorasi: area layanan + tipe Indoor / Outdoor / both (setting) +
      *   pemasangan termasuk / tidak (decor_installation) + kustomisasi ya / tidak (decor_customization).
      * - beauty: tipe MUA / sewa pakaian / Salon (styling_type, teks bebas + pilihan) + area layanan + home service.
-     * - hiburan: tipe Band / DJ / MC / Singer (entertainment_type, teks bebas + pilihan) + minimal durasi + area layanan.
+     * - dokumentasi: tipe (photo/video/live streaming/content creator) + area layanan + minimal durasi.
+     * - av-produksi: layanan + kapasitas + tipe (setting) + operator.
+     * - souvenir: tipe (Souvenir Dikirim / Souvenir + Booth) + minimum order + kustomisasi.
      */
     public const HIGHLIGHT_OPTIONS = [
         'dekorasi' => ['setting' => ['indoor' => 'Indoor', 'outdoor' => 'Outdoor', 'both' => 'Indoor + outdoor']],
         'hiburan' => ['entertainment_type' => ['Band', 'DJ', 'MC', 'Singer']],
         'beauty' => ['styling_type' => ['MUA', 'Sewa pakaian', 'Salon']],
+        'catering' => ['service_style' => ['Self service', 'Buffet', 'Full service', 'Stall']],
+        'dokumentasi' => ['doc_type' => ['Photo', 'Video', 'Live streaming', 'Wedding content creator']],
+        'av-produksi' => ['av_scope' => ['Sound only', 'Lighting only', 'LED / visual', 'Staging / rigging', 'Full AV package']],
+        'souvenir' => ['souvenir_type' => ['Souvenir Dikirim', 'Souvenir + Booth']],
     ];
 
     /** Pilihan Sorotan untuk kategori terpilih: bawaan HIGHLIGHT_OPTIONS, ditimpa isian admin kalau ada. */
@@ -136,7 +142,9 @@ class VendorResource extends Resource
             $keys += Specs::fields($slug);
         }
         unset($keys['duration_hours']); // "Minimum jam sewa" ada di Sorotan
-        // "Minimal durasi" hiburan ada di Sorotan
+        unset($keys['min_order']); // "Minimum order" souvenir ada di Sorotan
+        unset($keys['takeout_max']); // "Takeout maksimal" catering ada di Sorotan
+        // "Minimal durasi" (hiburan, dokumentasi, AV) ada di Sorotan
         $keys += array_splice($keys, array_search('dp_percent', array_keys($keys), true), 1); // DP paling akhir
 
         return array_map(fn (string $key) => TextInput::make('specs.'.$key)
@@ -144,7 +152,7 @@ class VendorResource extends Resource
             ->label(fn (Get $get) => Specs::fields(self::cat($get) ?? '')[$key]['label'] ?? $key)
             ->suffix(fn (Get $get) => Specs::fields(self::cat($get) ?? '')[$key]['unit'] ?? null)
             ->visible(fn (Get $get) => isset(Specs::fields(self::cat($get) ?? '')[$key])
-                && ! ($key === 'duration_min' && self::cat($get) === 'hiburan')
+                && ! ($key === 'duration_min' && in_array(self::cat($get), ['hiburan', 'dokumentasi', 'av-produksi'], true))
                 && ! ($key === 'corkage' && $get('catering_bebas')))
             ->helperText(match ($key) {
                 'overtime' => 'Kosongkan kalau tidak ditampilkan.',
@@ -195,57 +203,82 @@ class VendorResource extends Resource
                 ]),
             ]),
 
-            // 2. Sorotan (termasuk kapasitas dan harga)
+            // 2. Sorotan (termasuk harga)
             Section::make('Sorotan')
                 ->description(fn (Get $get) => 'Mengisi kotak fakta di bagian atas halaman vendor; hanya yang terisi yang tampil.'
-                    .(self::cat($get) === 'venue' ? ' Untuk venue keempatnya wajib.' : ' Boleh dikosongkan; kalau semua kosong, kotak fakta bawaan kategori dipakai.'))
+                    .(self::cat($get) === 'venue' ? ' Untuk venue keempatnya wajib.' : ' Boleh dikosongkan; hanya field yang terisi yang tampil di kotak fakta.'))
                 ->columns(3)->visible(fn (Get $get) => filled($get('category_id')))
                 ->components([
-                    Grid::make(2)->components([
-                        TimePicker::make('open_from')->label('Jam buka')->seconds(false)
-                            ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_to'))),
-                        TimePicker::make('open_to')->label('Jam tutup')->seconds(false)
-                            ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_from'))),
-                    ])->columnSpan(1),
-                    TextInput::make('cap_max')->numeric()->minValue(1)
-                        ->rules([fn (Get $get) => function (string $attribute, mixed $value, \Closure $fail) use ($get) {
-                            if (filled($get('cap_min')) && filled($value) && (float) $value < (float) $get('cap_min')) {
-                                $fail('Kapasitas maksimal tidak boleh lebih kecil dari kapasitas minimum.');
-                            }
-                        }])
-                        ->label('Kapasitas maksimal')
-                        ->required(fn (Get $get) => self::cat($get) === 'venue')
-                        ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
                     // Kunci dinamis: saat kategori berganti di form hidup, Filament melihat komponennya berganti
                     // sehingga field kategori lama hilang dan field kategori baru muncul (bukan sekadar disembunyikan).
                     // Kunci tetap selama kategori sama supaya isian yang sudah diketik tidak ter-reset.
                     Grid::make(3)->columnSpanFull()
                         ->key(fn (Get $get) => 'sorotan-'.(self::cat($get) ?: 'kosong'), isInheritable: false)
                         ->components([
+                        // ---- Venue ----
+                        Grid::make(2)->components([
+                            TimePicker::make('open_from')->label('Jam buka')->seconds(false)
+                                ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_to'))),
+                            TimePicker::make('open_to')->label('Jam tutup')->seconds(false)
+                                ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_from'))),
+                        ])->columnSpan(1),
+                        TextInput::make('cap_max')->numeric()->minValue(1)
+                            ->rules([fn (Get $get) => function (string $attribute, mixed $value, \Closure $fail) use ($get) {
+                                if (filled($get('cap_min')) && filled($value) && (float) $value < (float) $get('cap_min')) {
+                                    $fail('Kapasitas maksimal tidak boleh lebih kecil dari kapasitas minimum.');
+                                }
+                            }])
+                            ->label(fn (Get $get) => self::cat($get) === 'av-produksi' ? 'Kapasitas' : 'Kapasitas maksimal')
+                            ->suffix(fn (Get $get) => self::cat($get) === 'av-produksi' ? 'tamu' : null)
+                            ->required(fn (Get $get) => self::cat($get) === 'venue')
+                            ->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'av-produksi'], true)),
                         Select::make('setting')->label('Tipe')
                             ->options(fn (Get $get) => self::highlightOptions(self::category($get))['setting']
                                 ?? ['indoor' => 'Indoor', 'outdoor' => 'Outdoor', 'both' => 'Indoor + outdoor'])
                             ->required(fn (Get $get) => self::cat($get) === 'venue')
-                            ->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'dekorasi'], true)),
+                            ->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'dekorasi', 'av-produksi'], true)),
+                        TextInput::make('specs.duration_hours')->label('Minimum jam sewa')->numeric()->minValue(1)->suffix('jam')
+                            ->required()->visible(fn (Get $get) => self::cat($get) === 'venue')
+                            ->helperText('Lama sewa dasar yang sudah termasuk di harga mulai.'),
+                        TextInput::make('cap_min')->numeric()->minValue(1)
+                            ->label(fn (Get $get) => match (self::cat($get)) {
+                                'catering' => 'Minimum order', 'eo' => 'Skala acara dari', 'av-produksi' => 'Kapasitas dari', default => 'Kapasitas dari'
+                            })
+                            ->suffix(fn (Get $get) => match (self::cat($get)) {
+                                'catering' => 'pax', 'av-produksi' => 'tamu', 'eo' => 'orang', default => null
+                            })
+                            ->visible(fn (Get $get) => in_array(self::cat($get), ['venue', 'catering', 'eo', 'av-produksi'], true)),
+                        // ---- Catering ----
+                        Select::make('halal')->label('Halal')->options(['certified' => 'Certified', 'no' => 'No', 'unknown' => 'Unknown'])
+                            ->dehydrateStateUsing(fn (?string $state) => $state ?: 'unknown')
+                            ->visible(fn (Get $get) => self::cat($get) === 'catering'),
+                        TextInput::make('specs.takeout_max')->label('Takeout maksimal')->numeric()->minValue(1)->suffix('pax')
+                            ->visible(fn (Get $get) => self::cat($get) === 'catering')
+                            ->helperText('Kapasitas bawa pulang maksimal sekaligus.'),
+                        TextInput::make('catering_type')->label('Tipe katering')->maxLength(60)
+                            ->placeholder('mis. Prasmanan, Box, Buffet')
+                            ->visible(fn (Get $get) => self::cat($get) === 'catering'),
+                        TextInput::make('service_style_text')->label('Service style')->maxLength(120)
+                            ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['service_style'] ?? ['Self service', 'Buffet', 'Full service', 'Stall']))
+                            ->placeholder('Pilih atau ketik, mis. Buffet')
+                            ->visible(fn (Get $get) => self::cat($get) === 'catering'),
+                        // ---- Hiburan ----
                         TextInput::make('entertainment_type')->label('Tipe')->maxLength(60)
                             ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['entertainment_type'] ?? ['Band', 'DJ', 'MC', 'Singer']))
                             ->placeholder('Pilih atau ketik, mis. Band')
                             ->visible(fn (Get $get) => self::cat($get) === 'hiburan'),
-                        TextInput::make('styling_type')->label('Tipe')->maxLength(60)
-                            ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['styling_type'] ?? ['MUA', 'Sewa pakaian', 'Salon']))
-                            ->placeholder('Pilih atau ketik, mis. MUA')
-                            ->visible(fn (Get $get) => self::cat($get) === 'beauty'),
                         TextInput::make('specs.duration_min')->label('Minimal durasi')->numeric()->minValue(1)->suffix('jam')
-                            ->visible(fn (Get $get) => self::cat($get) === 'hiburan')
-                            ->helperText('Durasi sewa minimum yang sudah termasuk di harga mulai.'),
+                            ->visible(fn (Get $get) => in_array(self::cat($get), ['hiburan', 'dokumentasi', 'av-produksi'], true))
+                            ->helperText(fn (Get $get) => match (self::cat($get)) {
+                                'hiburan' => 'Durasi sewa minimum yang sudah termasuk di harga mulai.',
+                                'dokumentasi' => 'Lama liputan minimum yang sudah termasuk di harga mulai.',
+                                'av-produksi' => 'Lama sewa minimum yang sudah termasuk di harga mulai.',
+                                default => null,
+                            }),
                         TextInput::make('service_area')->label('Area layanan')->maxLength(120)
                             ->placeholder('mis. Jabodetabek, Bandung')
-                            ->visible(fn (Get $get) => in_array(self::cat($get), ['hiburan', 'dekorasi', 'beauty'], true)),
-                        Select::make('home_service')->label('Home service')->options(['yes' => 'Ya', 'no' => 'Tidak'])
-                            ->placeholder('Pilih')
-                            ->dehydrateStateUsing(fn ($state) => $state === null || $state === '' ? null : ($state === 'yes' || $state === 1 || $state === true || $state === '1'))
-                            ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'yes' : 'no'))
-                            ->visible(fn (Get $get) => self::cat($get) === 'beauty'),
+                            ->visible(fn (Get $get) => in_array(self::cat($get), ['hiburan', 'dekorasi', 'beauty', 'dokumentasi'], true)),
+                        // ---- Dekorasi ----
                         Select::make('decor_installation')->label('Pemasangan')->options(['included' => 'Termasuk', 'excluded' => 'Tidak termasuk'])
                             ->placeholder('Pilih')
                             ->dehydrateStateUsing(fn ($state) => match ($state) { 'included' => true, 'excluded' => false, default => null })
@@ -256,27 +289,44 @@ class VendorResource extends Resource
                             ->dehydrateStateUsing(fn ($state) => $state === null || $state === '' ? null : ($state === 'yes' || $state === 1 || $state === true || $state === '1'))
                             ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'yes' : 'no'))
                             ->visible(fn (Get $get) => self::cat($get) === 'dekorasi'),
+                        // ---- Beauty and Styling ----
+                        TextInput::make('styling_type')->label('Tipe')->maxLength(60)
+                            ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['styling_type'] ?? ['MUA', 'Sewa pakaian', 'Salon']))
+                            ->placeholder('Pilih atau ketik, mis. MUA')
+                            ->visible(fn (Get $get) => self::cat($get) === 'beauty'),
+                        Select::make('home_service')->label('Home service')->options(['yes' => 'Ya', 'no' => 'Tidak'])
+                            ->placeholder('Pilih')
+                            ->dehydrateStateUsing(fn ($state) => $state === null || $state === '' ? null : ($state === 'yes' || $state === 1 || $state === true || $state === '1'))
+                            ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'yes' : 'no'))
+                            ->visible(fn (Get $get) => self::cat($get) === 'beauty'),
+                        // ---- Dokumentasi ----
+                        TextInput::make('doc_type')->label('Tipe')->maxLength(60)
+                            ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['doc_type'] ?? ['Photo', 'Video', 'Live streaming', 'Wedding content creator']))
+                            ->placeholder('Pilih atau ketik, mis. Photo')
+                            ->visible(fn (Get $get) => self::cat($get) === 'dokumentasi'),
+                        // ---- Audio Visual ----
+                        TextInput::make('av_scope')->label('Layanan')->maxLength(60)
+                            ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['av_scope'] ?? ['Sound only', 'Lighting only', 'LED / visual', 'Staging / rigging', 'Full AV package']))
+                            ->placeholder('Pilih atau ketik, mis. Full AV package')
+                            ->visible(fn (Get $get) => self::cat($get) === 'av-produksi'),
+                        Select::make('av_operator')->label('Operator')->options(['included' => 'Included', 'excluded' => 'Not included'])
+                            ->placeholder('Pilih')
+                            ->dehydrateStateUsing(fn ($state) => match ($state) { 'included' => true, 'excluded' => false, default => null })
+                            ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'included' : 'excluded'))
+                            ->visible(fn (Get $get) => self::cat($get) === 'av-produksi'),
+                        // ---- Souvenir ----
+                        TextInput::make('souvenir_type')->label('Tipe')->maxLength(60)
+                            ->datalist(fn (Get $get) => array_values(self::highlightOptions(self::category($get))['souvenir_type'] ?? ['Souvenir Dikirim', 'Souvenir + Booth']))
+                            ->placeholder('Pilih atau ketik, mis. Souvenir Dikirim')
+                            ->visible(fn (Get $get) => self::cat($get) === 'souvenir'),
+                        TextInput::make('specs.min_order')->label('Minimum order')->numeric()->minValue(1)->suffix('pcs')
+                            ->visible(fn (Get $get) => self::cat($get) === 'souvenir'),
+                        Select::make('souvenir_customization')->label('Kustomisasi')->options(['yes' => 'Ya', 'no' => 'Tidak'])
+                            ->placeholder('Pilih')
+                            ->dehydrateStateUsing(fn ($state) => $state === null || $state === '' ? null : ($state === 'yes' || $state === 1 || $state === true || $state === '1'))
+                            ->formatStateUsing(fn ($state) => $state === null ? null : ((bool) $state ? 'yes' : 'no'))
+                            ->visible(fn (Get $get) => self::cat($get) === 'souvenir'),
                     ]),
-                    Select::make('halal')->label('Halal')->options([
-                        'certified' => 'Bersertifikat',
-                        'no' => 'Belum',
-                        'unknown' => 'Tidak diketahui',
-                    ])->visible(fn (Get $get) => self::cat($get) === 'catering'),
-                    CheckboxList::make('service_style')->label('Gaya layanan')->gridDirection('row')
-                        ->options([
-                            'Self service' => 'Self service',
-                            'Buffet' => 'Buffet',
-                            'Full service' => 'Full service',
-                            'Stall' => 'Stall',
-                        ])->visible(fn (Get $get) => self::cat($get) === 'catering'),
-                    TextInput::make('specs.duration_hours')->label('Minimum jam sewa')->numeric()->minValue(1)->suffix('jam')
-                        ->required()->visible(fn (Get $get) => self::cat($get) === 'venue')
-                        ->helperText('Lama sewa dasar yang sudah termasuk di harga mulai.'),
-                    TextInput::make('cap_min')->numeric()->minValue(1)
-                        ->label(fn (Get $get) => match (self::cat($get)) {
-                            'catering' => 'Minimum pax', 'eo' => 'Skala acara dari', default => 'Kapasitas dari'
-                        })
-                        ->visible(fn (Get $get) => in_array(self::cat($get), self::WITH_CAPACITY, true)),
                     TextInput::make('price')->label('Harga mulai')->required()
                         ->mask(RawJs::make(<<<'JS'
                             $input.replace(/[^0-9]/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.')
@@ -312,10 +362,6 @@ class VendorResource extends Resource
                 ->visible(fn (Get $get) => filled($get('category_id')))
                 ->components([
                     ...self::specInputs(),
-                    TextInput::make('catering_type')->label('Tipe katering')->maxLength(60)
-                        ->placeholder('mis. Prasmanan, Box, Buffet')
-                        ->helperText('Kosongkan kalau tidak ditampilkan di Fasilitas.')
-                        ->visible(fn (Get $get) => self::cat($get) === 'catering'),
                     TextInput::make('parkir')->label('Parkir mobil')->numeric()->default(0)->minValue(0)->helperText('0 = tidak ditampilkan.')
                         ->visible(fn (Get $get) => self::cat($get) === 'venue'),
                     TextInput::make('bus')->numeric()->default(0)->minValue(0)

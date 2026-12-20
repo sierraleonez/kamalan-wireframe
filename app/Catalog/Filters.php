@@ -85,15 +85,7 @@ final class Filters
     {
         $f = [];
 
-        if (in_array($cat, ['venue', 'catering', 'eo'], true)) {
-            $f[] = self::band('kapasitas', $type === 'corporate' ? 'Jumlah peserta' : 'Kapasitas', self::CAP_BANDS,
-                function (array $v, string $id) {
-                    $b = self::find(self::CAP_BANDS, $id);
-
-                    // Kapasitas kosong = tidak bisa dicocokkan dengan rentang; separuh kosong dianggap terbuka di sisi itu.
-                    return ! $b || ($v['cap'] && ($v['cap'][0] ?? 0) <= $b['max'] && ($v['cap'][1] ?? PHP_INT_MAX) >= $b['min']);
-                });
-        } elseif (in_array($cat, ['venue', 'catering', 'eo'], true)) {
+        if (in_array($cat, ['venue', 'catering', 'eo', 'av-produksi'], true)) {
             $f[] = self::band('kapasitas', $type === 'corporate' ? 'Jumlah peserta' : 'Kapasitas', self::CAP_BANDS,
                 function (array $v, string $id) {
                     $b = self::find(self::CAP_BANDS, $id);
@@ -110,7 +102,7 @@ final class Filters
             return ! $b || ($v['price'] >= $b['min'] && $v['price'] <= $b['max']);
         }, ['ordered' => true]);
 
-        if ($type !== 'corporate' && in_array($cat, ['venue', 'dekorasi'], true)) {
+        if ($type !== 'corporate' && in_array($cat, ['venue', 'dekorasi', 'av-produksi'], true)) {
             $f[] = self::band('tipe', 'Indoor / outdoor', [['id' => 'indoor', 'label' => 'Indoor'], ['id' => 'outdoor', 'label' => 'Outdoor']],
                 fn (array $v, string $id) => $v['setting'] === 'both' || $v['setting'] === $id, ['plain' => true]);
         }
