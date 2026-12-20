@@ -45,6 +45,7 @@ class Vendor extends Model
         static::deleting(function (Vendor $v) {
             $v->vendorPhotos->each->delete();
             $v->reviews->each->delete();   // foto ulasan ikut terhapus
+            $v->videos->each->delete();    // objek video di r2_private ikut terhapus
         });
 
         // Kode referral dibentuk dari kode kategori + id, sama seperti di prototipe (VNU-0104).
@@ -90,6 +91,12 @@ class Vendor extends Model
     public function vendorPackages(): HasMany
     {
         return $this->hasMany(VendorPackage::class)->orderBy('sort')->orderBy('id');
+    }
+
+    /** Video vendor, berurutan sesuai sort. */
+    public function videos(): HasMany
+    {
+        return $this->hasMany(VendorVideo::class)->orderBy('sort')->orderBy('id');
     }
 
     /** Badge Verified berlaku sampai (null kalau cek belum lengkap). */

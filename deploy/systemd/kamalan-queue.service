@@ -1,0 +1,24 @@
+# Worker antrean Kamalan (video: satu job dalam satu waktu; juga antrean default).
+# Pasang di server:
+#   sudo cp deploy/systemd/kamalan-queue.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now kamalan-queue.service
+# Memakai QUEUE_CONNECTION=database dari .env (tabel jobs / failed_jobs / job_batches).
+# deploy/deploy.sh menjalankan `php artisan queue:restart` supaya worker memuat kode baru.
+[Unit]
+Description=Kamalan queue worker (video,default)
+After=network.target mysql.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/kamalan-wireframe
+ExecStart=/usr/bin/php artisan queue:work --queue=video,default --sleep=3 --tries=3 --max-time=3600
+Nice=10
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

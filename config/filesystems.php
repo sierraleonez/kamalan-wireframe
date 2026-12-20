@@ -62,6 +62,23 @@ return [
             'report' => false,
         ],
 
+        // Cloudflare R2 PRIVAT untuk video vendor (config/media.php → 'video'). Hanya server ini yang
+        // boleh membaca: tidak ada 'url', visibility privat, dan tidak pernah dipakai untuk URL publik.
+        // Pakai kredensial/endpoint R2_PRIVATE_* kalau diisi (bucket privat terpisah), selain itu ikut R2_*.
+        // Akses klien hanya lewat tautan unggah bertanda tangan (V2) dan rute pemutar (V4) di server kita.
+        'r2_private' => [
+            'driver' => 's3',
+            'key' => env('R2_PRIVATE_ACCESS_KEY_ID') ?: env('R2_ACCESS_KEY_ID'),
+            'secret' => env('R2_PRIVATE_SECRET_ACCESS_KEY') ?: env('R2_SECRET_ACCESS_KEY'),
+            'region' => 'auto',
+            'bucket' => env('R2_PRIVATE_BUCKET'),
+            'endpoint' => env('R2_PRIVATE_ENDPOINT') ?: env('R2_ENDPOINT'),   // https://<account-id>.r2.cloudflarestorage.com
+            'visibility' => 'private',
+            'use_path_style_endpoint' => true,
+            'throw' => true,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
