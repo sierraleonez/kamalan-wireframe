@@ -10,6 +10,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CreateVendor extends CreateRecord
@@ -26,6 +27,21 @@ class CreateVendor extends CreateRecord
     private array $uploads = [];
 
     private string $urls = '';
+
+    /**
+     * Slug kosong diisi dari Nama di server (cadangan kalau pengisian di browser tidak jalan) sebelum
+     * validasi, supaya aturan wajib, unik, dan format tetap berlaku pada slug akhir.
+     */
+    protected function beforeValidate(): void
+    {
+        $slug = $this->form->getRawState()['slug'] ?? null;
+        $name = $this->form->getRawState()['name'] ?? null;
+
+        if (blank($slug) && filled($name)) {
+            // Hanya isian slug; jangan pakai fill() supaya foto yang sudah diunggah tidak tersentuh.
+            $this->data['slug'] = Str::slug((string) $name);
+        }
+    }
 
     protected function mutateFormDataBeforeCreate(array $data): array
     {

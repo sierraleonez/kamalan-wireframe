@@ -42,10 +42,26 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Str;
 
 class VendorResource extends Resource
 {
+    /**
+     * Skrip pengisi slug dari Nama di browser (afterStateUpdatedJs), hanya dipasang di halaman create.
+     * Dipanggil Filament sebagai eval(...) dengan $state (nama baru), $old (nama sebelumnya; undefined
+     * pada perubahan pertama setelah halaman dimuat), $get, $set, dan $wire. Nama sebelumnya diingat di
+     * $wire.__sorotanNamePrev (hanya di browser, tidak dikirim ke server) selama $old belum tersedia.
+     * Hanya mengisi kalau slug kosong atau masih slugify(nama sebelumnya); aturan Str::slug dipadankan
+     * di slugify (aksen dibuang, '&' dibuang, '@' -> 'at', deret non [a-z0-9] jadi '-').
+     */
+    public static function slugFromNameJs(): string
+    {
+        $slugify = "v => String(v ?? '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/&/g, '').replace(/@/g, ' at ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')";
+
+        return <<<JS
+        (() => { const slugify = {$slugify}; const current = String(\$get('slug') ?? ''); const prev = \$old !== undefined ? \$old : \$wire.__sorotanNamePrev; if (current === '' || current === slugify(prev)) \$set('slug', slugify(\$state)); \$wire.__sorotanNamePrev = \$get('name'); })()
+        JS;
+    }
+
     protected static ?string $model = Vendor::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingStorefront;
@@ -189,13 +205,13 @@ class VendorResource extends Resource
             // 1. Dasar (termasuk kontak)
             Section::make('Dasar')->columns(2)->components([
                 TextInput::make('name')->label('Nama')->required()->maxLength(120)
-                    ->live(debounce: 400)
-                    ->afterStateUpdated(function (Get $get, Set $set, ?string $state, ?string $old, string $operation) {
-                        if ($operation === 'create' && (blank($get('slug')) || $get('slug') === Str::slug((string) $old))) {
-                            $set('slug', Str::slug((string) $state));
-                        }
-                    }),
-                TextInput::make('slug')->required()->maxLength(120)->unique(ignoreRecord: true)->regex('/^[a-z0-9-]+$/')
+                    // Slug diisi di browser (tanpa request Livewire): nama tidak pernah ditulis balik dari server.
+                    ->afterStateUpdatedJs(fn (string $operation): ?string => $operation === 'create' ? self::slugFromNameJs() : null),
+                TextInput::make('slug')
+                    // Saat membuat, slug kosong diisi Str::slug(nama) di server (CreateVendor) sebelum aturan validasi;
+                    // slug tetap wajib bila nama juga kosong.
+                    ->required(fn (Get $get, string $operation) => $operation !== 'create' || blank($get('name')))
+                    ->maxLength(120)->unique(ignoreRecord: true)->regex('/^[a-z0-9-]+$/')
                     ->helperText(fn (string $operation) => $operation === 'create'
                         ? 'Bagian URL, terisi otomatis dari nama. Setelah dibuat, mengubahnya memutus tautan lama.'
                         : 'Bagian URL. Mengubahnya memutus tautan lama.'),

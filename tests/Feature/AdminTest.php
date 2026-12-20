@@ -7,6 +7,7 @@ use App\Filament\Resources\Collections\Pages\EditCollection;
 use App\Filament\Resources\Leads\Pages\ManageLeads;
 use App\Filament\Resources\Vendors\Pages\CreateVendor;
 use App\Filament\Resources\Vendors\Pages\EditVendor;
+use App\Filament\Resources\Vendors\VendorResource;
 use App\Models\Bundle;
 use App\Models\Category;
 use App\Models\Collection;
@@ -19,6 +20,8 @@ use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Js;
+use Illuminate\Support\Str;
 use Tests\Support\CompletesVendors;
 use Tests\TestCase;
 
@@ -250,16 +253,107 @@ class AdminTest extends TestCase
         $this->get('/wedding/venue/pendopo-cipete')->assertSee('Tulisan saya sendiri.')->assertSee('Ada parkir?')->assertDontSee('Boleh bawa catering sendiri?');
     }
 
-    public function test_slug_follows_the_name_until_edited_by_hand(): void
+    /**
+     * Menjalankan skrip Nama (VendorResource::slugFromNameJs()) dengan node, seperti di browser: $state = nama baru,
+     * $old = nama sebelumnya (undefined di data pertama), $get/$set untuk field slug.
+     */
+    private function applySlugJs(string $name, ?string $old, string $slug, ?string $wirePrev = null): string
     {
+        $payload = json_encode(['script' => VendorResource::slugFromNameJs(), 'state' => $name, 'old' => $old, 'slug' => $slug, 'wirePrev' => $wirePrev]);
+        $script = base_path('tests/Support/slug-from-name.mjs');
+        $out = shell_exec('node '.escapeshellarg($script).' '.escapeshellarg($payload).' 2>&1');
+        $this->assertNotNull($out, 'Node dibutuhkan untuk menjalankan skrip slug (pasang nodejs di container tes)');
+
+        return trim((string) $out);
+    }
+
+    private function jsString(string $s): string
+    {
+        return json_encode($s);
+    }
+
+    public function test_name_does_not_live_update_the_server_and_renders_the_slug_script(): void
+    {
+        $html = Livewire::test(CreateVendor::class)
+            ->html();
+        // Input Nama tidak lagi memakai wire:model.live (tidak ada request Livewire per ketikan).
+        $nameInput = $this->inputTag($html, 'name');
+        $this->assertStringContainsString('wire:model="data.name"', $nameInput);
+        $this->assertStringNotContainsString('wire:model.live', $nameInput);
+        // Skrip afterStateUpdatedJs milik Nama terpasang di form create (berisi slugify dan penanda nama sebelumnya).
+        $this->assertStringContainsString('isStateChanged($state, $old)', $html);
+        // Skrip dikirim sebagai string JS (Js::from) lalu di-html-escape di atribut x-init; bandingkan isinya.
+        $plain = fn (string $v) => preg_replace('/\s+/', ' ', html_entity_decode($v, ENT_QUOTES));
+        $this->assertStringContainsString($plain(Js::from(VendorResource::slugFromNameJs())->toHtml()), $plain($html));
+
+        // Mengisi nama lewat server (mis. fallback) tidak lagi mengisi slug di server.
         Livewire::test(CreateVendor::class)
             ->fillForm(['name' => 'Pendopo Cipete'])
-            ->assertFormSet(['slug' => 'pendopo-cipete'])
-            ->fillForm(['name' => 'Pendopo Cipete Baru!'])
-            ->assertFormSet(['slug' => 'pendopo-cipete-baru'])
-            ->fillForm(['slug' => 'slug-saya'])
-            ->fillForm(['name' => 'Nama Lain'])
-            ->assertFormSet(['slug' => 'slug-saya']);
+            ->assertFormSet(['slug' => null]);
+
+        // Edit tidak memasang skrip di Nama.
+        $editHtml = Livewire::test(EditVendor::class, ['record' => 104])->html();
+        $this->assertStringNotContainsString('__sorotanNamePrev', $editHtml);
+    }
+
+    private function inputTag(string $html, string $field): string
+    {
+        preg_match('#<input[^>]*wire:model="data\.'.preg_quote($field, '#').'"[^>]*>#', $html, $m);
+
+        return $m[0] ?? '';
+    }
+
+    public function test_slug_js_matches_str_slug_on_create_and_respects_manual_edits(): void
+    {
+        // JS slugify harus sama dengan Str::slug untuk masukan biasa (termasuk '&' dibuang, '@' -> 'at').
+        foreach (['Café & Bar Sentosa', 'Cafe & Bar', 'Hotel @ Senayan', 'A_B  C', 'Dekorasi & Catering "Mewah"', '  -- Halo --  ', 'Café&Bar'] as $name) {
+            $this->assertSame(Str::slug($name), $this->applySlugJs($name, null, ''), $name);
+        }
+        $this->assertSame('cafe-bar-sentosa', Str::slug('Café & Bar Sentosa'));
+        $this->assertSame('hotel-at-senayan', Str::slug('Hotel @ Senayan'));
+
+        // Slug kosong terisi; slug yang masih sama dengan slugify(nama sebelumnya) ikut berubah.
+        $this->assertSame('pendopo-cipete', $this->applySlugJs('Pendopo Cipete', 'Nama Lama', ''));
+        $this->assertSame('pendopo-cipete-baru', $this->applySlugJs('Pendopo Cipete Baru!', 'Pendopo Cipete', 'pendopo-cipete'));
+
+        // Slug yang diubah manual tidak disentuh.
+        $this->assertSame('slug-saya', $this->applySlugJs('Nama Lain', 'Pendopo Cipete', 'slug-saya'));
+
+        // Perubahan pertama setelah halaman dimuat ($old undefined): slugify(nama sebelumnya) dari penanda di $wire.
+        $this->assertSame('pendopo-cipete-baru', $this->applySlugJs('Pendopo Cipete Baru', null, 'pendopo-cipete', 'Pendopo Cipete'));
+        $this->assertSame('slug-saya', $this->applySlugJs('Nama Lain', null, 'slug-saya', 'Pendopo Cipete'));
+    }
+
+    public function test_creating_fills_an_empty_slug_from_the_name_on_the_server(): void
+    {
+        Livewire::test(CreateVendor::class)
+            ->fillForm($this->requiredOnly(['name' => 'Café & Bar Sentosa', 'slug' => null]))
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('cafe-bar-sentosa', Vendor::where('slug', 'cafe-bar-sentosa')->sole()->slug);
+
+        // Slug yang diketik manual dipertahankan.
+        Livewire::test(CreateVendor::class)
+            ->fillForm($this->requiredOnly(['name' => 'Café & Bar Sentosa', 'slug' => 'slug-saya']))
+            ->call('create')
+            ->assertHasNoFormErrors();
+        $this->assertNotNull(Vendor::where('slug', 'slug-saya')->first());
+    }
+
+    public function test_creating_with_empty_slug_still_validates_duplicate_and_format(): void
+    {
+        // Duplikat hasil Str::slug(nama) ditolak.
+        Livewire::test(CreateVendor::class)
+            ->fillForm($this->requiredOnly(['name' => 'Ballroom Kebayoran', 'slug' => null]))
+            ->call('create')
+            ->assertHasFormErrors(['slug']);
+
+        // Format tidak sah (slug manual) ditolak.
+        Livewire::test(CreateVendor::class)
+            ->fillForm($this->requiredOnly(['name' => 'Vendor Baru', 'slug' => 'Slug Salah!']))
+            ->call('create')
+            ->assertHasFormErrors(['slug']);
     }
 
     public function test_slug_never_changes_on_edit(): void
