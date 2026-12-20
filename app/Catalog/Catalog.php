@@ -22,7 +22,7 @@ final class Catalog
     public const RESERVED = [
         'admin', 'livewire', 'filament', 'storage', 'build', 'brand', 'css', 'js', 'fonts', 'up',
         'go', 'bundle', 'koleksi', 'tersimpan', 'kasih-tau-kami', 'daftarkan-usaha',
-        'masuk', 'keluar', 'akun', 'auth', 'privasi', 'ulasan',
+        'masuk', 'keluar', 'akun', 'auth', 'privasi', 'ulasan', 'media',
     ];
 
     /** Pola rute untuk {type}: slug, kecuali kata di RESERVED. */
@@ -152,6 +152,11 @@ final class Catalog
         $packagesOf = Schema::hasTable('vendor_packages')
             ? DB::table('vendor_packages')->orderBy('sort')->orderBy('id')->get()->groupBy('vendor_id')
             : collect();
+        // Video vendor yang siap tayang (V4): hanya baris 'ready' dengan file mp4 (dan sampul bila ada).
+        // Rute media ada di domain kita; berkasnya sendiri di R2 privat lewat nginx.
+        $videosOf = Schema::hasTable('vendor_videos')
+            ? DB::table('vendor_videos')->where('status', 'ready')->whereNotNull('key')->orderBy('sort')->orderBy('id')->get()->groupBy('vendor_id')
+            : collect();
         $sizes = array_keys(config('media.vendor_sizes'));
 
         $vendors = [];
@@ -229,6 +234,15 @@ final class Catalog
                 'images' => array_map(fn ($ph) => array_combine($sizes, array_map(fn ($sz) => ImageStore::url($ph->path.'-'.$sz.'.webp'), $sizes))
                     + ['caption' => (string) $ph->caption, 'width' => (int) $ph->width, 'height' => (int) $ph->height], ($photosOf[$v->id] ?? collect())->all()),
                 'packages' => array_map(fn ($pk) => ['url' => ImageStore::url($pk->path), 'caption' => (string) $pk->caption], ($packagesOf[$v->id] ?? collect())->all()),
+                'videos' => array_values(array_map(fn ($vd) => [
+                    'id' => (int) $vd->id,
+                    'src' => url('/media/video/'.$vd->id),
+                    'poster' => $vd->poster_key ? url('/media/video/'.$vd->id.'/poster') : null,
+                    'caption' => (string) ($vd->caption ?? ''),
+                    'duration' => (int) ($vd->duration_s ?? 0),
+                    'width' => (int) ($vd->width ?? 0),
+                    'height' => (int) ($vd->height ?? 0),
+                ], ($videosOf[$v->id] ?? collect())->all())),
                 'specs' => $v->specs === null ? [] : json_decode($v->specs, true),
                 // Teks yang diedit di admin; null = pakai template (Copy, Present).
                 'priceNote' => $v->price_note,

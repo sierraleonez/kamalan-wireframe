@@ -13,6 +13,16 @@ final class Present
     /** Penempatan tombol WhatsApp, ikut di kode referral: VNU-0104-DETAIL. */
     public const PLACEMENTS = ['HOME', 'LIST', 'DETAIL', 'KOLEKSI', 'SAVED', 'BUNDLE'];
 
+    /** Durasi video "m:ss" (mis. 84 → "1:24", 180 → "3:00"); 0/kosong → "". */
+    public static function duration(int $seconds): string
+    {
+        if ($seconds <= 0) {
+            return '';
+        }
+
+        return intdiv($seconds, 60).':'.str_pad((string) ($seconds % 60), 2, '0', STR_PAD_LEFT);
+    }
+
     public static function num(int|float $n): string
     {
         return number_format($n, 0, ',', '.');

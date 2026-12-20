@@ -489,9 +489,13 @@ Alpine.data('packageViewer', (items) => ({
     },
 }));
 
-// Halaman vendor: foto layar penuh. <dialog> menangani Esc dan fokus; panah kiri/kanan dan geser di HP.
-Alpine.data('gallery', (items) => ({
-    items,
+// Halaman vendor: foto dan video layar penuh. <dialog> menangani Esc dan fokus; panah kiri/kanan dan geser
+// di HP. items = foto (type 'photo') lalu video siap tayang (type 'video', V4); video tidak pernah
+// diputar otomatis, hanya satu yang berbunyi sekaligus (video lain dihentikan saat satu diputar),
+// dan video dihentikan saat pindah item / penampil ditutup.
+Alpine.data('gallery', (items, videos = [], photoAlt = 'Foto', label = 'Foto') => ({
+    items: [...items, ...videos],
+    photoAlt,
     i: 0,
     open: false,
     tx: null,
@@ -500,18 +504,51 @@ Alpine.data('gallery', (items) => ({
     },
     show(i) {
         track('gallery', { page: location.pathname, from: this.$el.closest('#ulasan') || this.$el.querySelector('#ulasan') ? 'ulasan' : 'vendor' });
+        // Reset dulu (close() → i=0): saat dialog tertutup, isi x-if (img/video) sudah dibuang Alpine
+        // sehingga posisi i lama bisa "basi" di hint index dan klik berikutnya pada entri yang sama
+        // (mis. chip Video lagi) tidak mengubah i; open=true lalu memunculkan ulang entri i.
+        this.i = 0;
+        this.stopVideo();
         this.i = i;
         this.open = true;
-        this.$refs.dlg.showModal();
+        if (!this.$refs.dlg.open) this.$refs.dlg.showModal();
+    },
+    go(i) {
+        this.stopVideo();
+        this.i = (i + this.items.length) % this.items.length;
+        // Elemen <video> diganti Alpine saat entri berubah (x-if): tunggu sebentar lalu pastikan
+        // elemen baru berhenti dan mulai dari awal (tidak mewarisi posisi/main play video sebelumnya).
+        this.$nextTick(() => {
+            const v = this.$refs.video;
+            if (v && !v.paused) {
+                v.pause();
+                v.currentTime = 0;
+            }
+        });
     },
     close() {
+        this.stopVideo();
         this.$refs.dlg.close();
+        // Setelah ditutup, penampil selalu mulai lagi dari entri yang diklik (bukan sisa posisi
+        // jelajah sebelumnya): tanpa ini hint Alpine untuk index i tertahan oleh entri x-if lama
+        // yang sudah dibuang saat dialog ditutup (lihat show()).
+        this.i = 0;
     },
     prev() {
-        this.i = (this.i - 1 + this.items.length) % this.items.length;
+        this.go(this.i - 1);
     },
     next() {
-        this.i = (this.i + 1) % this.items.length;
+        this.go(this.i + 1);
+    },
+    // Hanya satu video berbunyi: hentikan semua <video> lain di halaman (termasuk di penampil ini).
+    onlyOne(playing) {
+        document.querySelectorAll('video').forEach((v) => {
+            if (v !== playing && !v.paused) v.pause();
+        });
+    },
+    stopVideo() {
+        const v = this.$refs.video;
+        if (v && !v.paused) v.pause();
     },
     swipe(x) {
         if (this.tx === null) return;
@@ -520,6 +557,14 @@ Alpine.data('gallery', (items) => ({
         if (Math.abs(dx) > 40) dx < 0 ? this.next() : this.prev();
     },
 }));
+
+// Satu video berbunyi sekaligus di halaman mana pun (penampil video, galeri, atau video lain).
+document.addEventListener('play', (e) => {
+    if (!(e.target instanceof HTMLVideoElement)) return;
+    document.querySelectorAll('video').forEach((v) => {
+        if (v !== e.target && !v.paused) v.pause();
+    });
+}, true);
 
 // Filter listing (Livewire): catat kunci filter yang diubah, bukan isinya per orang.
 Livewire.hook('commit', ({ component, commit }) => {

@@ -462,6 +462,14 @@ final class Pages
             'vendorRef' => ['id' => $v['id'], 'slug' => $v['slug'], 'rating' => $v['rating'] ?? null],
             'photos' => $v['photos'],
             'gallery' => $v['images'],
+            // Video siap tayang (V4): tampil setelah sampul di galeri/penampil (urut sort), dengan
+            // label aksesibel "Putar video 1 dari 2, 1:24" dan durasi tampil "1:24". Kosong = halaman
+            // sama persis seperti tanpa video.
+            'videos' => array_map(fn ($i, $vd) => $vd + [
+                'key' => 'video-'.$vd['id'],
+                'durationLabel' => P::duration((int) $vd['duration']),
+                'aria' => 'Putar video '.($i + 1).' dari '.count($v['videos'] ?? []).((int) $vd['duration'] > 0 ? ', '.P::duration((int) $vd['duration']) : ''),
+            ], array_keys($v['videos'] ?? []), $v['videos'] ?? []),
             'tones' => ['s1', 's2', 's3', 's4'],
             'tags' => $tags,
             // Teks deskripsi dikosongkan admin: tidak ada paragraf pembuka/isi (tetap '', bukan null).
