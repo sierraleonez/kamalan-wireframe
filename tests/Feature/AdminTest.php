@@ -255,11 +255,11 @@ class AdminTest extends TestCase
 
     /**
      * Menjalankan skrip Nama (VendorResource::slugFromNameJs()) dengan node, seperti di browser: $state = nama baru,
-     * $old = nama sebelumnya (undefined di data pertama), $get/$set untuk field slug.
+     * $old = nama sebelumnya (Alpine mengirim nilai awal field pada perubahan pertama), $get/$set untuk field slug.
      */
-    private function applySlugJs(string $name, ?string $old, string $slug, ?string $wirePrev = null): string
+    private function applySlugJs(string $name, string $old, string $slug): string
     {
-        $payload = json_encode(['script' => VendorResource::slugFromNameJs(), 'state' => $name, 'old' => $old, 'slug' => $slug, 'wirePrev' => $wirePrev]);
+        $payload = json_encode(['script' => VendorResource::slugFromNameJs(), 'state' => $name, 'old' => $old, 'slug' => $slug]);
         $script = base_path('tests/Support/slug-from-name.mjs');
         if (trim((string) shell_exec('command -v node')) === '') {
             $this->markTestSkipped('node not installed: JS slug parity not checked');
@@ -297,7 +297,8 @@ class AdminTest extends TestCase
 
         // Edit tidak memasang skrip di Nama.
         $editHtml = Livewire::test(EditVendor::class, ['record' => 104])->html();
-        $this->assertStringNotContainsString('__sorotanNamePrev', $editHtml);
+        $this->assertStringNotContainsString('slugFromNameJs', $editHtml);
+        $this->assertStringNotContainsString('normalize(\'NFD\')', $editHtml);
     }
 
     private function inputTag(string $html, string $field): string
@@ -311,7 +312,7 @@ class AdminTest extends TestCase
     {
         // JS slugify harus sama dengan Str::slug untuk masukan biasa (termasuk '&' dibuang, '@' -> 'at').
         foreach (['Café & Bar Sentosa', 'Cafe & Bar', 'Hotel @ Senayan', 'A_B  C', 'Dekorasi & Catering "Mewah"', '  -- Halo --  ', 'Café&Bar'] as $name) {
-            $this->assertSame(Str::slug($name), $this->applySlugJs($name, null, ''), $name);
+            $this->assertSame(Str::slug($name), $this->applySlugJs($name, '', ''), $name);
         }
         $this->assertSame('cafe-bar-sentosa', Str::slug('Café & Bar Sentosa'));
         $this->assertSame('hotel-at-senayan', Str::slug('Hotel @ Senayan'));
@@ -322,10 +323,6 @@ class AdminTest extends TestCase
 
         // Slug yang diubah manual tidak disentuh.
         $this->assertSame('slug-saya', $this->applySlugJs('Nama Lain', 'Pendopo Cipete', 'slug-saya'));
-
-        // Perubahan pertama setelah halaman dimuat ($old undefined): slugify(nama sebelumnya) dari penanda di $wire.
-        $this->assertSame('pendopo-cipete-baru', $this->applySlugJs('Pendopo Cipete Baru', null, 'pendopo-cipete', 'Pendopo Cipete'));
-        $this->assertSame('slug-saya', $this->applySlugJs('Nama Lain', null, 'slug-saya', 'Pendopo Cipete'));
     }
 
     public function test_creating_fills_an_empty_slug_from_the_name_on_the_server(): void
