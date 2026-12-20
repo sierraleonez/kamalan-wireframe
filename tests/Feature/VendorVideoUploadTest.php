@@ -949,14 +949,16 @@ class VendorVideoUploadTest extends TestCase
         $this->assertSame(VendorVideo::PROCESSING, $video->status);
     }
 
-    public function test_process_job_is_a_stub_on_the_video_queue(): void
+    public function test_process_job_is_queued_on_the_video_queue_with_v3_limits(): void
     {
         $video = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::PROCESSING, 'tmp_key' => 'videos/tmp/x.mp4']);
         $job = new ProcessVendorVideo($video);
 
+        // Job ffmpeg V3 (lihat tests/Feature/ProcessVendorVideoTest.php untuk perilaku lengkap).
         $this->assertSame('video', $job->queue);
-        $job->handle();   // V3 stub: tidak melakukan apa-apa, tidak melempar
-        $this->assertSame(VendorVideo::PROCESSING, $video->fresh()->status);
+        $this->assertSame(1200, $job->timeout);
+        $this->assertSame(3, $job->tries);
+        $this->assertSame([30, 120], $job->backoff);
     }
 
     // ---- penjaga: tidak ada jalur ke tautan GET di V2 ----------------------------------

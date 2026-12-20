@@ -33,5 +33,21 @@ return [
             'mov' => 'video/quicktime',
             'webm' => 'video/webm',
         ],
+        // Alat ffmpeg untuk pemrosesan video (V3, App\Jobs\ProcessVendorVideo). Default /usr/bin
+        // (server produksi); ubah lewat VIDEO_FFMPEG / VIDEO_FFPROBE kalau lokasinya lain.
+        'ffmpeg' => env('VIDEO_FFMPEG', '/usr/bin/ffmpeg'),
+        'ffprobe' => env('VIDEO_FFPROBE', '/usr/bin/ffprobe'),
+        'nice' => 'nice',                        // ffmpeg dijalankan lewat nice -n 10 (CPU dibagi job lain); '' = tanpa nice
+        'nice_level' => 10,
+        'threads' => 2,                          // -threads 2: encoder dibatasi 2 utas
+        'preset' => 'veryfast',                  // libx264 -preset
+        'crf' => 23,                             // libx264 -crf
+        'audio_bitrate' => '128k',               // -c:a aac -b:a
+        'poster_seconds' => 1,                   // frame sampul; 0 kalau video lebih pendek
+        'poster_max_width' => 1280,              // lebar maksimum sampul WebP
+        'job_timeout' => 1200,                   // harus < worker --timeout (1500)
+        'job_tries' => 3,
+        'job_backoff' => [30, 120],              // jeda (detik) sebelum percobaan ke-2 dan ke-3
+        'tmp_dir' => 'tmp',                      // folder kerja under storage/app (storage_path('app/tmp'))
     ],
 ];
