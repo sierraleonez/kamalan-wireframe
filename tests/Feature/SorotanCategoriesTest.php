@@ -62,6 +62,26 @@ class SorotanCategoriesTest extends TestCase
         return array_map(fn ($x) => [html_entity_decode($x[1]), html_entity_decode($x[2] ?? '')], $m);
     }
 
+    public function test_venue_and_eo_sorotan_fields_are_exactly_as_before(): void
+    {
+        // Venue: jam operasional, kapasitas, tipe, minimum jam sewa, kapasitas dari.
+        $this->assertSorotanFields('venue', ['open_from', 'open_to', 'cap_max', 'setting', 'specs.duration_hours', 'cap_min']);
+        Livewire::test(CreateVendor::class)
+            ->fillForm(['category_id' => $this->category('venue')->id])
+            ->assertFormFieldIsVisible('open_from')->assertFormFieldIsVisible('open_to')
+            ->assertFormFieldIsVisible('cap_max')->assertFormFieldIsVisible('cap_min')
+            ->assertFormFieldIsVisible('setting')->assertFormFieldIsVisible('specs.duration_hours')
+            ->assertFormFieldIsHidden('halal')->assertFormFieldIsHidden('av_scope');
+
+        // EO: hanya Skala acara dari (cap_min).
+        $this->assertSorotanFields('eo', ['cap_min']);
+        Livewire::test(CreateVendor::class)
+            ->fillForm(['category_id' => $this->category('eo')->id])
+            ->assertFormFieldIsVisible('cap_min')
+            ->assertFormFieldIsHidden('open_from')->assertFormFieldIsHidden('open_to')
+            ->assertFormFieldIsHidden('cap_max')->assertFormFieldIsHidden('setting');
+    }
+
     public function test_catering_sorotan_fields_are_visible_and_saved(): void
     {
         Livewire::test(CreateVendor::class)

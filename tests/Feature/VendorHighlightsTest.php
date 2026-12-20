@@ -80,10 +80,11 @@ class VendorHighlightsTest extends TestCase
             ->call('create')
             ->assertHasFormErrors(['open_from' => 'required', 'open_to' => 'required', 'cap_max' => 'required', 'setting' => 'required', 'specs.duration_hours' => 'required']);
 
-        // Kategori lain: bagian Sorotan tampil tapi boleh kosong.
+        // Kategori lain: bagian Sorotan tampil tapi boleh kosong; jam operasional hanya untuk venue.
         Livewire::test(CreateVendor::class)
             ->fillForm($base + ['category_id' => Category::where('slug', 'hiburan')->value('id')])
-            ->assertFormFieldIsVisible('open_from')->assertFormFieldIsHidden('setting')->assertFormFieldIsVisible('entertainment_type')
+            ->assertFormFieldIsHidden('open_from')->assertFormFieldIsHidden('open_to')
+            ->assertFormFieldIsHidden('setting')->assertFormFieldIsVisible('entertainment_type')
             ->assertFormFieldIsHidden('specs.duration_hours')
             ->call('create')
             ->assertHasNoFormErrors();
@@ -97,15 +98,24 @@ class VendorHighlightsTest extends TestCase
         $this->assertNull(Vendor::where('slug', 'sorot-baru')->sole()->setting);
     }
 
-    public function test_opening_hours_come_as_a_pair_for_other_categories(): void
+    public function test_opening_hours_come_as_a_pair_for_venue(): void
     {
-        $id = Vendor::whereHas('category', fn ($q) => $q->where('slug', 'hiburan'))->value('id');
-        $this->completeVendor($id);
-
-        Livewire::test(EditVendor::class, ['record' => $id])
+        // Venue: jam operasional wajib berpasangan.
+        Livewire::test(EditVendor::class, ['record' => 104])
             ->fillForm(['open_from' => '09:00', 'open_to' => null])
             ->call('save')
             ->assertHasFormErrors(['open_to' => 'required']);
+
+        // Kategori lain tidak punya jam operasional di form; isian format miringnya diabaikan.
+        $id = Vendor::whereHas('category', fn ($q) => $q->where('slug', 'hiburan'))->value('id');
+        $this->completeVendor($id);
+        Livewire::test(EditVendor::class, ['record' => $id])
+            ->assertFormFieldIsHidden('open_from')->assertFormFieldIsHidden('open_to')
+            ->fillForm(['open_from' => '09:00', 'open_to' => '17:00'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertNull(Vendor::find($id)->open_from);
+        $this->assertNull(Vendor::find($id)->open_to);
     }
 
     public function test_facts_box_shows_exactly_the_filled_highlights(): void

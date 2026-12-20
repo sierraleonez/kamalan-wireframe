@@ -234,12 +234,13 @@ class VendorResource extends Resource
                         ->key(fn (Get $get) => 'sorotan-'.(self::cat($get) ?: 'kosong'), isInheritable: false)
                         ->components([
                         // ---- Venue ----
+                        // Jam operasional hanya dipakai venue; kategori lain tidak menampilkannya.
                         Grid::make(2)->components([
                             TimePicker::make('open_from')->label('Jam buka')->seconds(false)
                                 ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_to'))),
                             TimePicker::make('open_to')->label('Jam tutup')->seconds(false)
                                 ->required(fn (Get $get) => self::cat($get) === 'venue' || filled($get('open_from'))),
-                        ])->columnSpan(1),
+                        ])->columnSpan(1)->visible(fn (Get $get) => self::cat($get) === 'venue'),
                         TextInput::make('cap_max')->numeric()->minValue(1)
                             ->rules([fn (Get $get) => function (string $attribute, mixed $value, \Closure $fail) use ($get) {
                                 // AV hanya punya satu kolom Kapasitas (cap_max); cap_min tidak dipakai.
