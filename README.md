@@ -205,6 +205,9 @@ BASE=http://127.0.0.1:8000 node tests/browser/smoke.mjs   # alur di browser, des
 lewat `Tests\Support\DemoCatalogSeeder`) di setiap tes, jadi tidak perlu MySQL dan tes tidak
 bergantung pada data yang diedit tim.
 
+Tes paritas slug JS membutuhkan node (image `kamalan-php` tidak punya node; tanpa node tes itu di-skip):
+`docker run --rm -e APP_URL=https://kamalan.eventaries.cloud -v "$PWD":/app -w /app kamalan-php:latest sh -c 'apk add --no-cache nodejs >/dev/null && php artisan test'`.
+
 Membandingkan dengan halaman yang disetujui (situs di port 8123):
 
 ```sh
