@@ -320,7 +320,7 @@ class AdminTest extends TestCase
             ->assertFormFieldIsVisible('doc_type')->assertFormFieldIsVisible('service_area')->assertFormFieldIsVisible('specs.duration_min')
             ->assertFormFieldIsHidden('specs.setup_hours')
             ->fillForm(['category_id' => $id('av-produksi')])
-            ->assertFormFieldIsVisible('av_scope')->assertFormFieldIsVisible('cap_min')->assertFormFieldIsVisible('cap_max')
+            ->assertFormFieldIsVisible('av_scope')->assertFormFieldIsVisible('cap_max')->assertFormFieldIsHidden('cap_min')
             ->assertFormFieldIsVisible('setting')->assertFormFieldIsVisible('av_operator')
             ->assertFormFieldIsHidden('doc_type')->assertFormFieldIsHidden('halal');
         \App\Catalog\CatalogDefaults::souvenir();

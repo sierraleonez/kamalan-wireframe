@@ -151,7 +151,6 @@ final class Copy
                 ($v['halal'] ?? 'unknown') === 'no' ? ['Halal', 'No'] : null,
                 ($m = Specs::given($v, 'takeout_max')) !== null ? ['Takeout maksimal', P::num($m).' pax'] : null,
                 $min !== null ? ['Minimum order', P::num($min).' pax'] : null,
-                ($v['cateringType'] ?? null) ? ['Tipe katering', $v['cateringType']] : null,
                 ($v['serviceStyleText'] ?? null) ? ['Service style', $v['serviceStyleText']] : null,
                 ! ($v['serviceStyleText'] ?? null) && ($v['serviceStyle'] ?? []) ? ['Service style', implode(', ', $v['serviceStyle'])] : null,
             ],
@@ -175,14 +174,15 @@ final class Copy
                 ($v['docType'] ?? null) ? ['Tipe', $v['docType']] : null,
                 match ($v['serviceArea'] ?? null) {
                     null, '' => null,
-                    'mobile', 'Mobile' => ['Service area', 'Mobile'],
-                    default => ['Service area', $v['serviceArea']],
+                    'mobile', 'Mobile' => ['Area layanan', 'Mobile'],
+                    default => ['Area layanan', $v['serviceArea']],
                 },
                 ($d = Specs::given($v, 'duration_min')) !== null ? ['Minimal durasi', P::num($d).' jam'] : null,
             ],
             'av-produksi' => [
                 ($v['avScope'] ?? null) ? ['Layanan', $v['avScope']] : null,
-                $max !== null ? ($min !== null ? ['Kapasitas', P::num($min).'–'.P::num($max).$unit] : ['Kapasitas maksimal', P::num($max).$unit]) : null,
+                // AV hanya memakai kapasitas maksimal (cap_max), satuan "tamu".
+                $max !== null ? ['Kapasitas', P::num($max).' tamu'] : null,
                 ($v['setting'] ?? null) ? ['Tipe', P::settingText($v['setting'])] : null,
                 ($v['avOperator'] ?? null) !== null ? ['Operator', $v['avOperator'] ? 'Included' : 'Not included'] : null,
             ],
@@ -232,7 +232,8 @@ final class Copy
             }
         }
         if ($in('catering')) {
-            // Tipe katering, service style, minimum order, takeout, dan halal ada di kotak fakta (Sorotan).
+            // Service style, minimum order, takeout, dan halal ada di kotak fakta (Sorotan).
+            ($v['cateringType'] ?? null) && $L[] = ['Tipe katering', $v['cateringType']];
             $n('waiter_ratio') && $L[] = ['Pramusaji', 'Satu pramusaji untuk setiap '.$n('waiter_ratio').' tamu'];
             $n('tasting_people') && $L[] = ['Tes rasa', 'Gratis untuk '.$n('tasting_people').' orang'];
         }

@@ -75,6 +75,9 @@ class HighlightCategoriesTest extends TestCase
         $this->assertSame('Dekorasi acara kantor', Catalog::category('dekorasi')['h1']['corporate']);
         $this->assertContains('corporate', $vendor->fresh()->occasions()->pluck('slug')->all());
         $this->assertSame(1, $vendor->fresh()->occasions()->where('slug', 'corporate')->count());
+        // Semua vendor dekorasi (termasuk yang sudah ada) ikut terhubung ke acara corporate.
+        $this->assertSame(0, Vendor::whereHas('category', fn ($q) => $q->where('slug', 'dekorasi'))
+            ->whereDoesntHave('occasions', fn ($q) => $q->where('slug', 'corporate'))->count());
 
         // Listing corporate memuat vendor yang sudah ada (halaman pertama 9 vendor).
         $this->get('/corporate/dekorasi')->assertOk()->assertSee('Dekorasi acara kantor')->assertSee('/corporate/dekorasi/janur-rasa', false);
@@ -88,6 +91,11 @@ class HighlightCategoriesTest extends TestCase
             ->assertFormFieldIsVisible('setting')->assertFormFieldIsVisible('service_area')
             ->assertFormFieldIsVisible('decor_installation')->assertFormFieldIsVisible('decor_customization')
             ->assertFormFieldIsHidden('entertainment_type')->assertFormFieldIsHidden('styling_type')->assertFormFieldIsHidden('home_service')
+            ->assertFormFieldIsHidden('halal')->assertFormFieldIsHidden('specs.takeout_max')->assertFormFieldIsHidden('cap_min')
+            ->assertFormFieldIsHidden('cap_max')
+            ->assertFormFieldIsHidden('catering_type')->assertFormFieldIsHidden('doc_type')->assertFormFieldIsHidden('av_scope')
+            ->assertFormFieldIsHidden('av_operator')->assertFormFieldIsHidden('souvenir_type')
+            ->assertFormFieldIsHidden('specs.min_order')->assertFormFieldIsHidden('souvenir_customization')
             ->assertSee('Indoor')
             ->assertSee('Pemasangan')->assertSee('Termasuk')->assertSee('Tidak termasuk')
             ->assertDontSee('Included')->assertDontSee('Excluded');
@@ -120,6 +128,11 @@ class HighlightCategoriesTest extends TestCase
             ->assertFormFieldIsVisible('styling_type')->assertFormFieldIsVisible('service_area')->assertFormFieldIsVisible('home_service')
             ->assertFormFieldIsHidden('setting')->assertFormFieldIsHidden('entertainment_type')
             ->assertFormFieldIsHidden('decor_installation')->assertFormFieldIsHidden('decor_customization')
+            ->assertFormFieldIsHidden('halal')->assertFormFieldIsHidden('specs.takeout_max')->assertFormFieldIsHidden('cap_min')
+            ->assertFormFieldIsHidden('cap_max')
+            ->assertFormFieldIsHidden('catering_type')->assertFormFieldIsHidden('doc_type')->assertFormFieldIsHidden('av_scope')
+            ->assertFormFieldIsHidden('av_operator')->assertFormFieldIsHidden('souvenir_type')
+            ->assertFormFieldIsHidden('specs.min_order')->assertFormFieldIsHidden('souvenir_customization')
             ->assertSee('MUA')->assertSee('Sewa pakaian')->assertSee('Salon');
     }
 
