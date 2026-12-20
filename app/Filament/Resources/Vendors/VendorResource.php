@@ -284,10 +284,11 @@ class VendorResource extends Resource
                             ->placeholder('Pilih atau ketik, mis. Band')
                             ->visible(fn (Get $get) => self::cat($get) === 'hiburan'),
                         TextInput::make('specs.duration_min')->label('Minimal durasi')->numeric()->minValue(1)->suffix('jam')
-                            ->visible(fn (Get $get) => in_array(self::cat($get), ['hiburan', 'dokumentasi'], true))
+                            ->visible(fn (Get $get) => in_array(self::cat($get), ['hiburan', 'dokumentasi', 'av-produksi'], true))
                             ->helperText(fn (Get $get) => match (self::cat($get)) {
                                 'hiburan' => 'Durasi sewa minimum yang sudah termasuk di harga mulai.',
                                 'dokumentasi' => 'Lama liputan minimum yang sudah termasuk di harga mulai.',
+                                'av-produksi' => 'Lama sewa minimum yang sudah termasuk di harga mulai.',
                                 default => null,
                             }),
                         TextInput::make('service_area')->label('Area layanan')->maxLength(120)

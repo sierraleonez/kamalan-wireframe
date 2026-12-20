@@ -180,12 +180,14 @@ class SorotanCategoriesTest extends TestCase
             ->assertFormFieldIsVisible('av_scope')->assertFormFieldIsVisible('cap_max')
             ->assertFormFieldIsHidden('cap_min')
             ->assertFormFieldIsVisible('setting')->assertFormFieldIsVisible('av_operator')
+            ->assertFormFieldIsVisible('specs.duration_min')
             ->assertFormFieldIsHidden('halal')->assertFormFieldIsHidden('doc_type')->assertFormFieldIsHidden('service_area')
             ->assertFormFieldIsHidden('catering_type')
             ->assertSee('Sound only')->assertSee('Lighting only')->assertSee('LED / visual')->assertSee('Staging / rigging')->assertSee('Full AV package')
-            ->assertSee('Included')->assertSee('Not included');
+            ->assertSee('Included')->assertSee('Not included')
+            ->assertSee('Minimal durasi')->assertSee('Lama sewa minimum yang sudah termasuk di harga mulai.');
 
-        $this->assertSorotanFields('av-produksi', ['av_scope', 'cap_max', 'setting', 'av_operator']);
+        $this->assertSorotanFields('av-produksi', ['av_scope', 'cap_max', 'setting', 'av_operator', 'specs.duration_min']);
 
         Livewire::test(CreateVendor::class)
             ->fillForm($this->base(['slug' => 'av-sorotan', 'category_id' => $this->category('av-produksi')->id]))
@@ -193,21 +195,25 @@ class SorotanCategoriesTest extends TestCase
         $vendor = Vendor::where('slug', 'av-sorotan')->sole();
 
         Livewire::test(EditVendor::class, ['record' => $vendor->id])
-            ->fillForm(['av_scope' => 'Full AV package', 'cap_min' => 100, 'cap_max' => 500, 'setting' => 'both', 'av_operator' => 'included'])
+            ->fillForm(['av_scope' => 'Full AV package', 'cap_min' => 100, 'cap_max' => 500, 'setting' => 'both', 'av_operator' => 'included', 'specs.duration_min' => 5])
             ->call('save')->assertHasNoFormErrors();
 
         $vendor->refresh();
         $this->assertSame('Full AV package', $vendor->av_scope);
         $this->assertEquals(1, $vendor->av_operator);
         $this->assertSame('both', $vendor->setting);
+        $this->assertSame(5, (int) $vendor->specs['duration_min']);
 
-        $facts = $this->facts($this->get('/wedding/av-produksi/av-sorotan')->assertOk()->getContent());
+        $html = $this->get('/wedding/av-produksi/av-sorotan')->assertOk()->getContent();
+        $facts = $this->facts($html);
         $this->assertSame([
             ['Layanan', 'Full AV package'],
             ['Kapasitas', '500 tamu'],
             ['Tipe', 'Indoor + outdoor'],
             ['Operator', 'Included'],
         ], $facts);
+        // Minimal durasi AV tampil di Fasilitas (Durasi standar), bukan di kotak fakta.
+        $this->assertContains(['Durasi standar', 'Mulai 5 jam, tambahan jam dihitung per jam'], $this->facilities($html));
 
         // Filter tipe dan kapasitas juga berlaku untuk AV.
         $this->get('/wedding/av-produksi?tipe=indoor')->assertOk()->assertSee('av-sorotan');
@@ -281,7 +287,7 @@ class SorotanCategoriesTest extends TestCase
         $this->assertContains(['Kapasitas', '300 tamu'], $facts);
     }
 
-    public function test_av_vendor_with_duration_min_shows_no_duration_facility(): void
+    public function test_av_vendor_with_duration_min_shows_duration_standard_in_facilities_not_facts(): void
     {
         Livewire::test(CreateVendor::class)
             ->fillForm($this->base(['slug' => 'av-durasi', 'category_id' => $this->category('av-produksi')->id]))
@@ -291,11 +297,12 @@ class SorotanCategoriesTest extends TestCase
 
         $row = Catalog::vendor('av-durasi');
         $this->assertNotEmpty($row['specs']['duration_min'] ?? null);
-        $this->assertNotContains('Durasi standar', array_column(Copy::facilities($row), 0));
+        $this->assertContains(['Durasi standar', '4–6 jam, tambahan jam dihitung per jam'], Copy::facilities($row));
+        $this->assertNotContains('Minimal durasi', array_column(Copy::facts($row), 0));
 
         $html = $this->get('/wedding/av-produksi/av-durasi')->assertOk()->getContent();
-        $this->assertStringNotContainsString('Durasi standar', $html);
-        $this->assertContains(['Layanan', 'Sound only'], $this->facts($html));
+        $this->assertContains(['Durasi standar', '4–6 jam, tambahan jam dihitung per jam'], $this->facilities($html));
+        $this->assertSame([['Layanan', 'Sound only']], $this->facts($html));
     }
 
     public function test_souvenir_sorotan_fields_are_visible_and_saved(): void
