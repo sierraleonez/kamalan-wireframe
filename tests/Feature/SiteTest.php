@@ -101,6 +101,37 @@ class SiteTest extends TestCase
         $this->get('/wedding/venue/taman-cilandak')->assertSee('Rp 32 juta')->assertSee('Sewa venue 6 jam, belum termasuk catering dan dekorasi');
     }
 
+    /**
+     * Jarak harga ke tombol WhatsApp ditaruh di tombol (.cta-card > .btn-orange{margin-top:22px}), bukan di
+     * catatan harga, jadi tetap 22px walau catatan harga kosong dan tidak tampil.
+     */
+    public function test_cta_gap_is_on_the_whatsapp_button_not_the_price_note(): void
+    {
+        $css = file_get_contents(resource_path('css/site.css'));
+        $this->assertStringContainsString(".cta-card > .btn-orange{margin-top:22px}\n", $css);
+        $this->assertStringContainsString(".cta-card .btn-line{margin-top:10px}\n", $css);
+        $this->assertStringContainsString(".price-n{font-size:13.5px;color:var(--text-3);margin:6px 0 0;font-weight:400}\n", $css);
+        $this->assertDoesNotMatchRegularExpression('/\.price-n\{[^}]*margin:6px 0 22px/', $css, 'Jarak bawah tidak boleh tinggal di .price-n');
+    }
+
+    public function test_vendor_page_renders_with_and_without_a_price_note(): void
+    {
+        // Dengan catatan harga: catatan tampil di atas tombol WhatsApp.
+        $this->get('/wedding/venue/taman-cilandak')->assertOk()
+            ->assertSee('Rp 32 juta')
+            ->assertSee('<div class="price-n">Sewa venue 6 jam, belum termasuk catering dan dekorasi</div>', false)
+            ->assertSee('btn btn-orange btn-block', false);
+
+        // Tanpa catatan harga (''): .price-n tidak dirender, tombol tetap ada.
+        \Illuminate\Support\Facades\DB::table('vendors')->where('slug', 'taman-cilandak')->update(['price_note' => '']);
+        \App\Catalog\Catalog::flush();
+        $html = $this->get('/wedding/venue/taman-cilandak')->assertOk()->getContent();
+        $this->assertStringNotContainsString('price-n', $html);
+        $this->assertStringNotContainsString('Sewa venue 6 jam, belum termasuk catering dan dekorasi', $html);
+        $this->assertStringContainsString('<div class="price">Rp 32 juta</div>', $html);
+        $this->assertStringContainsString('btn btn-orange btn-block', $html);
+    }
+
     public function test_promoted_vendor_is_pinned_first_and_labelled(): void
     {
         $p = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['urut' => 'harga']);
