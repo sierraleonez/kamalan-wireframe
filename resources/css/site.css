@@ -101,8 +101,9 @@ header.nav{
 .brand{display:flex;align-items:center;gap:9px;font-family:Fraunces,serif;font-size:25px;font-weight:600;letter-spacing:-.02em;line-height:1}
 .brand .mark{display:block;width:38px;height:38px;flex:none}
 /* Logo lengkap di navbar (ribbon K + "amalan" + EVENT HUB). Tanda pita saja tetap untuk footer, favicon, dll. */
+.brand-logo{flex:none}
 .logo-pair{display:block;line-height:0}
-.logo-pair img{display:block;height:44px;width:auto}
+.logo-pair img{display:block;height:44px;width:auto;max-width:none}
 .logo-pair .lg-dark{display:none}
 :root[data-theme="dark"] .logo-pair .lg-dark{display:block}
 :root[data-theme="dark"] .logo-pair .lg-light{display:none}
@@ -136,6 +137,17 @@ body.page-soon>.theme-btn{margin:calc(env(safe-area-inset-top,0px) + 14px) var(-
 .wishlist b{background:var(--navy);color:#fff;font-size:11px;font-weight:600;min-width:18px;height:18px;padding:0 5px;border-radius:100px;display:grid;place-items:center}
 :root[data-theme="dark"] .wishlist b{background:var(--sky);color:var(--navy)}
 :root:not([data-theme="light"]) .wishlist b{@media (prefers-color-scheme: dark){background:var(--sky);color:var(--navy)}}
+/* Baris nav sempit (HP): logo tetap 461:168, jarak dirapatkan dulu; di bawah 440px "Tersimpan" jadi ikon ♡ + angka
+   (teks "Tersimpan" tetap ada untuk pembaca layar, cuma tidak tampil); di bawah 400px logo sedikit lebih kecil. */
+@media(max-width:465px){.nav-in{gap:10px}.nav-right{gap:6px}}
+@media(max-width:439px){
+  .nav-in{gap:8px}
+  .wishlist{font-size:0;gap:2px;padding:0 5px;height:32px;justify-content:center}
+  .wishlist::before{content:"♡";font-size:15px;line-height:1;font-weight:400;color:var(--text-2)}
+  .wishlist b{min-width:16px;height:16px;padding:0 4px;font-size:10px}
+}
+@media(max-width:399px){.brand-logo .logo-pair img{height:36px}}
+@media(max-width:345px){.nav-in{gap:6px}.nav-right{gap:4px}.wishlist{padding:0 4px}}
 
 /* ---------- buttons ---------- */
 .btn{
