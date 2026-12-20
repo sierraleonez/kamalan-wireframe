@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Vendors\Pages;
 
 use App\Catalog\VendorText;
 use App\Filament\Resources\Vendors\VendorResource;
+use App\Models\VendorVideo;
 use App\Support\VendorPackages;
 use App\Support\VendorPhotos;
 use Filament\Actions\Action;
@@ -38,6 +39,26 @@ class EditVendor extends EditRecord
                 }),
             DeleteAction::make()->modalDescription('Vendor juga dikeluarkan dari bundle dan koleksi yang memuatnya.'),
         ];
+    }
+
+    /**
+     * Video vendor ini untuk bagian "Video" di form (status tampil apa adanya; diperbarui oleh poll).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function videos(): array
+    {
+        return $this->record->videos()->get()->map(fn (VendorVideo $v) => [
+            'id' => $v->id, 'status' => $v->status, 'status_label' => $v->statusLabel(), 'error' => $v->error,
+            'caption' => $v->caption, 'bytes' => $v->bytes, 'poster_url' => null,
+        ])->all();
+    }
+
+    /** Segarkan daftar video tanpa menyentuh isian lain di form. */
+    public function refreshVideos(): void
+    {
+        // Poll Livewire mengisi ulang state publik lewat render(); tidak ada yang perlu ditulis di sini,
+        // cukup render ulang supaya videos() terbaca lagi oleh komponen video.
     }
 
     /** Unggahan atau link yang belum sempat diproses (mis. Simpan ditekan sebelum unggahan selesai). */

@@ -6,7 +6,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
+use App\Support\VendorVideoUploads;
 use RuntimeException;
+use Throwable;
 
 /**
  * Satu video vendor. File ada di disk r2_private (config media.video.disk): potongan unggahan sementara
@@ -42,6 +44,16 @@ class VendorVideo extends Model
         // PENTING: hapus per model (delete()), jangan query builder (VendorVideo::where(...)->delete()):
         // delete massal melewati model event, jadi objek video di r2_private tertinggal yatim (orphan).
         static::deleting(function (VendorVideo $video) {
+            // Unggahan multipart yang belum selesai dibatalkan dulu (Complete/Abort tidak menghapus UploadId).
+            // Best-effort: AbortMultipartUpload gagal (R2 error) tidak boleh menghalangi penghapusan baris;
+            // galat sungguhan (mis. disk error saat menghapus objek) tetap dilempar ke pemanggil.
+            if ($video->status === self::UPLOADING && filled($video->s3_upload_id)) {
+                try {
+                    VendorVideoUploads::abortMultipart($video);
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            }
             $video->deleteObjects();
         });
     }
@@ -57,9 +69,16 @@ class VendorVideo extends Model
         return array_values(array_filter([$this->tmp_key, $this->key, $this->poster_key], fn ($k) => filled($k)));
     }
 
+    /**
+     * Hapus semua objek milik video ini di r2_private lewat lapisan disk.
+     *
+     * Sengaja TIDAK lewat klien S3 langsung: perintah prune video (V1) bergantung pada kegagalan
+     * disk yang dilaporkan sebagai error, dan tes V1 menukar disk dengan Filesystem palsu.
+     * Galat dari disk diteruskan ke pemanggil (controller & prune yang memutuskan).
+     */
     public function deleteObjects(): void
     {
-        $keys = $this->objectKeys();
+        $keys = array_values(array_unique($this->objectKeys()));
         if ($keys !== []) {
             static::disk()->delete($keys);
         }
@@ -68,6 +87,34 @@ class VendorVideo extends Model
     public function isReady(): bool
     {
         return $this->status === self::READY;
+    }
+
+    public function isUploading(): bool
+    {
+        return $this->status === self::UPLOADING;
+    }
+
+    public function isProcessing(): bool
+    {
+        return $this->status === self::PROCESSING;
+    }
+
+    /** Label status di form admin. */
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            self::UPLOADING => 'Mengunggah',
+            self::PROCESSING => 'Memproses',
+            self::READY => 'Siap',
+            self::FAILED => 'Gagal',
+            default => (string) $this->status,
+        };
+    }
+
+    /** Label status untuk halaman buat vendor, di mana barisnya belum punya vendor_id. */
+    public function scopePending(Builder $q): Builder
+    {
+        return $q->whereNull('vendor_id');
     }
 
     /** Video yang sudah jadi dan boleh dihitung terhadap batas per vendor. */

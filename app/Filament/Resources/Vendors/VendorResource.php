@@ -544,6 +544,17 @@ class VendorResource extends Resource
                         ]),
                 ]),
 
+            // 5b. Video (V2: unggah multipart bertanda tangan ke R2 privat; V3 memproses, V4 memutar)
+            Section::make('Video')
+                ->description('Video profil vendor (MP4, MOV, atau WebM; maks. '.\App\Support\VendorVideoUploads::mbLabel((int) config('media.video.max_bytes')).', '.config('media.video.max_per_vendor').' video per vendor). Setelah diunggah, video diproses di latar belakang dan bisa diputar setelah siap.')
+                ->collapsible()
+                ->components([
+                    ViewField::make('videos_panel')
+                        ->hiddenLabel()
+                        ->view('filament.vendor-video-section')
+                        ->dehydrated(false),
+                ]),
+
             // 6. Verifikasi
             Section::make('Verifikasi')
                 ->description('Badge Verified (centang setelah nama) tampil otomatis kalau keempat cek dicentang, berlaku 12 bulan sejak tanggal cek. NIB dan catatan tidak tampil di situs.')

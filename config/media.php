@@ -24,7 +24,14 @@ return [
         'max_bytes' => 500 * 1024 * 1024,        // 500 MB
         'height' => 720,                         // hasil konversi: 720p H.264 (V3)
         'upload_ttl' => 15 * 60,                 // detik; umur tautan unggah bertanda tangan (V2)
-        'part_size' => 16 * 1024 * 1024,         // unggahan per bagian (V2, multipart)
+        'part_size' => 16 * 1024 * 1024,         // unggahan per bagian (V2, multipart); S3: 5 MB–5 GB
+        'max_parts' => 100,                      // batas jumlah bagian satu unggahan multipart
         'tmp_retention_hours' => 24,             // sisa unggahan yang belum jadi dihapus media:prune-video-tmp
+        // Jenis video yang diterima (label => MIME). Dipakai browser dan server; ekstensi kunci ikut label.
+        'mime' => [
+            'mp4' => 'video/mp4',
+            'mov' => 'video/quicktime',
+            'webm' => 'video/webm',
+        ],
     ],
 ];

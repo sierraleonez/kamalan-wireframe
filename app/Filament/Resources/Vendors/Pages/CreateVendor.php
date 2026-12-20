@@ -4,8 +4,10 @@ namespace App\Filament\Resources\Vendors\Pages;
 
 use App\Catalog\VendorText;
 use App\Filament\Resources\Vendors\VendorResource;
+use App\Models\VendorVideo;
 use App\Support\VendorPackages;
 use App\Support\VendorPhotos;
+use App\Support\VendorVideoUploads;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -28,6 +30,33 @@ class CreateVendor extends CreateRecord
     private array $uploads = [];
 
     private string $urls = '';
+
+    /** Token unggahan video untuk formulir ini: video yang selesai diunggah dengan token ini ditautkan ke vendor baru. */
+    public string $uploadToken = '';
+
+    public function mount(): void
+    {
+        $this->uploadToken = (string) Str::uuid();
+        parent::mount();
+    }
+
+    /**
+     * Video yang sudah selesai diunggah untuk formulir ini (belum tertaut ke vendor).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function pendingVideos(): array
+    {
+        if ($this->uploadToken === '') {
+            return [];
+        }
+
+        return VendorVideo::query()->pending()->where('upload_token', $this->uploadToken)->orderBy('sort')->orderBy('id')
+            ->get()->map(fn (VendorVideo $v) => [
+                'id' => $v->id, 'status' => $v->status, 'status_label' => $v->statusLabel(), 'error' => $v->error,
+                'caption' => $v->caption, 'bytes' => $v->bytes, 'poster_url' => null,
+            ])->all();
+    }
 
     /**
      * Slug kosong diisi dari Nama di server (cadangan kalau pengisian di browser tidak jalan) sebelum
@@ -103,6 +132,10 @@ class CreateVendor extends CreateRecord
             }
             $this->packageUploads = [];
             $this->packageUrls = '';
+        }
+        // Video dari halaman create: tautkan ke vendor baru dan kirim job pemrosesannya.
+        if ($this->uploadToken !== '') {
+            VendorVideoUploads::attachToVendor($this->record, $this->uploadToken);
         }
     }
 

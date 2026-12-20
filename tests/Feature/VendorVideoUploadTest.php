@@ -1,0 +1,813 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\Vendors\Pages\CreateVendor;
+use App\Filament\Resources\Vendors\Pages\EditVendor;
+use App\Jobs\ProcessVendorVideo;
+use App\Models\Category;
+use App\Models\Occasion;
+use App\Models\User;
+use App\Models\Vendor;
+use App\Models\VendorVideo;
+use App\Support\VendorVideoUploads;
+use Aws\CommandInterface;
+use Aws\Result;
+use Aws\S3\S3ClientInterface;
+use GuzzleHttp\Psr7\Request as PsrRequest;
+use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
+use Mockery;
+use Tests\Support\CompletesVendors;
+use Tests\TestCase;
+
+/**
+ * V2: unggahan video multipart bertanda tangan ke R2 privat (klien S3 palsu, tanpa jaringan).
+ */
+class VendorVideoUploadTest extends TestCase
+{
+    use CompletesVendors;
+
+    private Vendor $vendor;
+
+    private User $admin;
+
+    /** @var list<array{0:string, 1:array}> panggilan API S3 yang tercatat */
+    public array $s3Calls = [];
+
+    /** Ukuran objek yang dilaporkan HeadObject setelah Complete. */
+    public int $headBytes = 3 * 1024 * 1024 + 100;
+
+    private int $uploadSeq = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['filesystems.disks.r2.bucket' => 'public-bucket', 'filesystems.disks.r2_private.bucket' => 'private-bucket']);
+        Storage::fake('r2_private');   // tidak pernah menyentuh bucket sungguhan
+        Queue::fake();
+        $this->admin = User::factory()->create();
+        $this->actingAs($this->admin);
+        $this->vendor = $this->completeVendor(104);
+
+    }
+
+    protected function tearDown(): void
+    {
+        VendorVideoUploads::fakeClient(null);
+        parent::tearDown();
+    }
+
+    /** Klien S3 palsu: mencatat perintah, membuat UploadId, menandatangani UploadPart (PUT, satu kunci). */
+    private function fakeS3(array $overrides = []): S3ClientInterface
+    {
+        $s3 = Mockery::mock(S3ClientInterface::class);
+        $default = fn (string $name) => ! array_key_exists($name, $overrides);
+
+        if ($default('createMultipartUpload')) $s3->shouldReceive('createMultipartUpload')->andReturnUsing(function (array $args) {
+            $this->s3Calls[] = ['CreateMultipartUpload', $args];
+
+            return new Result(['UploadId' => 'up-'.(++$this->uploadSeq), 'Key' => $args['Key'], 'Bucket' => $args['Bucket']]);
+        });
+        $s3->shouldReceive('getCommand')->andReturnUsing(function (string $name, array $args) {
+            $command = Mockery::mock(CommandInterface::class);
+            $command->shouldReceive('getName')->andReturn($name);
+            $command->shouldReceive('toArray')->andReturn($args);
+            $command->shouldReceive('offsetGet')->andReturnUsing(fn ($k) => $args[$k] ?? null);
+
+            return $command;
+        });
+        $s3->shouldReceive('createPresignedRequest')->andReturnUsing(function (CommandInterface $command, $expires) {
+            $args = $command->toArray();
+            $this->s3Calls[] = ['UploadPart', $args + ['expires' => $expires->getTimestamp(), 'expires_at' => $expires]];
+            $q = http_build_query(['partNumber' => $args['PartNumber'], 'uploadId' => $args['UploadId'], 'X-Amz-Expires' => 900, 'X-Amz-Signature' => 'sig'.md5(json_encode($args))]);
+
+            return new PsrRequest('PUT', 'https://acc.r2.cloudflarestorage.com/private-bucket/'.$args['Key'].'?'.$q);
+        });
+        if ($default('completeMultipartUpload')) $s3->shouldReceive('completeMultipartUpload')->andReturnUsing(function (array $args) {
+            $this->s3Calls[] = ['CompleteMultipartUpload', $args];
+
+            return new Result(['Key' => $args['Key'], 'ETag' => '"final"']);
+        });
+        $s3->shouldReceive('abortMultipartUpload')->andReturnUsing(function (array $args) {
+            $this->s3Calls[] = ['AbortMultipartUpload', $args];
+
+            return new Result([]);
+        });
+        $s3->shouldReceive('headObject')->andReturnUsing(function (array $args) {
+            $this->s3Calls[] = ['HeadObject', $args];
+
+            return new Result(['ContentLength' => $this->headBytes]);
+        });
+        $s3->shouldReceive('deleteObject')->andReturnUsing(function (array $args) {
+            $this->s3Calls[] = ['DeleteObject', $args];
+
+            return new Result([]);
+        });
+        $s3->shouldReceive('deleteObjects')->andReturnUsing(function (array $args) {
+            $this->s3Calls[] = ['DeleteObjects', $args];
+
+            return new Result([]);
+        });
+        foreach ($overrides as $name => $fn) {
+            $s3->shouldReceive($name)->andReturnUsing($fn);
+        }
+
+        VendorVideoUploads::fakeClient($s3);
+
+        return $s3;
+    }
+
+    /** @return list<array{0:string, 1:array}> */
+    private function calls(string $name): array
+    {
+        return array_values(array_filter($this->s3Calls, fn ($c) => $c[0] === $name));
+    }
+
+    private function startEdit(array $payload = []): TestResponse
+    {
+        return $this->postJson('/admin/videos/start', array_merge([
+            'vendor_id' => $this->vendor->id,
+            'mime' => 'video/mp4',
+            'bytes' => 3 * 1024 * 1024 + 100,
+        ], $payload));
+    }
+
+    private function startCreate(string $token, array $payload = []): TestResponse
+    {
+        return $this->postJson('/admin/videos/start', array_merge([
+            'upload_token' => $token,
+            'mime' => 'video/quicktime',
+            'bytes' => 3 * 1024 * 1024 + 100,
+        ], $payload));
+    }
+
+    private function complete(int $id, ?array $parts = null, array $headers = []): TestResponse
+    {
+        return $this->postJson("/admin/videos/{$id}/complete", ['parts' => $parts ?? [['part' => 1, 'etag' => '"etag-1"']]], $headers);
+    }
+
+    /** Isian minimal vendor venue, sama dengan AdminTest::requiredOnly. */
+    private function requiredOnly(array $extra = []): array
+    {
+        return array_replace([
+            'name' => 'Pendopo Cipete', 'slug' => 'pendopo-cipete',
+            'category_id' => Category::where('slug', 'venue')->value('id'), 'area_id' => 1,
+            'occasions' => [Occasion::where('slug', 'wedding')->value('id')],
+            'address' => 'Jl. Cipete Raya No. 12, Jakarta Selatan', 'price' => '30.000.000', 'wa' => '628120001111',
+            'open_from' => '08:00', 'open_to' => '22:00', 'cap_max' => 300, 'setting' => 'both', 'specs' => ['duration_hours' => 6],
+            'new_photos' => [UploadedFile::fake()->image('depan.jpg', 1600, 1000)],
+        ], $extra);
+    }
+
+    private function createVendorViaForm(string $token): void
+    {
+        Storage::fake('public');
+        $component = Livewire::test(CreateVendor::class);
+        // Token formulir yang sedang diuji menggantikan token acak yang dibuat mount().
+        $component->set('uploadToken', $token);
+        $component->fillForm($this->requiredOnly())->call('create')->assertHasNoFormErrors();
+    }
+
+    // ---- start ------------------------------------------------------------
+
+    public function test_start_creates_uploading_row_and_presigned_put_parts_only(): void
+    {
+        $this->fakeS3();
+        $res = $this->startEdit();
+
+        $res->assertCreated()
+            ->assertJsonStructure(['id', 'part_size', 'part_count', 'parts', 'expires_at'])
+            ->assertJsonPath('part_count', 1)
+            ->assertJsonPath('part_size', 16 * 1024 * 1024);
+
+        $video = VendorVideo::findOrFail($res->json('id'));
+        $this->assertSame(VendorVideo::UPLOADING, $video->status);
+        $this->assertSame($this->vendor->id, $video->vendor_id);
+        $this->assertMatchesRegularExpression('#^videos/tmp/[0-9a-f-]{36}\.mp4$#', $video->tmp_key);
+        $this->assertSame('up-1', $video->s3_upload_id);
+        $this->assertSame(3 * 1024 * 1024 + 100, $video->expected_bytes);
+
+        // CreateMultipartUpload di bucket privat, bukan bucket publik.
+        $create = $this->calls('CreateMultipartUpload')[0][1];
+        $this->assertSame('private-bucket', $create['Bucket']);
+        $this->assertSame($video->tmp_key, $create['Key']);
+
+        // Hanya UploadPart: PUT, satu kunci, umur <= upload_ttl.
+        $parts = $res->json('parts');
+        $this->assertCount(1, $parts);
+        $this->assertSame(1, $parts[0]['part']);
+        $this->assertStringContainsString('partNumber=1', $parts[0]['url']);
+        $this->assertStringContainsString('uploadId=up-1', $parts[0]['url']);
+        $this->assertStringContainsString('/private-bucket/'.$video->tmp_key, $parts[0]['url']);
+        $signed = $this->s3Calls[1];
+        $this->assertSame('UploadPart', $signed[0]);
+        $this->assertLessThanOrEqual(now()->getTimestamp() + config('media.video.upload_ttl'), $signed[1]['expires']);
+        $this->assertGreaterThan(now()->getTimestamp(), $signed[1]['expires']);
+
+        // Respons tidak membocorkan kunci/ID unggahan, dan tidak pernah ada tautan GET.
+        $json = $res->json();
+        $this->assertArrayNotHasKey('tmp_key', $json);
+        $this->assertArrayNotHasKey('upload_id', $json);
+        $this->assertArrayNotHasKey('s3_upload_id', $json);
+        $this->assertSame([], $this->calls('GetObject'));
+    }
+
+    public function test_start_splits_file_into_16mb_parts(): void
+    {
+        $this->fakeS3();
+        $bytes = 40 * 1024 * 1024 + 5;
+        $res = $this->startEdit(['bytes' => $bytes])->assertCreated();
+
+        $this->assertSame(16 * 1024 * 1024, $res->json('part_size'));
+        $this->assertSame(3, $res->json('part_count'));
+        $this->assertSame([1, 2, 3], array_column($res->json('parts'), 'part'));
+        $this->assertCount(3, $this->calls('UploadPart'));
+    }
+
+    public function test_start_ignores_client_supplied_key(): void
+    {
+        $this->fakeS3();
+        $res = $this->startEdit(['key' => 'videos/evil.mp4', 'tmp_key' => '../../etc/passwd', 'poster_key' => 'x.jpg'])->assertCreated();
+
+        $video = VendorVideo::findOrFail($res->json('id'));
+        $this->assertMatchesRegularExpression('#^videos/tmp/[0-9a-f-]{36}\.mp4$#', $video->tmp_key);
+        $this->assertNull($video->key);
+        $this->assertNull($video->poster_key);
+        $this->assertNotSame('videos/evil.mp4', $this->calls('CreateMultipartUpload')[0][1]['Key']);
+    }
+
+    public function test_start_rejects_unsupported_mime_and_oversize(): void
+    {
+        $this->fakeS3();
+
+        $this->startEdit(['mime' => 'video/x-msvideo'])->assertStatus(422)->assertJsonPath('message', 'Format video tidak didukung. Pakai MP4, MOV, atau WebM.');
+        $this->startEdit(['bytes' => config('media.video.max_bytes') + 1])->assertStatus(422)
+            ->assertJsonPath('message', 'File lebih dari 500 MB.');
+        $this->startEdit(['duration_s' => 181])->assertStatus(422)->assertJsonPath('message', 'Durasi video lebih dari 180 detik.');
+        $this->startEdit(['bytes' => 0])->assertStatus(422);
+
+        $this->assertSame(0, VendorVideo::count());
+        $this->assertSame([], $this->calls('CreateMultipartUpload'));
+    }
+
+    public function test_start_accepts_mp4_mov_webm_only(): void
+    {
+        $this->fakeS3();
+        $this->startEdit(['mime' => 'video/mp4'])->assertCreated();
+        $this->startEdit(['mime' => 'video/quicktime'])->assertCreated();
+        $this->startEdit(['mime' => 'video/webm'])->assertCreated();
+        $this->assertSame(['mp4', 'mov', 'webm'], array_map(fn ($v) => pathinfo($v->tmp_key, PATHINFO_EXTENSION), VendorVideo::orderBy('id')->get()->all()));
+    }
+
+    public function test_start_requires_admin_and_valid_payload(): void
+    {
+        $this->fakeS3();
+
+        auth()->logout();
+        $this->startEdit()->assertStatus(401);
+        $this->postJson('/admin/videos/start', [])->assertStatus(401);
+
+        $this->actingAs($this->admin);
+        $this->postJson('/admin/videos/start', ['mime' => 'video/mp4', 'bytes' => 1000])->assertStatus(422)->assertJsonValidationErrors(['vendor_id', 'upload_token']);
+        $this->postJson('/admin/videos/start', ['vendor_id' => 999999, 'mime' => 'video/mp4', 'bytes' => 1000])->assertStatus(422)->assertJsonValidationErrors('vendor_id');
+        $this->postJson('/admin/videos/start', ['upload_token' => 'not-a-uuid', 'mime' => 'video/mp4', 'bytes' => 1000])->assertStatus(422)->assertJsonValidationErrors('upload_token');
+        $this->assertSame(0, VendorVideo::count());
+    }
+
+    public function test_start_is_rate_limited_per_admin(): void
+    {
+        $this->fakeS3();
+        $limit = 20;   // VendorVideoController::START_LIMIT
+        for ($i = 0; $i < $limit; $i++) {
+            // Tiap formulir punya token sendiri: batas jumlah video per vendor tidak ikut terpakai.
+            $this->startCreate((string) Str::uuid())->assertCreated();
+        }
+        $this->startCreate((string) Str::uuid())->assertStatus(429)->assertHeader('Retry-After')
+            ->assertJsonPath('message', 'Terlalu banyak unggahan dimulai. Coba lagi sebentar lagi.');
+        $this->assertSame(0, VendorVideo::where('upload_token', 'x')->count());
+
+        // Admin lain tidak ikut kena.
+        $this->actingAs(User::factory()->create());
+        $this->startCreate((string) Str::uuid())->assertCreated();
+    }
+
+    // ---- batas jumlah -------------------------------------------------------
+
+    public function test_count_limit_blocks_fourth_video_server_side(): void
+    {
+        $this->fakeS3();
+        for ($i = 0; $i < 3; $i++) {
+            $this->startEdit()->assertCreated();
+        }
+        $this->startEdit()->assertStatus(422)->assertJsonPath('message', 'Maksimal 3 video per vendor.');
+        $this->assertSame(3, $this->vendor->videos()->count());
+        $this->assertCount(3, $this->calls('CreateMultipartUpload'));
+    }
+
+    public function test_count_limit_counts_processing_and_ready_and_failed_do_not_count(): void
+    {
+        $this->fakeS3();
+        $this->vendor->videos()->create(['status' => VendorVideo::READY, 'tmp_key' => 'videos/tmp/a.mp4']);
+        $this->vendor->videos()->create(['status' => VendorVideo::PROCESSING, 'tmp_key' => 'videos/tmp/b.mp4']);
+        $this->vendor->videos()->create(['status' => VendorVideo::FAILED, 'tmp_key' => 'videos/tmp/c.mp4']);
+
+        $this->startEdit()->assertCreated();
+        $this->startEdit()->assertStatus(422)->assertJsonPath('message', 'Maksimal 3 video per vendor.');
+    }
+
+    public function test_count_limit_is_enforced_inside_the_transaction_before_create_multipart(): void
+    {
+        // Hitungan diambil di dalam transaksi setelah kunci baris induk diperoleh. Buktinya di sini:
+        // (1) saat sudah penuh, CreateMultipartUpload tidak pernah dipanggil; (2) CreateMultipartUpload
+        // yang gagal tidak meninggalkan baris; (3) saat permintaan sedang berjalan dan permintaan lain
+        // menyerobot baris (disisipkan di tengah transaksi), baris si penyela ikut dibatalkan bersama
+        // transaksi yang gagal — tidak pernah ada baris ke-4 yang tersimpan.
+        $this->fakeS3();
+        $this->startEdit()->assertCreated();
+        $this->startEdit()->assertCreated();
+        $before = count($this->calls('CreateMultipartUpload'));
+
+        $this->fakeS3(['createMultipartUpload' => function (array $args) {
+            $this->s3Calls[] = ['CreateMultipartUpload', $args];
+            // Permintaan lain menang duluan dan menyimpan video ke-3.
+            VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::READY, 'tmp_key' => 'videos/tmp/won.mp4']);
+
+            throw new \RuntimeException('R2 down');
+        }]);
+        try {
+            VendorVideoUploads::start($this->vendor, 'video/mp4', 1024);
+            $this->fail('CreateMultipartUpload gagal seharusnya melempar.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('R2 down', $e->getMessage());
+        }
+        $this->assertSame($before + 1, count($this->calls('CreateMultipartUpload')));
+        // Transaksi di-rollback: baris si penyela tidak ikut tersimpan, tidak ada baris ke-4.
+        $this->assertSame(2, $this->vendor->videos()->count());
+
+        // Sekarang isi sampai penuh; panggilan berikutnya ditolak SEBELUM CreateMultipartUpload.
+        $this->fakeS3();
+        $this->startEdit()->assertCreated();
+        $full = count($this->calls('CreateMultipartUpload'));
+        $this->startEdit()->assertStatus(422)->assertJsonPath('message', 'Maksimal 3 video per vendor.');
+        $this->assertSame($full, count($this->calls('CreateMultipartUpload')));
+    }
+
+    public function test_s3_client_is_resolved_from_the_private_disk(): void
+    {
+        // Disk r2_private asli (Illuminate AwsS3V3Adapter): klien S3 diambil dari disk, bucket privat.
+        config(['filesystems.disks.r2_private.driver' => 's3']);
+        Storage::forgetDisk('r2_private');
+        VendorVideoUploads::fakeClient(null);
+
+        $this->assertInstanceOf(S3ClientInterface::class, VendorVideoUploads::client());
+        $this->assertSame('private-bucket', VendorVideoUploads::bucket());
+        $this->assertInstanceOf(\Aws\S3\S3Client::class, VendorVideoUploads::client());
+
+        // Disk non-S3 (driver lokal) → null, bukan error; klien palsu (self::$client) tetap dipakai client().
+        config(['filesystems.disks.r2_private.driver' => 'local', 'filesystems.disks.r2_private.root' => sys_get_temp_dir()]);
+        Storage::forgetDisk('r2_private');
+        $this->assertNull(VendorVideoUploads::clientOrNull(Storage::disk('r2_private')));
+    }
+
+    public function test_count_limit_for_create_page_is_per_upload_token(): void
+    {
+        $this->fakeS3();
+        $a = (string) Str::uuid();
+        $b = (string) Str::uuid();
+        for ($i = 0; $i < 3; $i++) {
+            $this->startCreate($a)->assertCreated();
+        }
+        $this->startCreate($a)->assertStatus(422)->assertJsonPath('message', 'Maksimal 3 video per vendor.');
+        $this->startCreate($b)->assertCreated();
+        $this->assertSame(3, VendorVideo::where('upload_token', $a)->count());
+        $this->assertSame(1, VendorVideo::where('upload_token', $b)->count());
+    }
+
+    // ---- complete -----------------------------------------------------------
+
+    public function test_complete_finalises_checks_size_marks_processing_and_dispatches_job(): void
+    {
+        $this->fakeS3();
+        $this->headBytes = 3 * 1024 * 1024 + 99;
+        $id = $this->startEdit()->assertCreated()->json('id');
+
+        $res = $this->complete($id, [['part' => 1, 'etag' => '"etag-1"']]);
+
+        $res->assertOk()->assertJsonPath('id', $id)->assertJsonPath('status', VendorVideo::PROCESSING)->assertJsonPath('status_label', 'Memproses');
+
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame(VendorVideo::PROCESSING, $video->status);
+        $this->assertSame(3 * 1024 * 1024 + 99, $video->bytes);
+        $this->assertNull($video->error);
+
+        $complete = $this->calls('CompleteMultipartUpload')[0][1];
+        $this->assertSame('private-bucket', $complete['Bucket']);
+        $this->assertSame($video->tmp_key, $complete['Key']);
+        $this->assertSame('up-1', $complete['UploadId']);
+        $this->assertSame([['PartNumber' => 1, 'ETag' => '"etag-1"']], $complete['MultipartUpload']['Parts']);
+
+        $head = $this->calls('HeadObject')[0][1];
+        $this->assertSame($video->tmp_key, $head['Key']);
+
+        Queue::assertPushed(ProcessVendorVideo::class, 1);
+        Queue::assertPushedOn('video', ProcessVendorVideo::class);
+        Queue::assertPushed(ProcessVendorVideo::class, fn (ProcessVendorVideo $job) => $job->video->is($video));
+    }
+
+    public function test_complete_sorts_parts_and_does_not_repeat_s3_on_retry(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit(['bytes' => 20 * 1024 * 1024])->assertCreated()->json('id');
+
+        $this->complete($id, [['part' => 2, 'etag' => '"two"'], ['part' => 1, 'etag' => '"one"']])->assertOk();
+        $this->complete($id, [['part' => 2, 'etag' => '"two"'], ['part' => 1, 'etag' => '"one"']])->assertOk()->assertJsonPath('status', VendorVideo::PROCESSING);
+
+        $this->assertSame([['PartNumber' => 1, 'ETag' => '"one"'], ['PartNumber' => 2, 'ETag' => '"two"']], $this->calls('CompleteMultipartUpload')[0][1]['MultipartUpload']['Parts']);
+        $this->assertCount(1, $this->calls('CompleteMultipartUpload'));
+        Queue::assertPushed(ProcessVendorVideo::class, 1);
+    }
+
+    public function test_complete_rejects_oversize_object_deletes_it_and_marks_failed(): void
+    {
+        $this->fakeS3();
+        $this->headBytes = config('media.video.max_bytes') + 1;
+        $id = $this->startEdit()->assertCreated()->json('id');
+
+        $this->complete($id)->assertStatus(422)->assertJsonPath('message', 'File lebih dari 500 MB.');
+
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame(VendorVideo::FAILED, $video->status);
+        $this->assertSame('File lebih dari 500 MB', $video->error);
+        $this->assertSame($video->tmp_key, $this->calls('DeleteObject')[0][1]['Key']);
+        $this->assertSame('private-bucket', $this->calls('DeleteObject')[0][1]['Bucket']);
+        Queue::assertNotPushed(ProcessVendorVideo::class);
+    }
+
+    public function test_complete_accepts_object_exactly_at_limit(): void
+    {
+        $this->fakeS3();
+        $this->headBytes = config('media.video.max_bytes');
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->complete($id)->assertOk()->assertJsonPath('status', VendorVideo::PROCESSING);
+    }
+
+    public function test_complete_s3_failure_marks_failed(): void
+    {
+        $this->fakeS3(['completeMultipartUpload' => function (array $args) {
+            $this->s3Calls[] = ['CompleteMultipartUpload', $args];
+
+            throw new \RuntimeException('R2 down');
+        }]);
+        $id = $this->startEdit()->assertCreated()->json('id');
+
+        $this->complete($id)->assertStatus(422)->assertJsonPath('message', 'Unggahan gagal diselesaikan. Coba unggah ulang.');
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame(VendorVideo::FAILED, $video->status);
+        $this->assertSame('Unggahan gagal diselesaikan. Coba unggah ulang.', $video->error);
+        $this->assertCount(1, $this->calls('DeleteObject'));
+        Queue::assertNotPushed(ProcessVendorVideo::class);
+    }
+
+    public function test_complete_requires_parts(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->postJson("/admin/videos/{$id}/complete", [])->assertStatus(422)->assertJsonValidationErrors('parts');
+        $this->postJson("/admin/videos/{$id}/complete", ['parts' => [['part' => 0, 'etag' => 'x']]])->assertStatus(422);
+        $this->postJson("/admin/videos/{$id}/complete", ['parts' => [['part' => 1]]])->assertStatus(422);
+        $this->assertSame(VendorVideo::UPLOADING, VendorVideo::find($id)->status);
+    }
+
+    // ---- abort ----------------------------------------------------------------
+
+    public function test_abort_aborts_multipart_and_deletes_row(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $video = VendorVideo::findOrFail($id);
+
+        $this->postJson("/admin/videos/{$id}/abort")->assertOk()->assertJsonPath('ok', true);
+
+        $this->assertNull(VendorVideo::find($id));
+        $abort = $this->calls('AbortMultipartUpload')[0][1];
+        $this->assertSame(['Bucket' => 'private-bucket', 'Key' => $video->tmp_key, 'UploadId' => 'up-1'], $abort);
+    }
+
+    public function test_abort_is_refused_after_upload_completed(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->complete($id)->assertOk();
+
+        $this->postJson("/admin/videos/{$id}/abort")->assertStatus(409);
+        $this->assertNotNull(VendorVideo::find($id));
+        $this->assertSame([], $this->calls('AbortMultipartUpload'));
+    }
+
+    // ---- otorisasi per baris ----------------------------------------------------
+
+    public function test_video_endpoints_require_authentication(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit()->assertCreated()->json('id');
+        auth()->logout();
+
+        $this->complete($id)->assertStatus(401);
+        $this->postJson("/admin/videos/{$id}/abort")->assertStatus(401);
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]])->assertStatus(401);
+        $this->patchJson("/admin/videos/{$id}/caption", ['caption' => 'x'])->assertStatus(401);
+        $this->postJson("/admin/videos/{$id}/move", ['direction' => 'up'])->assertStatus(401);
+        $this->deleteJson("/admin/videos/{$id}")->assertStatus(401);
+
+        $video = VendorVideo::find($id);
+        $this->assertSame(VendorVideo::UPLOADING, $video->status);
+        $this->assertNull($video->caption);
+    }
+
+    public function test_create_page_rows_require_the_same_upload_token(): void
+    {
+        $this->fakeS3();
+        $token = (string) Str::uuid();
+        $id = $this->startCreate($token)->assertCreated()->json('id');
+
+        // Tanpa token / token formulir lain: ditolak, tidak ada yang berubah.
+        $this->complete($id)->assertStatus(403);
+        $this->complete($id, null, ['X-Upload-Token' => (string) Str::uuid()])->assertStatus(403);
+        $this->postJson("/admin/videos/{$id}/abort")->assertStatus(403);
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => (string) Str::uuid()])->assertStatus(403);
+        $this->patchJson("/admin/videos/{$id}/caption", ['caption' => 'x'])->assertStatus(403);
+        $this->deleteJson("/admin/videos/{$id}")->assertStatus(403);
+        $this->assertSame(VendorVideo::UPLOADING, VendorVideo::find($id)->status);
+        $this->assertSame([], $this->calls('CompleteMultipartUpload'));
+
+        // Token yang benar (dari formulir): boleh.
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => $token])
+            ->assertOk()->assertJsonPath('status', VendorVideo::PROCESSING);
+    }
+
+    public function test_vendor_rows_do_not_need_upload_token(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->complete($id)->assertOk();
+        $this->patchJson("/admin/videos/{$id}/caption", ['caption' => 'ok'])->assertOk();
+    }
+
+    public function test_video_endpoints_are_in_web_middleware_with_auth_and_csrf(): void
+    {
+        foreach (['admin.videos.start', 'admin.videos.complete', 'admin.videos.abort', 'admin.videos.attach',
+            'admin.videos.caption', 'admin.videos.move', 'admin.videos.destroy'] as $name) {
+            $route = app('router')->getRoutes()->getByName($name);
+            $this->assertNotNull($route, $name);
+            $middleware = app('router')->gatherRouteMiddleware($route);
+            $aliases = app('router')->getMiddleware();
+            $resolved = array_map(fn ($m) => $aliases[$m] ?? $m, $middleware);
+            $this->assertContains(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, $resolved, $name);
+            $this->assertContains(\Illuminate\Auth\Middleware\Authenticate::class, $resolved, $name);
+            $this->assertContains(\Illuminate\Routing\Middleware\SubstituteBindings::class, $resolved, $name);
+        }
+    }
+
+    // ---- halaman create: attach -----------------------------------------------------
+
+    public function test_create_flow_uploads_with_token_then_attach_on_create(): void
+    {
+        $this->fakeS3();
+        $token = (string) Str::uuid();
+        $start = $this->startCreate($token)->assertCreated();
+        $id = $start->json('id');
+        $this->assertNull(VendorVideo::find($id)->vendor_id);
+        $this->assertSame($token, VendorVideo::find($id)->upload_token);
+
+        // Attach (finish) di halaman create: status processing, tapi job BELUM dikirim (belum ada vendor).
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => $token])
+            ->assertOk()->assertJsonPath('status', VendorVideo::PROCESSING);
+        $video = VendorVideo::findOrFail($id);
+        $this->assertNull($video->vendor_id);
+        $this->assertSame(VendorVideo::PROCESSING, $video->status);
+        $this->assertSame(3 * 1024 * 1024 + 100, $video->bytes);
+        Queue::assertNotPushed(ProcessVendorVideo::class);
+
+        // Saat vendor dibuat lewat Livewire, video ditautkan dan job dikirim.
+        $this->createVendorViaForm($token);
+
+        $vendor = Vendor::where('slug', 'pendopo-cipete')->sole();
+        $video->refresh();
+        $this->assertSame($vendor->id, $video->vendor_id);
+        $this->assertNull($video->upload_token);
+        $this->assertSame(0, $video->sort);
+        Queue::assertPushed(ProcessVendorVideo::class, 1);
+        Queue::assertPushed(ProcessVendorVideo::class, fn (ProcessVendorVideo $job) => $job->video->is($video));
+        Queue::assertPushedOn('video', ProcessVendorVideo::class);
+    }
+
+    public function test_create_does_not_touch_other_tokens(): void
+    {
+        $this->fakeS3();
+        $mine = (string) Str::uuid();
+        $other = (string) Str::uuid();
+        $id = $this->startCreate($mine)->assertCreated()->json('id');
+        $otherId = $this->startCreate($other)->assertCreated()->json('id');
+        // $other selesai diunggah (processing), $id sengaja masih uploading.
+        $this->postJson("/admin/videos/{$otherId}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => $other])->assertOk();
+
+        // Formulir ini membuat vendor dengan token $mine; baris token lain tidak ikut.
+        $this->createVendorViaForm($mine);
+        $vendor = Vendor::where('slug', 'pendopo-cipete')->sole();
+
+        $this->assertNull(VendorVideo::find($id)->vendor_id, 'baris token lain tidak ikut tertaut oleh formulir ini');
+        $this->assertNull(VendorVideo::find($otherId)->vendor_id, 'baris token formulir lain tidak ikut tertaut');
+        Queue::assertNotPushed(ProcessVendorVideo::class);
+
+        // Token milik formulir ini yang sudah selesai diunggah: tertaut dan job dikirim.
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => $mine])->assertOk();
+        $this->assertSame(1, VendorVideoUploads::attachToVendor($vendor, $mine));
+        $this->assertSame($vendor->id, VendorVideo::find($id)->vendor_id);
+        $this->assertSame($id, $vendor->videos()->first()->id);
+        Queue::assertPushed(ProcessVendorVideo::class, 1);
+        Queue::assertPushed(ProcessVendorVideo::class, fn (ProcessVendorVideo $job) => $job->video->id === $id);
+        $this->assertNull(VendorVideo::find($otherId)->vendor_id);
+    }
+
+    public function test_create_without_videos_creates_no_videos(): void
+    {
+        $this->fakeS3();
+        $this->createVendorViaForm((string) Str::uuid());
+        $vendor = Vendor::where('slug', 'pendopo-cipete')->sole();
+        $this->assertCount(0, $vendor->videos);
+        Queue::assertNotPushed(ProcessVendorVideo::class);
+    }
+
+    public function test_attach_refuses_rows_already_owned_by_a_vendor(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]])
+            ->assertStatus(409);
+        $this->assertSame(VendorVideo::UPLOADING, VendorVideo::find($id)->status);
+    }
+
+    public function test_create_page_view_renders_with_upload_token_and_pending_videos(): void
+    {
+        $this->fakeS3();
+        // Token formulir create (dibuat saat mount) terlihat di markup; video yang selesai diunggah
+        // dengan token itu (belum tertaut) masuk daftar pending halaman create.
+        $component = Livewire::test(CreateVendor::class);
+        $own = $component->get('uploadToken');
+        $this->assertMatchesRegularExpression('/^[0-9a-f-]{36}$/', $own, 'formulir create punya upload_token sendiri');
+
+        $id = $this->startCreate($own)->assertCreated()->json('id');
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => $own])->assertOk();
+        $html = $component->html();
+
+        $this->assertStringContainsString('data-mode="create"', $html);
+        $this->assertStringContainsString('vendorVideos(', $html);
+        $this->assertStringContainsString($own, $html);
+        $this->assertStringContainsString('Tambah video', $html);
+        $this->assertStringContainsString('video/mp4,video/quicktime,video/webm', $html);
+        $this->assertStringContainsString('Tunggu unggahan video selesai', $html);
+        // Baris pending untuk token formulir ini ada di data existing komponen.
+        $this->assertContains($id, array_column($component->instance()->pendingVideos(), 'id'));
+    }
+
+    // ---- caption, delete, move ---------------------------------------------------------
+
+    public function test_caption_is_saved_and_limited(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->complete($id)->assertOk();
+
+        $this->patchJson("/admin/videos/{$id}/caption", ['caption' => '  Suasana resepsi  '])->assertOk()->assertJsonPath('caption', 'Suasana resepsi');
+        $this->assertSame('Suasana resepsi', VendorVideo::find($id)->caption);
+
+        $this->patchJson("/admin/videos/{$id}/caption", ['caption' => str_repeat('a', 161)])->assertStatus(422);
+        $this->patchJson("/admin/videos/{$id}/caption", ['caption' => ''])->assertOk()->assertJsonPath('caption', null);
+    }
+
+    public function test_delete_is_allowed_while_processing_and_deletes_objects(): void
+    {
+        $this->fakeS3();
+        $this->headBytes = 3 * 1024 * 1024;
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->complete($id)->assertOk();
+        $video = VendorVideo::findOrFail($id);
+        $video->forceFill(['key' => 'videos/'.$this->vendor->id.'/final.mp4', 'poster_key' => 'videos/'.$this->vendor->id.'/poster.jpg'])->save();
+        $this->assertSame(VendorVideo::PROCESSING, $video->status);
+
+        // Disk r2_private palsu (Storage::fake): objek ada sebelum dihapus, hilang setelahnya,
+        // dan hanya kunci milik baris ini yang dihapus dari bucket privat.
+        foreach ($video->objectKeys() as $key) {
+            Storage::disk('r2_private')->put($key, 'x');
+        }
+        Storage::disk('r2_private')->put('videos/'.$this->vendor->id.'/lain.mp4', 'jangan dihapus');
+
+        $this->deleteJson("/admin/videos/{$id}")->assertOk()->assertJsonPath('ok', true);
+
+        $this->assertNull(VendorVideo::find($id));
+        foreach ($video->objectKeys() as $key) {
+            Storage::disk('r2_private')->assertMissing($key);
+        }
+        Storage::disk('r2_private')->assertExists('videos/'.$this->vendor->id.'/lain.mp4');
+    }
+
+    public function test_delete_of_uploading_row_aborts_multipart_first(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->deleteJson("/admin/videos/{$id}")->assertOk();
+        $this->assertCount(1, $this->calls('AbortMultipartUpload'));
+        $this->assertNull(VendorVideo::find($id));
+    }
+
+    public function test_move_reorders_within_vendor_only(): void
+    {
+        $this->fakeS3();
+        $a = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::READY, 'sort' => 0, 'tmp_key' => 'videos/tmp/a.mp4']);
+        $b = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::READY, 'sort' => 1, 'tmp_key' => 'videos/tmp/b.mp4']);
+        $c = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::READY, 'sort' => 2, 'tmp_key' => 'videos/tmp/c.mp4']);
+        $otherVendor = Vendor::where('id', '!=', $this->vendor->id)->first();
+        $x = VendorVideo::create(['vendor_id' => $otherVendor->id, 'status' => VendorVideo::READY, 'sort' => 0, 'tmp_key' => 'videos/tmp/x.mp4']);
+
+        $this->postJson("/admin/videos/{$c->id}/move", ['direction' => 'up'])->assertOk()->assertJsonPath('ids', [$a->id, $c->id, $b->id]);
+        $this->assertSame([$a->id, $c->id, $b->id], $this->vendor->videos()->pluck('id')->all());
+
+        $this->postJson("/admin/videos/{$a->id}/move", ['direction' => 'up'])->assertOk();
+        $this->postJson("/admin/videos/{$b->id}/move", ['direction' => 'down'])->assertOk();
+        $this->assertSame([$a->id, $c->id, $b->id], $this->vendor->videos()->pluck('id')->all());
+
+        $this->postJson("/admin/videos/{$x->id}/move", ['direction' => 'up'])->assertOk();
+        $this->assertSame([$x->id], $otherVendor->videos()->pluck('id')->all());
+        $this->postJson("/admin/videos/{$c->id}/move", ['direction' => 'sideways'])->assertStatus(422);
+    }
+
+    // ---- halaman edit: daftar video ---------------------------------------------------
+
+    public function test_edit_page_lists_videos_with_status_and_caption(): void
+    {
+        $this->fakeS3();
+        $processing = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::PROCESSING, 'tmp_key' => 'videos/tmp/x.mp4', 'sort' => 0]);
+        $ready = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::READY, 'tmp_key' => 'videos/tmp/y.mp4', 'key' => 'videos/104/y.mp4', 'poster_key' => 'videos/104/y.jpg', 'caption' => 'Resepsi malam', 'sort' => 1]);
+        $failed = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::FAILED, 'error' => 'File lebih dari 500 MB', 'tmp_key' => 'videos/tmp/z.mp4', 'sort' => 2]);
+
+        $component = Livewire::test(EditVendor::class, ['record' => $this->vendor->id]);
+        $html = $component->html();
+        $this->assertStringContainsString('data-mode="edit"', $html);
+        $this->assertStringContainsString('vendorVideos(', $html);
+        $this->assertStringContainsString('data-testid="video-busy"', $html);
+        $this->assertStringContainsString('Resepsi malam', $html);
+        $this->assertStringContainsString('File lebih dari 500 MB', $html);
+
+        $rows = $component->instance()->videos();
+        $this->assertSame([$processing->id, $ready->id, $failed->id], array_column($rows, 'id'));
+        $this->assertSame(['Memproses', 'Siap', 'Gagal'], array_column($rows, 'status_label'));
+    }
+
+    public function test_saving_the_vendor_form_does_not_touch_videos(): void
+    {
+        $this->fakeS3();
+        $video = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::PROCESSING, 'tmp_key' => 'videos/tmp/x.mp4', 'caption' => 'lama', 'sort' => 0]);
+
+        Livewire::test(EditVendor::class, ['record' => $this->vendor->id])
+            ->fillForm(['price' => '46.000.000'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $video->refresh();
+        $this->assertSame('lama', $video->caption);
+        $this->assertSame(VendorVideo::PROCESSING, $video->status);
+    }
+
+    public function test_process_job_is_a_stub_on_the_video_queue(): void
+    {
+        $video = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::PROCESSING, 'tmp_key' => 'videos/tmp/x.mp4']);
+        $job = new ProcessVendorVideo($video);
+
+        $this->assertSame('video', $job->queue);
+        $job->handle();   // V3 stub: tidak melakukan apa-apa, tidak melempar
+        $this->assertSame(VendorVideo::PROCESSING, $video->fresh()->status);
+    }
+
+    // ---- penjaga: tidak ada jalur ke tautan GET di V2 ----------------------------------
+
+    public function test_upload_service_only_uses_multipart_put_calls(): void
+    {
+        $this->fakeS3();
+        $res = $this->startEdit();
+        foreach ($this->s3Calls as [$name, $args]) {
+            $this->assertContains($name, ['CreateMultipartUpload', 'UploadPart'], 'hanya Create + sign UploadPart saat mulai');
+            $this->assertSame('private-bucket', $args['Bucket']);
+        }
+        foreach ($res->json('parts') as $part) {
+            $this->assertStringContainsString('X-Amz-Signature=', $part['url']);
+            $this->assertStringNotContainsString('response-content-disposition', $part['url']);
+            $this->assertStringNotContainsString('X-Amz-Expires=0', $part['url']);
+        }
+    }
+}
