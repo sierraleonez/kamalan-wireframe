@@ -4,7 +4,7 @@
 <footer>
   <x-ribbon />
   <div class="shell">
-    <div class="brand"><img class="mark" src="/brand/kamalan-mark-light.png" width="38" height="38" alt="" loading="lazy"><span><em>Kamalan</em><small>EVENT HUB</small></span></div>
+    <div class="brand"><img class="mark flogo" src="/brand/kamalan-logo-light.webp" width="461" height="168" alt="Kamalan Event Hub" loading="lazy" decoding="async"></div>
     <p>Venue, catering, EO, dan hiburan di Jabodetabek.</p>
     <div class="fcols">
       @if ($home)

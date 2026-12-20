@@ -39,7 +39,7 @@ class SiteTest extends TestCase
     #[DataProvider('routes')]
     public function test_route_renders(string $path, string $h1): void
     {
-        $this->get($path)->assertOk()->assertSee($h1, false)->assertSee('<em>Kamalan</em>', false);
+        $this->get($path)->assertOk()->assertSee($h1, false)->assertSee('<img class="mark flogo" src="/brand/kamalan-logo-light.webp"', false);
     }
 
     public function test_home_follows_the_approved_page(): void

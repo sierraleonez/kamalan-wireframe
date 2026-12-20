@@ -649,8 +649,9 @@ footer{margin-top:56px;background:var(--navy);color:rgba(255,255,255,.72);paddin
 :root[data-theme="dark"] footer{background:#011531}
 :root:not([data-theme="light"]) footer{@media (prefers-color-scheme: dark){background:#011531}}
 footer .shell{position:relative;z-index:2}
-footer .brand{color:#fff;margin-bottom:18px}
-footer .brand small{color:rgba(255,255,255,.55)}
+footer .brand{margin-bottom:18px}
+footer .flogo{width:auto;height:44px;max-width:100%;aspect-ratio:auto 461/168}
+footer .brand .flogo{width:auto;height:44px}
 footer p{color:rgba(255,255,255,.66);max-width:44ch;font-size:14.5px}
 .fcols{display:grid;gap:30px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-top:34px}
 .fcols h5{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:rgba(255,255,255,.5);margin:0 0 12px;font-weight:500}
