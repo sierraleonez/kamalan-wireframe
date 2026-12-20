@@ -143,7 +143,7 @@ body.page-soon>.theme-btn{margin:calc(env(safe-area-inset-top,0px) + 14px) var(-
 @media(max-width:439px){
   .nav-in{gap:8px}
   .wishlist{font-size:0;gap:2px;padding:0 5px;height:32px;justify-content:center}
-  .wishlist::before{content:"♡";font-size:15px;line-height:1;font-weight:400;color:var(--text-2)}
+  .wishlist::before{content:"♡" / "";font-size:15px;line-height:1;font-weight:400;color:var(--text-2)}
   .wishlist b{min-width:16px;height:16px;padding:0 4px;font-size:10px}
 }
 @media(max-width:399px){.brand-logo .logo-pair img{height:36px}}
