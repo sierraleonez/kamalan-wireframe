@@ -22,7 +22,7 @@ return [
         'max_per_vendor' => 3,                   // video siap per vendor
         'max_seconds' => 180,                    // 3 menit
         'max_bytes' => 500 * 1024 * 1024,        // 500 MB
-        'height' => 720,                         // hasil konversi: 720p H.264 (V3)
+        'height' => 720,                         // hasil konversi: 720p = sisi terpendek ≤ 720 (V3)
         'upload_ttl' => 15 * 60,                 // detik; umur tautan unggah bertanda tangan (V2)
         'part_size' => 16 * 1024 * 1024,         // unggahan per bagian (V2, multipart); S3: 5 MB–5 GB
         'max_parts' => 100,                      // batas jumlah bagian satu unggahan multipart
@@ -44,7 +44,7 @@ return [
         'crf' => 23,                             // libx264 -crf
         'audio_bitrate' => '128k',               // -c:a aac -b:a
         'poster_seconds' => 1,                   // frame sampul; 0 kalau video lebih pendek
-        'poster_max_width' => 1280,              // lebar maksimum sampul WebP
+        'poster_max_width' => 1280,              // lebar maksimum sampul WebP (potret: sisi terpanjang juga)
         'job_timeout' => 1200,                   // harus < worker --timeout (1500)
         'job_tries' => 3,
         'job_backoff' => [30, 120],              // jeda (detik) sebelum percobaan ke-2 dan ke-3

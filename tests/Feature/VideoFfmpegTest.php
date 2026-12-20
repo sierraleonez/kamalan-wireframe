@@ -97,23 +97,24 @@ class VideoFfmpegTest extends TestCase
         $this->assertTrue(is_executable($prefix[0]), 'biner nice harus ada');
     }
 
-    public function test_output_size_rule_caps_the_longest_side_at_720_with_even_dimensions(): void
+    public function test_output_size_rule_caps_the_shorter_side_at_720_with_even_dimensions(): void
     {
         $cases = [
             // [lebar sumber, tinggi sumber, lebar harapan, tinggi harapan]
-            [1920, 1080, 1280, 720],     // lanskap 16:9 → tinggi 720
+            [1920, 1080, 1280, 720],     // lanskap 16:9 → sisi terpendek (tinggi) 720
             [3840, 2160, 1280, 720],     // 4K 16:9 → tinggi 720
             [1440, 1080, 960, 720],      // 4:3 → tinggi 720
             [1280, 720, 1280, 720],      // sudah pas (tidak diubah)
             [640, 360, 640, 360],        // ≤ 720 tidak diperbesar
             [642, 361, 640, 360],        // tinggi ganjil diturunkan 1 px; lebar ikut rasio (genap ke bawah)
-            [1080, 1920, 404, 720],      // potret 9:16 → tinggi 720, lebar 405 → genap ke bawah 404
-            [720, 1280, 404, 720],       // potret 9:16 lebih kecil
-            [1080, 1350, 576, 720],      // potret 4:5 → 576×720
+            [1080, 1920, 720, 1280],     // potret 9:16 → sisi terpendek (lebar) 720, tinggi 1280
+            [720, 1280, 720, 1280],      // potret 9:16 sudah pas (tidak diubah)
+            [1080, 1350, 720, 900],      // potret 4:5 → 720×900
             [720, 720, 720, 720],        // persegi sudah pas
             [1080, 1080, 720, 720],      // persegi > 720 → 720×720
             [1280, 721, 1278, 720],      // tinggi 721 → 720, lebar ikut rasio (genap)
-            [701, 1280, 394, 720],       // ganjil: 701·720/1280 = 394.3 → 394
+            [721, 1280, 720, 1278],      // potret tinggi 721 → lebar 720, tinggi ikut rasio (genap)
+            [701, 1280, 700, 1278],      // potret ganjil: lebar 701 → 700 (genap ke bawah), tinggi ikut rasio
         ];
 
         foreach ($cases as [$sw, $sh, $ew, $eh]) {
@@ -121,9 +122,10 @@ class VideoFfmpegTest extends TestCase
             $this->assertSame([$ew, $eh], [$w, $h], "ukuran {$sw}x{$sh}");
             $this->assertSame(0, $w % 2, 'lebar harus genap');
             $this->assertSame(0, $h % 2, 'tinggi harus genap');
-            $this->assertLessThanOrEqual(720, $h, 'tinggi hasil selalu ≤ 720 (lanskap & potret)');
+            $this->assertLessThanOrEqual(720, min($w, $h), 'sisi terpendek hasil selalu ≤ 720');
             $this->assertLessThanOrEqual($sw, $w, 'lebar tidak pernah diperbesar');
-            // Rasio dipertahankan dalam toleransi pembulatan genap (< 1 px per sisi).
+            $this->assertLessThanOrEqual($sh, $h, 'tinggi tidak pernah diperbesar');
+            // Rasio dipertahankan dalam toleransi pembulatan genap (< 2 px per sisi).
             $this->assertLessThan(2.0, abs($w * $sh - $sw * $h) / $sh, "rasio {$sw}x{$sh}");
         }
     }
@@ -133,12 +135,13 @@ class VideoFfmpegTest extends TestCase
         $this->assertFalse(VideoFfmpeg::needsTranscode($this->video(1280, 720), $this->audio('aac')), 'H.264 720p + AAC → remux');
         $this->assertFalse(VideoFfmpeg::needsTranscode($this->video(640, 360), $this->audio('aac')), 'H.264 360p + AAC → remux');
         $this->assertFalse(VideoFfmpeg::needsTranscode($this->video(640, 360), null), 'H.264 360p tanpa audio → remux');
-        $this->assertFalse(VideoFfmpeg::needsTranscode($this->video(404, 720), $this->audio('aac')), 'H.264 potret 720 + AAC → remux');
+        $this->assertFalse(VideoFfmpeg::needsTranscode($this->video(720, 1280), $this->audio('aac')), 'H.264 potret 720×1280 + AAC → remux');
+        $this->assertFalse(VideoFfmpeg::needsTranscode($this->video(720, 900), null), 'H.264 potret 720×900 tanpa audio → remux');
 
         $this->assertTrue(VideoFfmpeg::needsTranscode($this->video(1280, 720, 'hevc'), $this->audio('aac')), 'HEVC → transcode');
         $this->assertTrue(VideoFfmpeg::needsTranscode($this->video(1280, 720, 'vp9'), $this->audio('aac')), 'VP9 → transcode');
         $this->assertTrue(VideoFfmpeg::needsTranscode($this->video(1920, 1080), $this->audio('aac')), 'H.264 > 720p → transcode');
-        $this->assertTrue(VideoFfmpeg::needsTranscode($this->video(1080, 1920), $this->audio('aac')), 'H.264 potret > 720 → transcode');
+        $this->assertTrue(VideoFfmpeg::needsTranscode($this->video(1080, 1920), $this->audio('aac')), 'H.264 potret 1080×1920 (sisi terpendek 1080 > 720) → transcode');
         $this->assertTrue(VideoFfmpeg::needsTranscode($this->video(1280, 720), $this->audio('mp3')), 'audio bukan AAC → transcode');
         $this->assertTrue(VideoFfmpeg::needsTranscode($this->video(1280, 720, 'h264', 'yuv422p'), $this->audio('aac')), 'pix_fmt bukan 4:2:0 → transcode');
         $this->assertTrue(VideoFfmpeg::needsTranscode($this->video(641, 360), null), 'dimensi ganjil → transcode');
@@ -207,12 +210,12 @@ class VideoFfmpegTest extends TestCase
         $this->assertSame('/tmp/out.mp4', end($args));
     }
 
-    public function test_transcode_of_a_portrait_video_scales_to_height_720_and_keeps_mono_audio_mono(): void
+    public function test_transcode_of_a_portrait_video_scales_to_720x1280_and_keeps_mono_audio_mono(): void
     {
         $ff = new VideoFfmpeg;
         $args = $ff->transcodeArgs('/tmp/in.mp4', '/tmp/out.mp4', $this->video(1080, 1920, 'h264'), $this->audio('aac', 1));
 
-        $this->assertStringStartsWith('scale=404:720:', (string) $this->valueAfter($args, '-vf'));
+        $this->assertStringStartsWith('scale=720:1280:', (string) $this->valueAfter($args, '-vf'));
         $this->assertSame('1', $this->valueAfter($args, '-ac'));
     }
 
@@ -249,6 +252,13 @@ class VideoFfmpegTest extends TestCase
         // Sumber > 1280 lebar tapi pendek (anamorphic/panorama): lebar sampul tetap ≤ 1280.
         $wide = $ff->posterArgs('/tmp/in.mp4', '/tmp/p.webp', 10, $this->video(2560, 720));
         $this->assertSame('scale=1280:360:flags=bicubic,setsar=1', $this->valueAfter($wide, '-vf'));
+
+        // Potret 1080×1920: lebar ≤ 1280, tapi sisi terpanjang (tinggi) juga dibatasi 1280 → 720×1280.
+        $portrait = $ff->posterArgs('/tmp/in.mp4', '/tmp/p.webp', 10, $this->video(1080, 1920));
+        $this->assertSame('scale=720:1280:flags=bicubic,setsar=1', $this->valueAfter($portrait, '-vf'));
+        // Potret kecil 640×1136: tidak diperbesar oleh batas 1280.
+        $smallPortrait = $ff->posterArgs('/tmp/in.mp4', '/tmp/p.webp', 10, $this->video(640, 1136));
+        $this->assertSame('scale=640:1136:flags=bicubic,setsar=1', $this->valueAfter($smallPortrait, '-vf'));
     }
 
     public function test_strip_arguments_remove_container_stream_and_chapter_metadata(): void

@@ -22,13 +22,14 @@ V4 (pemutar) belum ada.
    Durasi, lebar, tinggi, pixel format, audio (codec + kanal) dicatat dari probe.
 4. **ffmpeg** — jalur dipilih `VideoFfmpeg::needsTranscode()`:
    - **Remux** (`-c copy`) kalau H.264 4:2:0 (`yuv420p`/`yuvj420p`), audio AAC atau tanpa audio,
-     dimensi sudah sesuai aturan ukuran (tinggi ≤ 720, genap) dan ≤ 921 600 px (level 3.1 High).
+     dimensi sudah sesuai aturan ukuran (sisi terpendek ≤ 720, genap) dan ≤ 921 600 px (level 3.1 High).
      Hanya stream pertama `-map 0:v:0` (+ `-map 0:a:0` atau `-an`).
    - **Transcode** selain itu (HEVC/MOV dari iPhone, VP9, > 720p, audio non-AAC, dimensi ganjil,
      dsb.): `libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -profile:v high -ac 1|2` + AAC
      `128k` (mono tetap 1 kanal, lainnya 2), `-threads 2 -filter_threads 2`.
    - **Sampul** — WebP (`libwebp`, `-quality 82`, satu bingkai) di `poster_seconds` = 1 dtk, atau
-     detik 0 kalau durasi ≤ 1 dtk; lebar ≤ 1280 (tidak diperbesar, genap), tinggi ikut rasio.
+     detik 0 kalau durasi ≤ 1 dtk; lebar ≤ 1280 (tidak diperbesar, genap), tinggi ikut rasio;
+     potret: sisi terpanjang juga ≤ 1280.
    - **Metadata dibuang** di semua jalur (`stripArgs`): `-map_metadata -1 -map_chapters -1
      -map_metadata:s -1 -map_metadata:g -1` (lokasi/`location`/`©xyz`, judul, komentar,
      `handler_name`, chapter tidak ikut ke hasil; tag `language=und` dan `handler_name` bawaan ffmpeg
@@ -50,21 +51,25 @@ V4 (pemutar) belum ada.
 
 ## Aturan ukuran (H = `media.video.height` = 720)
 
-Tinggi keluaran = `min(H, tinggi sumber)` (tidak pernah > 720, tidak pernah diperbesar); lebar =
-`lebar × tinggi_out / tinggi_sumber` dibulatkan ke genap ke bawah; keduanya genap (syarat yuv420p).
+"720p" = **sisi terpendek ≤ 720** (video vendor kebanyakan direkam ponsel, sering potret):
+sisi terpendek keluaran = `min(H, sisi terpendek sumber)` (tidak pernah > 720, tidak pernah
+diperbesar); sisi terpanjang = `sisi terpanjang × sisi_terpendek_out / sisi_terpendek_sumber`,
+dibulatkan ke genap ke bawah; keduanya genap (syarat yuv420p). Remux (`needsTranscode`) memakai
+aturan yang sama: video dianggap "sudah ≤ 720p" kalau sisi terpendeknya ≤ 720 (dan keduanya genap).
 
 | Sumber | Hasil |
 |---|---|
 | 1920×1080, 3840×2160 (16:9 lanskap) | 1280×720 |
 | 1440×1080 (4:3) | 960×720 |
 | 640×360 | tetap 640×360 (tidak diperbesar) |
-| 1080×1920, 720×1280 (9:16 potret) | 404×720 (lebar 405 → 404 genap; tinggi potret juga dibatasi 720) |
-| 1080×1350 (4:5 potret) | 576×720 |
+| 1080×1920 (9:16 potret) | 720×1280 |
+| 720×1280 (9:16 potret) | tetap 720×1280 (tidak diperbesar) |
+| 1080×1350 (4:5 potret) | 720×900 |
 | 1080×1080 (persegi) | 720×720 |
 | 642×361 (ganjil) | 640×360 |
 
 Filter: `scale={w}:{h}:flags=bicubic,setsar=1`. Sampul: lebar `min(1280, lebar sumber)` genap,
-tinggi ikut rasio.
+tinggi ikut rasio; untuk potret sisi terpanjang (tinggi) juga dibatasi 1280 (1080×1920 → 720×1280).
 
 ## Argumen ffmpeg/ffprobe
 
@@ -127,7 +132,8 @@ Pesan gagal yang tampil ke admin (`vendor_videos.error`):
 - `tests/Feature/ProcessVendorVideoTest.php` — job dengan `Storage::fake('r2_private')` dan sampel
   kecil sungguhan yang dibuat ffmpeg saat tes (`tests/Support/VideoSamples.php`, testsrc 0,5–4 dtk):
   HEVC `.mov` 1080p → H.264 1280×720 + AAC + WebP + faststart; H.264 ≤ 720p remux (`-c copy`,
-  dicek lewat `VideoFfmpeg::fake()`), dengan/tanpa audio; potret 1080×1920 → 404×720; video 0,5 dtk
+  dicek lewat `VideoFfmpeg::fake()`), dengan/tanpa audio; potret 1080×1920 → 720×1280 (+ sampul
+  720×1280); video 0,5 dtk
   sampul bingkai pertama; durasi lebih (batas diturunkan & default 180 dtk, toleransi 0,5 dtk) dan
   bukan video → `failed` + pesan Indonesia + objek dihapus; metadata lokasi/judul/handler dibuang;
   baris dihapus sebelum/saat job (tidak dibuat ulang, unggahan + `tmp_key` dihapus); baris bukan

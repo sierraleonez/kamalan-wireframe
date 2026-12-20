@@ -210,7 +210,7 @@ class ProcessVendorVideoTest extends TestCase
         $this->assertFalse(VideoSamples::hasTag($probe, 'location'));
     }
 
-    public function test_portrait_source_is_transcoded_to_height_720_with_even_width(): void
+    public function test_portrait_source_is_transcoded_to_720x1280(): void
     {
         VideoSamples::requireFfmpeg();
         $video = VideoSamples::queuedVideo($this->vendor->id, VideoSamples::h264_portrait_1080x1920());
@@ -218,14 +218,21 @@ class ProcessVendorVideoTest extends TestCase
 
         $row = $video->fresh();
         $this->assertSame(VendorVideo::READY, $row->status);
-        $this->assertSame(720, $row->height);
-        $this->assertSame(404, $row->width, '1080×1920 → 404×720 (lebar 405 dibulatkan ke genap ke bawah; tinggi 720)');
+        $this->assertSame(720, $row->width, '1080×1920 → 720×1280 (sisi terpendek 720)');
+        $this->assertSame(1280, $row->height);
         $this->assertSame(0, $row->width % 2);
+        $this->assertSame(0, $row->height % 2);
         $probe = VideoSamples::tags($this->localCopy($row->key));
         $v = collect($probe['streams'])->firstWhere('codec_type', 'video');
         $this->assertSame('h264', $v['codec_name']);
-        $this->assertSame(404, (int) $v['width']);
-        $this->assertSame(720, (int) $v['height']);
+        $this->assertSame(720, (int) $v['width']);
+        $this->assertSame(1280, (int) $v['height']);
+        // Sampul potret: sisi terpanjang juga dibatasi 1280 → 720×1280.
+        $poster = VideoSamples::tags($this->localCopy($row->poster_key));
+        $pv = $poster['streams'][0] ?? [];
+        $this->assertSame('webp', $pv['codec_name'] ?? null);
+        $this->assertSame(720, (int) ($pv['width'] ?? 0));
+        $this->assertSame(1280, (int) ($pv['height'] ?? 0));
     }
 
     public function test_short_video_poster_uses_first_frame(): void

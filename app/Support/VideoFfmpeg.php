@@ -267,14 +267,15 @@ final class VideoFfmpeg
 
     /**
      * Perlu transcode? Tidak, kalau H.264 yuv420p dengan audio AAC (atau tanpa audio) dan
-     * dimensinya sudah sesuai aturan outputSize (tinggi ≤ media.video.height) → cukup remux -c copy.
+     * dimensinya sudah sesuai aturan outputSize (sisi terpendek ≤ media.video.height, keduanya
+     * genap) → cukup remux -c copy.
      *
      * @param  array{codec:string, width:int, height:int, pix_fmt:string, sar:string}  $video
      * @param  array{codec:string, channels:int}|null  $audio
      */
     public static function needsTranscode(array $video, ?array $audio): bool
     {
-        $height = max(2, (int) config('media.video.height', 720));
+        $max = self::maxSide();
         $w = $video['width'];
         $h = $video['height'];
 
@@ -287,8 +288,8 @@ final class VideoFfmpeg
         if ($audio !== null && $audio['codec'] !== 'aac') {
             return true;
         }
-        // Dimensi harus sudah sesuai aturan keluaran (tinggi ≤ 720, keduanya genap); kalau tidak → transcode.
-        if (self::outputSize($w, $h, $height) !== [$w, $h]) {
+        // Dimensi harus sudah sesuai aturan keluaran (sisi terpendek ≤ 720, keduanya genap); kalau tidak → transcode.
+        if (self::outputSize($w, $h, $max) !== [$w, $h]) {
             return true;
         }
 
@@ -296,19 +297,22 @@ final class VideoFfmpeg
         return $w * $h > 921_600;
     }
 
+    private static function maxSide(): int
+    {
+        return max(2, (int) config('media.video.height', 720));
+    }
+
     /**
-     * ATURAN UKURAN KELUARAN (H = media.video.height = 720; semua hasil genap, syarat yuv420p):
-     *   TINGGI keluaran = min(H, tinggi sumber): tinggi tidak pernah > 720 dan tidak pernah diperbesar.
-     *   LEBAR = lebar × tinggi_out / tinggi_sumber, dibulatkan ke BAWAH ke genap (lebar ganjil
-     *   dikurangi 1; video tidak pernah melebar). Rasio dipertahankan (selisih < 1 px).
-     *     - lanskap 16:9 1920×1080 → 1280×720; 3840×2160 → 1280×720; 4:3 1440×1080 → 960×720
-     *     - sudah kecil 640×360 → 640×360 (tidak diperbesar); 720×1280 → 404×720
+     * ATURAN UKURAN KELUARAN (H = media.video.height = 720): "720p" = SISI TERPENDEK ≤ H.
+     *   Sisi terpendek keluaran = min(H, sisi terpendek sumber): tidak pernah > 720 dan tidak pernah
+     *   diperbesar. Sisi terpanjang = sisi terpanjang × sisi_terpendek_out / sisi_terpendek_sumber,
+     *   dibulatkan ke BAWAH ke genap (keduanya genap, syarat yuv420p); rasio dipertahankan (< 1 px).
+     *     - lanskap 1920×1080 → 1280×720; 3840×2160 → 1280×720; 4:3 1440×1080 → 960×720
+     *     - sudah kecil 640×360 → 640×360 (tidak diperbesar)
+     *     - potret 1080×1920 → 720×1280; 720×1280 → tetap 720×1280; 1080×1350 → 720×900
      *     - persegi 1080×1080 → 720×720; 720×720 → tetap
-     *     - POTRET 9:16 1080×1920 → tinggi 720, lebar 1080·720/1920 = 405 → genap ke bawah 404 → 404×720
-     *       (potret 4:5 1080×1350 → 576×720). Potret sama-sama dibatasi TINGGI-nya (sisi yang sama
-     *       dengan lanskap: batas 720p adalah tinggi); lebar potret 9:16 jadi 404 px, bukan 405×720
-     *       karena harus genap. Sumber 405×720 tidak diubah.
-     *   Tinggi hasil selalu ≤ 720 untuk lanskap, persegi, maupun potret.
+     *     - ganjil 642×361 → 640×360
+     *   Sisi terpendek hasil selalu ≤ 720 untuk lanskap, persegi, maupun potret.
      */
     public static function outputSize(int $width, int $height, int $max): array
     {
@@ -317,11 +321,14 @@ final class VideoFfmpeg
         if ($max % 2 === 1) {
             $max--;
         }
-        $outH = self::even(min($max, $height));
-        // Pembagian dilakukan pada tinggi genap supaya rasio mengikuti tinggi akhir.
-        $outW = self::even((int) round($width * $outH / $height));
+        $portrait = $height > $width;
+        $short = min($width, $height);
+        $long = max($width, $height);
+        $outShort = self::even(min($max, $short));
+        // Pembagian pada sisi terpendek genap supaya rasio mengikuti sisi akhir.
+        $outLong = self::even((int) round($long * $outShort / $short));
 
-        return [$outW, $outH];
+        return $portrait ? [$outShort, $outLong] : [$outLong, $outShort];
     }
 
     public static function scaleFilter(array $video): string
@@ -399,7 +406,8 @@ final class VideoFfmpeg
 
     /**
      * Argumen ffmpeg SAMPUL: satu bingkai di poster_seconds, atau detik 0 kalau video lebih
-     * pendek; WebP; lebar ≤ poster_max_width (tidak pernah diperbesar; tinggi ikut rasio, genap).
+     * pendek; WebP; lebar ≤ poster_max_width (tidak pernah diperbesar; tinggi ikut rasio, genap);
+     * untuk potret sisi terpanjang (tinggi) juga ≤ poster_max_width.
      *
      * @param  array{codec:string, width:int, height:int, pix_fmt:string, sar:string}  $video
      */
@@ -410,11 +418,7 @@ final class VideoFfmpeg
         $at = $duration <= $seconds ? 0.0 : $seconds;
         $max = max(2, (int) config('media.video.poster_max_width', 1280));
 
-        // Lebar = min(poster_max_width, lebar tampak), genap; tinggi = lebar × tinggi/lebar sumber, genap.
-        $w = self::even(min($max, max(1, $video['width'])));
-        $srcW = max(1, $video['width']);
-        $srcH = max(1, $video['height']);
-        $h = self::even(max(2, (int) round($w * $srcH / $srcW)));
+        [$w, $h] = self::posterSize($video['width'], $video['height'], $max);
         $scale = "scale={$w}:{$h}:flags=bicubic,setsar=1";
 
         return [
@@ -432,6 +436,28 @@ final class VideoFfmpeg
             '-f', 'webp',
             $output,
         ];
+    }
+
+    /**
+     * Ukuran sampul: lebar ≤ poster_max_width (tidak pernah diperbesar), dan untuk potret sisi
+     * TERPANJANG (tinggi) juga ≤ poster_max_width. Keduanya genap, rasio dipertahankan.
+     *
+     * @return array{0:int, 1:int} [lebar, tinggi]
+     */
+    public static function posterSize(int $width, int $height, int $max): array
+    {
+        $srcW = max(1, $width);
+        $srcH = max(1, $height);
+        // Lebar ≤ poster_max_width (tidak diperbesar, genap), tinggi ikut rasio.
+        $w = self::even(min($max, $srcW));
+        $h = self::even(max(2, (int) round($w * $srcH / $srcW)));
+        // Potret: sisi terpanjang (tinggi) dibatasi poster_max_width juga.
+        if ($srcH > $srcW && $h > self::even($max)) {
+            $h = self::even($max);
+            $w = self::even(max(2, (int) round($h * $srcW / $srcH)));
+        }
+
+        return [$w, $h];
     }
 
     /**
