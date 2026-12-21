@@ -117,12 +117,29 @@ final class Pages
         }
         $featured = array_values(array_filter(array_merge([$promo ?? ($venues[0] ?? null)], array_map(fn ($c) => Catalog::firstEditorial($type, $c), array_slice($t['cats'], 1, 3)))));
 
-        $areas = [];
-        foreach (Catalog::areas() as $a) {
-            $n = count(Catalog::vendorsOf($type, 'venue', $a['slug']));
-            if ($n) {
-                $areas[] = ['label' => $a['name'], 'href' => '/'.$type.'/venue/'.$a['slug'], 'count' => $n];
-            }
+        $pick = fn (array $list) => array_map(fn ($v, $i) => P::vendorCard($v, $type, $i === 0 && $v['promoted']), $list, array_keys($list));
+
+        // Tab "Vendor pilihan": Semua (pilihan campuran seperti biasa) + tiap kategori yang punya vendor,
+        // urut seperti baris kategori. Tiap tab membawa tautan "Semua … →"-nya sendiri; kartu tiap tab
+        // dirender di server, perpindahan tab hanya menampilkan panel yang sudah ada.
+        $tabs = [[
+            'key' => 'semua',
+            'label' => 'Semua',
+            'more' => 'Semua vendor '.$t['noun'].' →',
+            'href' => '/'.$type.'/vendor',
+            'cards' => $pick($featured),
+        ]];
+        foreach (self::catRow($type) as $c) {
+            $cat = basename($c['href']); // baris kategori di halaman jenis acara: /{type}/{cat}
+            $list = Catalog::vendorsOf($type, $cat);
+            Catalog::editorialSort($list);
+            $tabs[] = [
+                'key' => $cat,
+                'label' => $c['name'],
+                'more' => 'Semua '.mb_strtolower($c['name']).' →',
+                'href' => $c['href'],
+                'cards' => $pick(array_slice($list, 0, 4)),
+            ];
         }
 
         $h1 = match ($type) {
@@ -152,10 +169,11 @@ final class Pages
             'h1' => $h1,
             'lead' => $lead,
             'cats' => self::catRow($type),
-            'areas' => $areas,
+            'catsMore' => 'Semua vendor '.$t['noun'].' →',
+            'catsHref' => '/'.$type.'/vendor',
             'bundles' => array_map(fn ($b) => P::bundleCard($b, ! empty($b['promoted'])), array_slice($bundles, 0, 3)),
             'perHead' => $type === 'corporate',
-            'vendors' => array_map(fn ($v, $i) => P::vendorCard($v, $type, $i === 0 && $v['promoted']), $featured, array_keys($featured)),
+            'vendorTabs' => $tabs,
             'collections' => array_values(array_map(fn ($c, $i) => ['tone' => 'k'.($i % 3 + 1)] + P::collectionTile($c), $cs = array_slice(array_values(array_filter(Catalog::collections(), fn ($c) => $c['type'] === $type)), 0, 3), array_keys($cs))),
             'bandHref' => '/kasih-tau-kami?jenis='.$type,
         ]);

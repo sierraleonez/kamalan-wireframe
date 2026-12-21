@@ -123,6 +123,41 @@ ok((await p.locator('.share-url').inputValue()).endsWith('/ulang-tahun/venue/tam
 await p.reload();
 ok((await p.locator('.occ-tab[aria-selected="true"]').textContent()).trim() === 'Ulang Tahun', 'URL jenis acara membuka tab yang sama');
 
+// 4e. tab "Vendor pilihan" di halaman jenis acara: tautan "Semua … →" mengikuti tab (teks + href)
+for (const width of [1280, 390]) {
+    const vp = width === 390 ? await browser.newPage({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true }) : p;
+    await track(vp);
+    await vp.goto(BASE + '/wedding');
+    await vp.waitForFunction(() => window.Alpine && document.querySelector('.vtabs'));
+    const link = () => vp.evaluate(() => { const a = document.querySelector('#vendor .more'); return [a.textContent.trim(), a.getAttribute('href')]; });
+    const tabs = await vp.locator('.vtab').allTextContents();
+    ok(tabs.length > 1, `tab vendor tampil (${width}px)`, tabs.map((t) => t.trim()).join(' | '));
+    for (let i = 0; i < tabs.length; i++) {
+        await vp.locator('.vtab').nth(i).click();
+        await vp.waitForTimeout(30);
+        const [text, href] = await link();
+        const selected = (await vp.locator('.vtab[aria-selected="true"]').textContent()).trim();
+        const want = tabs[i].trim() === 'Semua' ? ['Semua vendor pernikahan →', '/wedding/vendor'] : ['Semua ' + tabs[i].trim().toLowerCase() + ' →', '/wedding/' + (tabs[i].trim() === 'AV / produksi' ? 'av-produksi' : tabs[i].trim().toLowerCase())];
+        ok(selected === tabs[i].trim() && text === want[0] && href === want[1], `klik tab ${tabs[i].trim()} mengganti teks + href (${width}px)`, `${text} → ${href}`);
+    }
+    await vp.locator('.vtab').nth(0).click();
+    await vp.keyboard.press('ArrowRight');
+    ok(JSON.stringify(await link()) === JSON.stringify(['Semua venue →', '/wedding/venue']), `ArrowRight mengganti teks + href (${width}px)`, JSON.stringify(await link()));
+    await vp.keyboard.press('End');
+    ok(JSON.stringify(await link()) === JSON.stringify(['Semua av / produksi →', '/wedding/av-produksi']), `End mengganti teks + href (${width}px)`, JSON.stringify(await link()));
+    await vp.keyboard.press('Home');
+    ok(JSON.stringify(await link()) === JSON.stringify(['Semua vendor pernikahan →', '/wedding/vendor']), `Home mengganti teks + href (${width}px)`, JSON.stringify(await link()));
+    if (width === 390) await vp.close();
+}
+
+// 4f. tanpa JS: tautan "Semua … →" tetap punya teks dan href awal
+const nojs = await browser.newContext({ javaScriptEnabled: false });
+const np = await nojs.newPage();
+await np.goto(BASE + '/wedding');
+const nj = await np.evaluate(() => { const a = document.querySelector('#vendor .more'); return [a.textContent.trim(), a.getAttribute('href')]; });
+ok(nj[0] === 'Semua vendor pernikahan →' && nj[1] === '/wedding/vendor', 'tanpa JS tautan tetap dirender server', nj.join(' → '));
+await nojs.close();
+
 // 5. popover kategori
 await p.goto(BASE + '/');
 await p.locator('.cat-pop button').first().click();

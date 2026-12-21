@@ -316,6 +316,28 @@ Alpine.data('shareButton', (share) => ({
     },
 }));
 
+// Halaman jenis acara: tab "Vendor pilihan" (Semua + per kategori). Panel dirender di server;
+// di sini hanya status tab aktif (aria-selected/tabindex/panel) dan tautan "Semua … →" di judul.
+// Panah kiri/kanan, Home/End, dan klik memilih tab; fokus ikut pindah ke tab yang dipilih.
+Alpine.data('tabVendor', (tabs, start = 0) => ({
+    tabs: tabs.map((t, i) => ({ ...t, i })),
+    i: start,
+    go(n) {
+        const last = this.tabs.length - 1;
+        this.i = Math.max(0, Math.min(last, n));
+        this.$nextTick(() => {
+            const el = this.$el.querySelector('#vt-' + this.tabs[this.i].key);
+            if (el) el.focus();
+        });
+    },
+    prev() {
+        this.go((this.i - 1 + this.tabs.length) % this.tabs.length);
+    },
+    next() {
+        this.go((this.i + 1) % this.tabs.length);
+    },
+}));
+
 // Halaman vendor: tab jenis acara. Mengganti tab juga mengganti URL (replaceState),
 // breadcrumb, frasa di pratinjau pesan, tautan WhatsApp, dan URL bagikan.
 Alpine.data('occasionPage', (cfg) => ({
