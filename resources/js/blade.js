@@ -585,39 +585,6 @@ Livewire.hook('commit', ({ component, commit }) => {
     }, { passive: true });
 })();
 
-// Navigasi SPA Livewire dimuat ulang biasa (halaman penuh), seperti tautan tanpa JS.
-// Livewire memasang `x-navigate` (Alpine) pada tiap tautan `wire:navigate` lewat interceptor
-// yang didaftarkan saat modul Livewire dievaluasi (sebelum kode ini). Navigasi SPA menukar
-// <body> tanpa memuat ulang skrip, dan di halaman daftar pohon Alpine yang dipasang ulang
-// memicu loop history.replaceState sehingga halaman tidak pernah selesai dimuat. Karena itu
-// `wire:navigate` dilepas dari DOM sebelum Livewire.start(): tautan yang ada sekarang dilepas
-// langsung, tautan yang ditambah belakangan (re-render Livewire) lewat MutationObserver yang
-// didaftarkan sebelum Alpine mulai mengamati (observer dipanggil berurutan, jadi kita duluan).
-// Klik/Enter lalu ditangani browser biasa. Jalur SPA lain (redirect `navigate: true`,
-// `Livewire.navigate` dari <select> urut) lewat `alpine:navigate` → `livewire:navigate`;
-// pendengar di bawah mem-preventDefault() (Livewire sudah meneruskan event lebih dulu) lalu
-// memuat halaman penuh.
-const stripNavigate = (root) => {
-    if (!root || root.nodeType !== 1) return;
-    if (root.hasAttribute('wire:navigate')) root.removeAttribute('wire:navigate');
-    root.querySelectorAll && root.querySelectorAll('a[wire\\:navigate]').forEach((a) => a.removeAttribute('wire:navigate'));
-};
-stripNavigate(document.body);
-new MutationObserver((list) => {
-    list.forEach((m) => m.addedNodes && m.addedNodes.forEach(stripNavigate));
-}).observe(document.body, { childList: true, subtree: true });
-window.addEventListener('livewire:navigate', (e) => {
-    const raw = e.detail && e.detail.url;
-    if (!raw) return;
-    let u;
-    try { u = new URL(String(raw), location.href); } catch (err) { return; }
-    if (u.origin !== location.origin) return;
-    e.preventDefault();
-    if (window.__hardNav) return;
-    window.__hardNav = true;
-    window.location.assign(u.href);
-});
-
 // Pencarian global di header (card #16, P3b): input di nav (desktop), tombol kaca pembesar
 // (HP <1024px, layar penuh dengan panah kembali), panel hasil di bawahnya. Pencocokan ada di
 // server: GET /cari?q=&type= (App\Catalog\GlobalSearch, memakai Search #15). Label hasil dirender
