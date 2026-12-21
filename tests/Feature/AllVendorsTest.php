@@ -359,6 +359,50 @@ class AllVendorsTest extends TestCase
         }
     }
 
+    public function test_array_query_values_behave_like_an_invalid_filter_instead_of_500(): void
+    {
+        // #12: ?kategori[]=venue dulu 500 (Listing::$kategori string diisi array oleh #[Url]).
+        // Nilai non-string sekarang diabaikan: daftar tanpa filter, kanonik /{type}/vendor, 200.
+        $all = Pages::listing('wedding', null, null, []);
+        $this->assertSame(239, $all['total']);
+        foreach (['kategori[]=venue', 'kategori[0]=venue', 'kategori[venue]=1', 'kategori[x]=1', 'kategori=venue&kategori[]=catering', 'kategori%5B%5D=venue'] as $q) {
+            $res = $this->get('/wedding/vendor?'.$q)->assertOk();
+            $res->assertSee('<link rel="canonical" href="'.url('/wedding/vendor').'">', false)
+                ->assertSee('Semua vendor pernikahan')
+                ->assertSee('<b>239</b> vendor', false);
+            $this->assertSame(array_column($all['results'], 'href'), array_column(Pages::listing('wedding', null, null, ['kategori' => ['venue']])['results'], 'href'), $q);
+        }
+        // Parameter lain yang string tetap dipakai: ?kategori[]=venue&tipe=outdoor = ?tipe=outdoor saja.
+        $p = Pages::listing('wedding', null, null, ['kategori' => ['venue'], 'tipe' => 'outdoor']);
+        $want = Pages::listing('wedding', null, null, ['tipe' => 'outdoor']);
+        $this->assertNull($p['cat']);
+        $this->assertSame($want['total'], $p['total']);
+        $this->assertSame(array_column($want['results'], 'href'), array_column($p['results'], 'href'));
+        $this->get('/wedding/vendor?kategori[]=venue&tipe=outdoor')->assertOk()->assertSee('<b>'.$want['total'].'</b> vendor', false);
+
+        // Semua properti #[Url] lain di Listing (kapasitas, harga, tipe, catering-bebas, ruang-transit,
+        // parkir-100, halal, av, bus, pkp, terverifikasi, urut) juga tidak boleh 500 saat diberi array.
+        $keys = ['kapasitas', 'harga', 'tipe', 'catering-bebas', 'ruang-transit', 'parkir-100', 'halal', 'av', 'bus', 'pkp', 'terverifikasi', 'urut'];
+        foreach ($keys as $k) {
+            $this->get('/wedding/vendor?'.$k.'[]=1')->assertOk()->assertSee('<b>239</b> vendor', false);
+            // Listing kategori: filter tak sah = daftar tanpa filter juga (200, jumlah penuh).
+            $this->get('/wedding/venue?'.$k.'[]=1')->assertOk()->assertSee('<b>68</b> venue', false);
+        }
+        // Urutan array di halaman listing juga diabaikan (dulu TypeError di Pages::listingQuery).
+        $this->get('/wedding/venue?urut[]=harga')->assertOk()->assertSee('<b>68</b> venue', false);
+        $this->get('/wedding/vendor?urut[]=harga&kapasitas[]=lt150&terverifikasi[]=1')->assertOk()->assertSee('<b>239</b> vendor', false);
+
+        // Komponen Livewire: nilai array dari query string tidak mengisi properti (tidak TypeError).
+        $lw = Livewire::withQueryParams(['kategori' => ['venue']])->test(Listing::class, ['type' => 'wedding', 'cat' => '']);
+        $this->assertSame('', $lw->get('kategori'));
+        $lw->assertSee('<b>239</b> vendor', false);
+        $lw->set('tipe', 'outdoor');
+        $this->assertSame('outdoor', $lw->get('tipe'));
+
+        // Nilai array di query halaman biasa juga diabaikan (Pages::listingQuery).
+        $this->get('/kasih-tau-kami?kategori[]=venue&jenis[]=wedding')->assertOk();
+    }
+
     public function test_vendor_slug_is_reserved_for_categories(): void
     {
         $this->assertContains('vendor', Catalog::RESERVED_CATEGORY);

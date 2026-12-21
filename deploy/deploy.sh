@@ -26,4 +26,8 @@ rm -f bootstrap/cache/catalog.php   # katalog dibangun ulang dari database pada 
 # Muat ulang worker PHP-FPM (opcache ikut bersih), tanpa memutus permintaan yang sedang berjalan.
 sudo systemctl reload php8.4-fpm
 
+# Worker antrean (kamalan-queue.service) selesai dengan job yang sedang jalan lalu mulai lagi dengan kode baru.
+# Aman dijalankan walau worker belum terpasang.
+php artisan queue:restart
+
 echo "Deploy selesai: $(git log --oneline -1)"

@@ -136,7 +136,8 @@ final class Pages
             $tabs[] = [
                 'key' => $cat,
                 'label' => $c['name'],
-                'more' => 'Semua '.mb_strtolower($c['name']).' →',
+                // Nama kategori tampil apa adanya ("Semua EO →", "Semua AV / produksi →").
+                'more' => 'Semua '.$c['name'].' →',
                 'href' => $c['href'],
                 'cards' => $pick(array_slice($list, 0, 4)),
             ];
@@ -195,7 +196,8 @@ final class Pages
     public static function listingQuery(string $type, ?string $cat, array $raw): array
     {
         $q = Filters::normalize(Filters::defs($type, $cat), $raw);
-        if (isset($raw['urut']) && isset(Filters::SORTS[$raw['urut']]) && $raw['urut'] !== 'editor') {
+        // Nilai query bisa berupa array (?urut[]=harga): hanya string yang sah yang dipakai.
+        if (isset($raw['urut']) && is_string($raw['urut']) && isset(Filters::SORTS[$raw['urut']]) && $raw['urut'] !== 'editor') {
             $q['urut'] = $raw['urut'];
         }
         // Pencarian di dalam daftar (?q=): bukan filter, tapi ikut di 'query' supaya terbawa ke
