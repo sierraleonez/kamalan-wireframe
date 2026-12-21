@@ -679,15 +679,21 @@ class SearchTest extends TestCase
         $this->assertSame('/wedding/venue?area=jakarta-selatan,depok&q=ballroom', $multi['sortHrefs']['editor']);
     }
 
-    /* ---------------- #[Url] aman: ?q[]=x ---------------- */
+    /* ---------------- query array aman (?q[]=x) + tanpa #[Url] (kartu #23) ---------------- */
 
     public function test_array_q_query_value_is_ignored_instead_of_500(): void
     {
-        // Listing::$q memakai App\Livewire\Url (subclass aman dari produksi), bukan
-        // Livewire\Attributes\Url: nilai query array/bukan string diabaikan, bukan TypeError → 500.
-        $attr = (new \ReflectionProperty(Listing::class, 'q'))->getAttributes()[0]->newInstance();
-        $this->assertInstanceOf(\App\Livewire\Url::class, $attr);
-        $this->assertNotSame(\Livewire\Attributes\Url::class, $attr::class);
+        // Listing membaca query string sendiri (mount() + URL_MAP, disinkronkan listingUrl di
+        // blade.js), bukan lewat #[Url]: nilai query array/bukan string (?q[]=x) diabaikan,
+        // bukan TypeError → 500.
+        // Tidak ada satu pun properti #[Url]: tiap #[Url] memicu Livewire memanggil
+        // history.replaceState dua kali saat mount/kedatangan SPA (kartu #23).
+        foreach ((new \ReflectionClass(Listing::class))->getProperties() as $prop) {
+            foreach ($prop->getAttributes() as $attr) {
+                $this->assertStringNotContainsString('Url', $attr->getName(), $prop->getName());
+            }
+        }
+        $this->assertArrayNotHasKey('url', \Livewire\Livewire::withQueryParams(['tipe' => 'outdoor'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])->effects);
 
         // Halaman kategori: ?q[]=x = daftar tanpa filter, 200, jumlah penuh (68 venue).
         foreach (['q[]=x', 'q[0]=x', 'q[x]=1', 'q%5B%5D=x'] as $query) {

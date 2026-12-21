@@ -1119,4 +1119,73 @@ Alpine.data('globalSearch', () => ({
 }));
 });
 
+// Sinkron filter listing → query string (kartu #23, pengganti #[Url] di App\Livewire\Listing).
+// Dulu tiap properti #[Url] membuat Livewire (supportQueryString.js) memanggil history.replaceState
+// dua kali saat mount: track() mengganti state sekali, lalu efek Alpine-nya langsung jalan dan
+// mengganti sekali lagi. Dengan 14 properti itu 28 replaceState per muat halaman dan tiap
+// kedatangan wire:navigate; Safari/WebKit melempar SecurityError setelah 100 push/replace dalam
+// 30 detik sehingga navigasi putus. Di sini: satu pengamat untuk semua properti, satu replaceState
+// per perubahan, dan hanya bila alamatnya benar-benar berubah — saat muat tidak ada panggilan.
+// Nilai '' menghapus kuncinya dari alamat (sama dengan #[Url(except: '')]).
+document.addEventListener('alpine:init', () => {
+Alpine.data('listingUrl', (map) => {
+    const entries = Object.entries(map || {});
+    return {
+        queued: false,
+        navigating: false,
+        init() {
+            if (!entries.length || this.$el.__listingUrlWired) return;
+            this.$el.__listingUrlWired = true;
+            entries.forEach(([prop]) => this.$wire.$watch(prop, () => this.queue()));
+            this.onNavStart = () => { this.navigating = true; };
+            this.onNavEnd = () => { this.navigating = false; };
+            document.addEventListener('livewire:navigate', this.onNavStart);
+            document.addEventListener('livewire:navigated', this.onNavEnd);
+            this.$el.__listingUrlCleanup = () => {
+                document.removeEventListener('livewire:navigate', this.onNavStart);
+                document.removeEventListener('livewire:navigated', this.onNavEnd);
+            };
+        },
+        destroy() {
+            this.$el.__listingUrlCleanup && this.$el.__listingUrlCleanup();
+        },
+        queue() {
+            if (this.queued) return;
+            this.queued = true;
+            queueMicrotask(() => {
+                this.queued = false;
+                this.sync();
+            });
+        },
+        sync() {
+            // Sedang menuju halaman lain (redirect navigate / tautan wire:navigate): alamat akan
+            // diganti navigasi itu, jangan sentuh entri riwayat yang sedang ditinggalkan.
+            if (this.navigating) return;
+            const url = new URL(location.href);
+            let changed = false;
+            entries.forEach(([prop, key]) => {
+                const raw = this.$wire.get(prop);
+                const value = raw === null || raw === undefined ? '' : String(raw);
+                const cur = url.searchParams.get(key);
+                if (value === '') {
+                    if (cur !== null) { url.searchParams.delete(key); changed = true; }
+                } else if (cur !== value) {
+                    url.searchParams.set(key, value);
+                    changed = true;
+                }
+            });
+            if (!changed) return;
+            const target = url.pathname + url.search + url.hash;
+            if (target === location.pathname + location.search + location.hash) return;
+            try {
+                history.replaceState(history.state, '', target);
+            } catch (e) {
+                // Safari membatasi push/replaceState per 30 detik; jangan sampai navigasi ikut rusak.
+                console.error(e);
+            }
+        },
+    };
+});
+});
+
 Livewire.start();

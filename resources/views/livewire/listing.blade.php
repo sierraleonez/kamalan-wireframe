@@ -1,4 +1,4 @@
-<div class="lv" x-data x-effect="document.documentElement.classList.toggle('sheet-open', $wire.sheet); document.documentElement.classList.toggle('pick-open', $wire.pick !== '')"
+<div class="lv" x-data="listingUrl({{ \Illuminate\Support\Js::from($urlMap) }})" x-effect="document.documentElement.classList.toggle('sheet-open', $wire.sheet); document.documentElement.classList.toggle('pick-open', $wire.pick !== '')"
   @keydown.escape.window="if ($wire.pick !== '') $wire.closePick(); else if ($wire.sheet) $wire.closeSheet()">
   <x-crumb :items="$p['crumb']" />
   @if ($p['banner'])
