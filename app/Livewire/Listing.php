@@ -792,13 +792,14 @@ class Listing extends Component
     }
 
     /**
-     * Keadaan kosong pencarian (card P3c-2) untuk keadaan Livewire sekarang: null bila tidak
-     * mencari (q kosong) atau masih ada hasil. Hitungan jalan keluar lewat Pages::countFor /
-     * GlobalSearch::search (EmptyState) — tidak ada kueri per vendor.
+     * Keadaan kosong pencarian (card P3c-2) untuk keadaan Livewire sekarang, dihitung SEKALI
+     * per render dari state komponen (q, filter, area, chip kategori sheet). Null bila tidak
+     * mencari (q kosong tanpa kata) atau masih ada hasil. Hitungan jalan keluar & chip lewat
+     * EmptyState (Pages::countFor / Search::filter) — tidak ada kueri per vendor.
      */
     private function emptyState(array $p, ?string $cat): ?array
     {
-        if ($this->q === '' || $p['total'] > 0) {
+        if (Pages::searchQuery(['q' => $this->q]) === '' || $p['total'] > 0) {
             return null;
         }
         $areas = $this->areas();
@@ -810,7 +811,7 @@ class Listing extends Component
         if ($areas !== []) {
             $q['area'] = implode(',', $areas);
         }
-        $q['q'] = $this->q;
+        $q['q'] = Pages::searchQuery(['q' => $this->q]);
         $prefill = Pages::prefill($this->type, $cat, $areas ?: null, $defs, $q);
 
         return EmptyState::forListing(
@@ -828,18 +829,10 @@ class Listing extends Component
         // (tanpa lompatan); area dari path dipasang sendiri oleh mount() ke $raw['area'].
         // Halaman = nomor halaman tampil dengan batch klien (halaman N = N × batch kartu);
         // halaman pendarat area tetap tanpa kanonis ber-halaman (Pages::listing).
-        $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '', page: $this->page, batch: $this->batch);
-        // Keadaan kosong pencarian (card P3c-2): saat 0 hasil dengan q, jalan keluar & prefill
-        // form dihitung dari keadaan Livewire sekarang (sama dengan Pages::listing/EmptyState;
-        // perlu karena chip kategori sheet HP di halaman semua vendor bisa berbeda dari
-        // ?kategori=, dan setelah set('q', …) di Livewire test tanpa sinkron URL).
-        if ($p['zero'] && $this->q !== '') {
-            $liveEmpty = $this->emptyState($p, $cat);
-            if ($liveEmpty !== null) {
-                $p['emptySearch'] = $liveEmpty;
-                $p['prefill'] = $liveEmpty['prefill'];
-            }
-        }
+        // Keadaan kosong pencarian (card P3c-2) dihitung SEKALI per render di sini (dari state
+        // komponen) — Pages::listing tidak menghitungnya lagi ($emptySearch: false).
+        $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '', page: $this->page, batch: $this->batch, emptySearch: false);
+        if ($p['zero'] && ($es = $this->emptyState($p, $cat)) !== null) { $p['emptySearch'] = $es; $p['prefill'] = $es['prefill']; }
         $sheetCount = null;
         $draftQuery = null;
         if ($this->sheet) {

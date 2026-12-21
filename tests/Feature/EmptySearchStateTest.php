@@ -524,6 +524,60 @@ class EmptySearchStateTest extends TestCase
         }
     }
 
+
+    public function test_pages_listing_skips_empty_state_when_listing_render_asked(): void
+    {
+        // Listing::render menghitung keadaan kosong sendiri ($emptySearch: false pada
+        // Pages::listing): props 'emptySearch' dari Pages::listing kosong, prefilled form tidak
+        // terisi q, — hanya Listing::render yang mengisi keduanya; halaman HTTP biasa tetap
+        // mendapat keadaan kosong lengkap sekali.
+        $p = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => 'zzznotfound'], emptySearch: false);
+        $this->assertTrue($p['zero']);
+        $this->assertNull($p['emptySearch']);
+        $this->assertStringNotContainsString('Mencari:', (string) $p['prefill']['cari']);
+        $full = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => 'zzznotfound']);
+        $this->assertNotNull($full['emptySearch']);
+    }
+
+    public function test_livewire_render_computes_empty_state_once(): void
+    {
+        // Satu render Livewire menyusun keadaan kosong sendiri dari state komponen (Pages::listing
+        // dilewati lewat emptySearch: false — tidak dihitung dua kali). Dihitung dari event
+        // Livewire: satu komponen = satu event 'render' per render.
+        $renders = [];
+        Livewire::listen('render', function ($component) use (&$renders) {
+            if ($component instanceof Listing) {
+                $renders[] = spl_object_id($component);
+            }
+        });
+        $lw = Livewire::test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'depok']);
+        $this->assertCount(1, $renders, 'mount = satu render');
+        $lw->set('tipe', 'outdoor')->set('q', 'zzznotfound');
+        $this->assertCount(3, $renders, 'dua update = dua render (satu per event)');
+        $p = $lw->viewData('p');
+        $this->assertTrue($p['zero']);
+        $this->assertNotNull($p['emptySearch']);
+        $this->assertSame('zzznotfound', $p['emptySearch']['q']);
+        $this->assertSame(['no-query'], array_column($p['emptySearch']['ways'], 'key'));
+        $this->assertSame('Venue pernikahan, outdoor, di Depok. Mencari: “zzznotfound”.', $p['emptySearch']['prefill']['cari']);
+        $this->assertSame($p['emptySearch']['prefill'], $p['prefill'], 'prefill formulir = prefill keadaan kosong');
+        $lw->set('q', '');
+        $this->assertNull($lw->viewData('p')['emptySearch']);
+        $lw->set('q', 'taman cilandak');
+        $this->assertNotNull($lw->viewData('p')['emptySearch']);
+
+        // Semua vendor + chip kategori sheet: keadaan kosong memakai kategori sheet (state
+        // Livewire), termasuk kata populer kategori sheet.
+        $lw2 = Livewire::withQueryParams(['q' => 'zzznotfound', 'tipe' => 'outdoor'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
+            ->call('openSheet')
+            ->call('sheetCat', 'venue');
+        $block = $this->emptyBlock($lw2->html());
+        $this->assertStringContainsString('Belum ada venue pernikahan untuk', $block);
+        $this->assertStringContainsString('dengan filter: Outdoor', $block);
+        $this->assertNotNull($lw2->viewData('p')['emptySearch']);
+    }
+
     public function test_empty_state_count_does_not_call_global_search(): void
     {
         // Alias GlobalSearch tidak di-resolve sama sekali oleh EmptyState/Pages::listing saat

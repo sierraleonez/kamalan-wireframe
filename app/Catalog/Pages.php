@@ -308,6 +308,10 @@ final class Pages
     }
 
     /**
+     * $emptySearch = false: jangan hitung keadaan kosong pencarian di sini (pemanggil sudah
+     * menghitungnya sekali, lihat Listing::render); 'emptySearch' null di props — pemanggil
+     * mengisinya sendiri.
+     *
      * Props listing. $cat = kategori, atau null untuk halaman semua vendor /{type}/vendor:
      * - $cat = null, $pick = null: semua kategori digabung (urutan kategori seperti halaman jenis
      *   acara; filter "Semua": area + Hanya terverifikasi);
@@ -322,7 +326,7 @@ final class Pages
      * query di /{type}/{cat}?area=a,b (kecuali melewati $asQuery = true — halaman pendarat yang
      * sedang menampilkan beberapa area tetap menjawab di alamatnya sendiri).
      */
-    public static function listing(string $type, ?string $cat, string|array|null $area, array $raw, int $shown = self::PER_PAGE, ?string $pick = null, bool $asQuery = false, string $sheetPicked = '', ?int $page = null, ?int $batch = null): array
+    public static function listing(string $type, ?string $cat, string|array|null $area, array $raw, int $shown = self::PER_PAGE, ?string $pick = null, bool $asQuery = false, string $sheetPicked = '', ?int $page = null, ?int $batch = null, bool $emptySearch = true): array
     {
         $all = $cat === null;
         if ($all) {
@@ -639,7 +643,11 @@ final class Pages
         $relaxations = (($zero && ! (($fq['q'] ?? '') !== '' && (Search::tokens($fq['q']) !== []))) || $thin)
             ? self::relaxations($type, $pick, $areas ?: null, $defs, $fq, $total, $q['urut'] ?? null, $asQuery)
             : [];
-        $emptySearch = $zero ? EmptyState::forListing(
+        // Keadaan kosong pencarian dihitung SEKALI per render: Listing::render membangunnya
+        // sendiri dari keadaan Livewire-nya (satu panggilan EmptyState::forListing, terhitung
+        // termasuk kasus chip kategori sheet HP) dan memanggil Pages::listing dengan
+        // $emptySearch = false supaya tidak dihitung dua kali di sini.
+        $emptySearch = $zero && $emptySearch ? EmptyState::forListing(
             $type, $pick, $all, $areas, $defs, $q,
             self::prefill($type, $pick, $areas ?: null, $defs, $q),
             $catNoun, $asQuery, $relaxations,
