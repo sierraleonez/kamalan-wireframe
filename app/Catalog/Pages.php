@@ -351,12 +351,18 @@ final class Pages
         // Pilihan yang boleh dibawa saat pindah kategori: Hanya terverifikasi + urutan untuk semua
         // kategori; ukuran (kapasitas/harga/tipe) ikut kalau kategorinya punya kunci itu. Pilihan
         // fasilitas khas kategori (catering bebas, halal, …) tidak ikut ke kategori lain.
+        // Saat kategori dipilih ($pick !== null, /{type}/vendor?kategori=X): filter khas kategori
+        // itu (array_column($defs, 'key')) ikut disaring, sama seperti halaman /{type}/{cat}.
+        // Filter itu tidak ikut ke kategori lain: $carry (untuk pilihan kategori / tautan) hanya
+        // kunci bersama, sedangkan $shared dipakai untuk daftar kategori terpilih ini.
+        $carry = $all ? array_intersect_key($raw, array_flip([...Filters::allBandKeys(), 'terverifikasi', 'urut'])) : [];
         $shared = $all ? array_intersect_key($raw, array_flip([...Filters::allBandKeys(), 'terverifikasi', 'urut', ...($pick !== null ? array_column($defs, 'key') : [])])) : [];
-        // Pencarian (?q=) bukan filter: tidak masuk Filters::normalize/active, tapi ikut di $shared
-        // dan 'query' supaya terbawa ke tautan, pilihan area, urutan, dan hitungan.
+        // Pencarian (?q=) bukan filter: tidak masuk Filters::normalize/active, tapi ikut di $shared,
+        // $carry, dan 'query' supaya terbawa ke tautan, pilihan area, urutan, dan hitungan.
         $search = self::searchQuery($raw);
         if ($search !== '') {
             $shared['q'] = $search;
+            $carry['q'] = $search;
         }
         $q = self::listingQuery($type, $pick, $all ? array_intersect_key($shared, array_flip([...array_column($defs, 'key'), 'q'])) : $raw);
         if ($areaList !== '') {
@@ -711,10 +717,11 @@ final class Pages
             'prefill' => ($zero || $thin) ? self::prefill($type, $pick, $areas ?: null, $defs, $q) : null,
             'formOptions' => ($zero || $thin) ? self::formOptions() : null,
             'asal' => $path($areas, $q),
-            'sideLinks' => $zero ? [] : ($pick === null ? self::allSideLinks($type, $areas ?: null, $shared) : self::sideLinks($type, $pick, $areas ?: null, $defs, $shared)),
+            'sideLinks' => $zero ? [] : ($pick === null ? self::allSideLinks($type, $areas ?: null, $carry) : self::sideLinks($type, $pick, $areas ?: null, $defs, $shared)),
             'bandHref' => '/kasih-tau-kami?'.http_build_query(array_filter(['jenis' => $type, 'kategori' => $pick, 'area' => $areaList])),
             // Halaman semua vendor: pilihan kategori (Semua + tiap kategori yang punya vendor).
-            'catOptions' => $all ? self::catOptions($type, $pick, $areas, $shared) : [],
+            // $carry: filter khas kategori terpilih tidak dibawa saat pindah ke kategori lain.
+            'catOptions' => $all ? self::catOptions($type, $pick, $areas, $carry) : [],
             'sheetPicked' => $sheetPicked,
             'catAnchor' => $all ? 'daftar' : null,
             // Pencarian aktif (?q=): '' kalau tidak mencari.
