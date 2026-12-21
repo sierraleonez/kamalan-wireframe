@@ -1,0 +1,255 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\SearchMisses\Pages\ManageSearchMisses;
+use App\Models\SearchMiss;
+use App\Livewire\Listing;
+use App\Models\User;
+use App\Search\SearchMissLog;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Schema;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/** P3c-1: log pencarian tanpa hasil + halaman admin "Pencarian tanpa hasil". */
+class SearchMissTest extends TestCase
+{
+    private function admin(): User
+    {
+        return User::factory()->create(['is_admin' => true]);
+    }
+
+    private function miss(string $query, string $scope, \DateTimeInterface $at): SearchMiss
+    {
+        $m = new SearchMiss(['query' => $query, 'scope' => $scope]);
+        $m->created_at = $at;
+        $m->save();
+
+        return $m;
+    }
+
+    /* ---------------- pencatatan ---------------- */
+
+    public function test_listing_search_with_zero_results_is_logged(): void
+    {
+        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $row = SearchMiss::sole();
+        $this->assertSame('zzzznotfound', $row->query);
+        $this->assertSame('wedding/venue', $row->scope);
+        $this->assertNull($row->filters);
+    }
+
+    public function test_listing_search_with_results_is_not_logged(): void
+    {
+        $res = $this->get('/wedding/venue?q=ballroom')->assertOk();
+        $this->assertSame(0, SearchMiss::count());
+        $this->assertContains(200, [$res->getStatusCode()]);
+    }
+
+    public function test_listing_all_vendors_scope_and_filters(): void
+    {
+        // Halaman semua vendor dengan filter kategori; ?area= juga ikut ke filters.
+        Livewire::withQueryParams(['kategori' => 'venue', 'q' => 'zzzznotfound', 'area' => 'depok'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
+            ->assertOk();
+        $row = SearchMiss::sole();
+        $this->assertSame('wedding/vendor', $row->scope);
+        $this->assertSame(['area' => 'depok'], $row->filters);
+    }
+
+    public function test_global_search_with_zero_groups_is_logged(): void
+    {
+        $this->getJson('/cari?q=zzzznotfound')->assertOk();
+        $row = SearchMiss::sole();
+        $this->assertSame('zzzznotfound', $row->query);
+        $this->assertSame('global', $row->scope);
+    }
+
+    public function test_global_search_with_results_is_not_logged(): void
+    {
+        $this->getJson('/cari?q=jakarta%20selatan')->assertOk();
+        $this->assertSame(0, SearchMiss::count());
+    }
+
+    public function test_same_session_rerender_does_not_log_twice(): void
+    {
+        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->get('/wedding/venue?q=ZZZZNotFound')->assertOk(); // kueri sama setelah dirapikan
+        $this->assertSame(1, SearchMiss::count());
+
+        // Sesi lain (cookie baru) tetap dicatat sekali.
+        $this->flushSession();
+        $this->withUnencryptedCookie('laravel_session', '')->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->assertSame(2, SearchMiss::count());
+    }
+
+    public function test_dedupe_expires_after_ten_minutes(): void
+    {
+        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->assertSame(1, SearchMiss::count());
+        $this->travel(11)->minutes();
+        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->assertSame(2, SearchMiss::count());
+    }
+
+    public function test_different_scope_is_not_deduplicated(): void
+    {
+        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->get('/wedding/catering?q=zzzznotfound')->assertOk();
+        $this->assertSame(2, SearchMiss::count());
+    }
+
+    public function test_short_and_empty_queries_are_skipped(): void
+    {
+        SearchMissLog::record('', 'global');
+        SearchMissLog::record('   ', 'global');
+        SearchMissLog::record('a', 'global');
+        SearchMissLog::record(' a ', 'global');
+        $this->assertSame(0, SearchMiss::count());
+
+        SearchMissLog::record('ab', 'global');
+        $this->assertSame(1, SearchMiss::count());
+    }
+
+    public function test_query_is_normalized_and_capped_at_100(): void
+    {
+        $this->assertSame('gedung pernikahan', SearchMissLog::normalize("  Gedung\t\tPERNIKAHAN \n"));
+        $long = str_repeat('é', 150);
+        $norm = SearchMissLog::normalize($long);
+        $this->assertSame(100, mb_strlen($norm));
+        $this->assertSame(str_repeat('é', 100), $norm);
+
+        SearchMissLog::record("  GEDUNG   Pernikahan ", 'global');
+        $this->assertSame('gedung pernikahan', SearchMiss::sole()->query);
+
+        SearchMissLog::record(str_repeat('x', 250), 'global');
+        $this->assertSame(100, mb_strlen(SearchMiss::query()->latest('id')->first()->query));
+    }
+
+    public function test_no_ip_or_user_columns(): void
+    {
+        $cols = Schema::getColumnListing('search_misses');
+        sort($cols);
+        $this->assertSame(['created_at', 'filters', 'id', 'query', 'scope'], $cols);
+        $this->assertFalse(Schema::hasColumn('search_misses', 'ip'));
+        $this->assertFalse(Schema::hasColumn('search_misses', 'user_id'));
+    }
+
+    public function test_record_never_throws(): void
+    {
+        Schema::drop('search_misses');
+        SearchMissLog::record('zzzznotfound', 'global'); // tidak boleh melempar
+        $this->assertTrue(true);
+    }
+
+    public function test_filters_are_stored_as_json(): void
+    {
+        SearchMissLog::record('zzzznotfound', 'wedding/venue', ['area' => 'jakarta-selatan', 'harga' => '', 'halal' => '1']);
+        $row = SearchMiss::sole();
+        $this->assertSame(['area' => 'jakarta-selatan', 'halal' => '1'], $row->filters);
+        $this->assertDatabaseHas('search_misses', ['query' => 'zzzznotfound']);
+    }
+
+    /* ---------------- admin ---------------- */
+
+    public function test_admin_page_renders_grouped_and_sorted(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $this->miss('zzz alpha', 'global', now()->subDays(2));
+        $this->miss('zzz alpha', 'global', now()->subDay());
+        $this->miss('zzz alpha', 'global', now()->subHours(3));
+        $this->miss('zzz beta', 'wedding/venue', now()->subDay());
+        $this->miss('zzz old', 'global', now()->subDays(60));
+
+        $this->actingAs($this->admin());
+        $res = $this->get('/admin/pencarian-tanpa-hasil')->assertOk();
+        $res->assertSee('Pencarian tanpa hasil');
+        $res->assertSee('Pencarian global');
+        $res->assertSee('zzz alpha');
+        $res->assertSee('3');
+        $res->assertSee('zzz alpha')->assertSee('zzz beta');
+        $res->assertSee('venue · Wedding');
+        $this->assertSame('venue · Wedding', ManageSearchMisses::scopeLabel('wedding/venue'));
+        $this->assertSame('Semua vendor · Wedding', ManageSearchMisses::scopeLabel('wedding/vendor'));
+        $this->assertSame('Pencarian global', ManageSearchMisses::scopeLabel('global'));
+
+        // Urut jumlah menurun: alpha (3) sebelum beta/old (1); bawaan 30 hari → old tidak tampil.
+        $html = $res->getContent();
+        $this->assertLessThan(strpos($html, 'zzz beta'), strpos($html, 'zzz alpha'));
+        $this->assertStringNotContainsString('zzz old', $html);
+
+        // 7 hari: alpha & beta (1 hari lalu) tampil.
+        $res7 = $this->get('/admin/pencarian-tanpa-hasil?hari=7')->assertOk();
+        $res7->assertSee('zzz alpha')->assertSee('zzz beta');
+        // 90 hari: old ikut tampil.
+        $this->get('/admin/pencarian-tanpa-hasil?hari=90')->assertOk()->assertSee('zzz old');
+    }
+
+    public function test_admin_page_day_buttons_and_sorting(): void
+    {
+        $this->miss('zzz alpha', 'global', now()->subDays(2));
+        $this->miss('zzz alpha', 'global', now()->subDay());
+        $this->miss('zzz beta', 'global', now());
+
+        $this->actingAs($this->admin());
+        Livewire::test(ManageSearchMisses::class)
+            ->assertCanSeeTableRecords(
+                SearchMiss::query()->select('query', 'scope')->selectRaw('MIN(id) as id')->selectRaw('COUNT(*) as hits_count')->selectRaw('MAX(created_at) as last_seen_at')->groupBy('query', 'scope')->get(),
+                inOrder: true,
+            )
+            ->call('setDays', 7)
+            ->assertSet('days', 7)
+            ->call('setDays', 999)
+            ->assertSet('days', 30);
+    }
+
+    public function test_admin_page_counts_grouping(): void
+    {
+        foreach ([1, 2, 3] as $i) {
+            $this->miss('zzz same', 'wedding/venue', now()->subMinutes($i));
+        }
+        $this->miss('zzz same', 'global', now());
+
+        $page = Livewire::test(ManageSearchMisses::class)->instance();
+        $rows = $page->getTableRecords();
+        $this->assertCount(2, $rows);
+        $byScope = $rows->keyBy('scope');
+        $this->assertEquals(3, $byScope['wedding/venue']->hits_count);
+        $this->assertEquals(1, $byScope['global']->hits_count);
+    }
+
+    public function test_guest_and_non_admin_are_denied(): void
+    {
+        $this->get('/admin/pencarian-tanpa-hasil')->assertRedirect('/admin/login');
+
+        auth()->logout();
+        $this->actingAs(User::factory()->create(['is_admin' => false]));
+        $res = $this->get('/admin/pencarian-tanpa-hasil');
+        $this->assertContains($res->getStatusCode(), [403, 302]);
+    }
+
+    /* ---------------- retensi ---------------- */
+
+    public function test_prune_command_deletes_rows_older_than_12_months(): void
+    {
+        foreach ([['zzz old', 13], ['zzz fresh', 11]] as [$q, $months]) {
+            $m = new SearchMiss(['query' => $q, 'scope' => 'global']);
+            $m->created_at = now()->subMonths($months);
+            $m->save();
+        }
+
+        $this->artisan('search:prune-misses')->assertSuccessful();
+
+        $this->assertSame(0, SearchMiss::where('query', 'zzz old')->count());
+        $this->assertSame(1, SearchMiss::where('query', 'zzz fresh')->count());
+    }
+
+    public function test_prune_is_scheduled_daily(): void
+    {
+        $events = collect(app(Schedule::class)->events())
+            ->filter(fn ($e) => str_contains((string) $e->command, 'search:prune-misses'));
+        $this->assertCount(1, $events);
+        $this->assertSame('0 0 * * *', $events->first()->expression);
+    }
+}

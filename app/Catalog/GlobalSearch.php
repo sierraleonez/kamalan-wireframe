@@ -196,6 +196,10 @@ final class GlobalSearch
             'counts' => $counts,
         ]];
 
+        if ($groups === []) {
+            \App\Search\SearchMissLog::record($q, 'global', $picked !== null ? ['type' => $picked] : []);
+        }
+
         // Vendor: mulai dari jenis acara yang dipilih, lalu (untuk Semua) jenis acara dengan
         // hasil terbanyak, sisanya menyusul — maksimum VENDOR_LIMIT dengan satu vendor sekali saja.
         $ordered = self::orderVendors($vendors, $types, $picked, $best);
