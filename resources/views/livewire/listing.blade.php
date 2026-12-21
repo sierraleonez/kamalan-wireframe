@@ -1,4 +1,9 @@
-<div class="lv" x-data="listingFeed" x-init="boot($wire.__instance || $wire)"
+{{-- Satu komponen Alpine untuk root .lv (gabungan card #14 + #23): x-data satu-satunya di
+     elemen ini. listingRoot($urlMap) (lihat makeListingRoot di listing-feed.js) = listingUrl
+     (kartu #23: pengamat filter → paling banyak SATU history.replaceState per perubahan,
+     nol saat muat) + listingFeed (kartu #14: boot, muat-otomatis, restore). Satu penulis
+     history per peristiwa. --}}
+<div class="lv" x-data="listingRoot({{ \Illuminate\Support\Js::from($urlMap) }})"
   data-feed-root data-page="{{ $p['pager']['page'] }}" data-pageserver="{{ $p['lastPage'] }}" data-total="{{ $p['total'] }}" data-noun="{{ $p['catNoun'] }}" data-last="{{ $p['lastPage'] }}" data-shown="{{ $p['shown'] }}"
   x-effect="document.documentElement.classList.toggle('sheet-open', $wire.sheet); document.documentElement.classList.toggle('pick-open', $wire.pick !== '')"
   @keydown.escape.window="if ($wire.pick !== '') $wire.closePick(); else if ($wire.sheet) $wire.closeSheet()">

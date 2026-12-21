@@ -1,6 +1,6 @@
 // Livewire (dengan Alpine) di-bundle manual lewat Vite.
 import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.esm';
-import { registerListingFeed } from './listing-feed';
+import { registerListingFeed, makeListingUrl, makeListingRoot } from './listing-feed';
 // Pencarian global didaftarkan saat Alpine mulai (alpine:init) — dengan cara yang sama seperti yang
 // diharapkan Livewire; didaftarkan sebelum Livewire.start juga boleh, ini hanya lebih aman.
 
@@ -1122,6 +1122,27 @@ Alpine.data('globalSearch', () => ({
         el.textContent = this.hasResults ? this.totalCount + ' hasil untuk ' + d.q : 'Tidak ada hasil untuk ' + d.q;
     },
 }));
+});
+
+// Sinkron filter listing → query string (kartu #23, pengganti #[Url] di App\Livewire\Listing).
+// Dulu tiap properti #[Url] membuat Livewire (supportQueryString.js) memanggil history.replaceState
+// dua kali saat mount: track() mengganti state sekali, lalu efek Alpine-nya langsung jalan dan
+// mengganti sekali lagi. Dengan 14 properti itu 28 replaceState per muat halaman dan tiap
+// kedatangan wire:navigate; Safari/WebKit melempar SecurityError setelah 100 push/replace dalam
+// 30 detik sehingga navigasi putus. Di sini: satu pengamat untuk semua properti, satu replaceState
+// per perubahan, dan hanya bila alamatnya benar-benar berubah — saat muat tidak ada panggilan.
+// Nilai '' menghapus kuncinya dari alamat (sama dengan #[Url(except: '')]).
+//
+// Pabriknya di listing-feed.js (makeListingUrl) supaya bisa dipakai dua kali di handler
+// alpine:init yang sama: `listingUrl(URL_MAP)` (root x-data halaman listing biasa) dan
+// `listingRoot(URL_MAP)` (root .lv gabungan kartu #14 + #23: satu atribut x-data → listingUrl +
+// listingFeed dalam satu komponen Alpine, lihat makeListingRoot). Satu penulis history per
+// peristiwa: filter/urut/area/cari → listingUrl (1 replaceState bila alamat berubah);
+// muat-otomatis (more/gotoPage) → 0 (page/batch/shown tidak ada di URL_MAP sehingga tidak
+// pernah masuk URL yang dibagikan).
+document.addEventListener('alpine:init', () => {
+Alpine.data('listingUrl', (map) => makeListingUrl(map));
+Alpine.data('listingRoot', (map) => makeListingRoot(map, makeListingUrl));
 });
 
 Livewire.start();

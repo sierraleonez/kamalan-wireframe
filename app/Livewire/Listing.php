@@ -11,9 +11,9 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * Listing kategori. Filter tersimpan di query string lewat #[Url] (App\Livewire\Url: nilai
- * query non-string diabaikan, bukan TypeError), jadi setiap keadaan, termasuk hasil kosong,
- * tetap bisa dibagikan.
+ * Listing kategori. Filter tersimpan di query string (lewat listingUrl di blade.js, lihat
+ * URL_MAP; nilai query non-string diabaikan, bukan TypeError), jadi setiap keadaan, termasuk
+ * hasil kosong, tetap bisa dibagikan.
  *
  * Area ikut alamat: satu area di /{type}/{cat}/{area} (halaman pendarat), beberapa area
  * di /{type}/{cat}?area=a,b; di halaman semua vendor semua area di ?area=. Karena alamat
@@ -38,7 +38,7 @@ class Listing extends Component
 
     /**
      * Area terpilih (daftar dipisah koma, urut seperti katalog). Properti ini sengaja TIDAK
-     * memakai #[Url]: di halaman pendarat /{type}/{cat}/{area} URL tidak boleh berubah menjadi
+     * memakai sinkron URL (URL_MAP): di halaman pendarat /{type}/{cat}/{area} URL tidak boleh berubah menjadi
      * ?area= hanya karena mount; toggleArea/pickOpt/navigate menulis ?area= sendiri saat perlu.
      * (Atribut yang di-retrofit lewat SupportQueryString kehilangan alias `as` sehingga menulis
      * ?areaSel=, bukan ?area=.)
@@ -53,52 +53,50 @@ class Listing extends Component
     #[Locked]
     public bool $asQuery = false;
 
-    /** Kategori yang dipilih di halaman semua vendor ('' = Semua). Dibaca dari ?kategori= dan ditulis balik. */
-    #[Url(as: 'kategori', except: '')]
+    /**
+     * Kategori yang dipilih di halaman semua vendor ('' = Semua). Dibaca dari ?kategori= dan ditulis balik.
+     *
+     * Semua properti URL di bawah SENGAJA tanpa #[Url] (kartu #23). Tiap properti #[Url] memicu
+     * Livewire (supportQueryString.js) memanggil history.replaceState dua kali saat mount: track()
+     * mengganti state sekali, lalu efek Alpine-nya langsung jalan dan mengganti sekali lagi. Dengan
+     * 14 properti itu 28 replaceState per muat halaman dan tiap kedatangan wire:navigate; Safari /
+     * WebKit melempar SecurityError setelah 100 push/replace dalam 30 detik (navigasi putus).
+     * Sebagai gantinya mount() membaca nilainya dari query string dan Alpine.data('listingUrl')
+     * (resources/js/blade.js) menulis balik ke alamat dengan SATU replaceState, hanya bila alamat
+     * benar-benar berubah — saat muat tidak ada yang berubah, jadi tidak ada replaceState sama sekali.
+     * Peta properti → kunci query ada di URL_MAP.
+     */
     public string $kategori = '';
 
-    #[Url(except: '')]
     public string $kapasitas = '';
 
-    #[Url(except: '')]
     public string $harga = '';
 
-    #[Url(except: '')]
     public string $tipe = '';
 
-    #[Url(as: 'catering-bebas', except: '')]
     public string $cateringBebas = '';
 
-    #[Url(as: 'ruang-transit', except: '')]
     public string $ruangTransit = '';
 
-    #[Url(as: 'parkir-100', except: '')]
     public string $parkir100 = '';
 
-    #[Url(except: '')]
     public string $halal = '';
 
-    #[Url(except: '')]
     public string $av = '';
 
-    #[Url(except: '')]
     public string $bus = '';
 
-    #[Url(except: '')]
     public string $pkp = '';
 
-    #[Url(except: '')]
     public string $terverifikasi = '';
 
-    #[Url(except: '')]
     public string $urut = '';
 
     /**
      * Pencarian di dalam daftar (?q=), sama di semua halaman daftar termasuk /{type}/vendor.
-     * Dibaca lewat #[Url] supaya q masuk state Livewire (tidak dobel dengan query alamat:
-     * urlQuery() hanya dipakai untuk navigasi halaman semua vendor dan filter biasa).
+     * Masuk state Livewire seperti properti lain; disinkronkan ke ?q= oleh listingUrl (URL_MAP),
+     * tidak dobel dengan query alamat (urlQuery() hanya untuk navigasi halaman semua vendor).
      */
-    #[Url(except: '')]
     public string $q = '';
 
     /**
@@ -146,6 +144,18 @@ class Listing extends Component
         'halal' => 'halal', 'av' => 'av', 'bus' => 'bus', 'pkp' => 'pkp', 'terverifikasi' => 'terverifikasi',
     ];
 
+    /**
+     * Properti yang hidup di query string → kunci query-nya (nama properti/alias). Dibaca dari
+     * request di mount() dan disinkronkan balik ke alamat oleh listingUrl di blade.js; inilah
+     * pengganti #[Url] (kartu #23, lihat catatan di atas $kategori).
+     */
+    public const URL_MAP = [
+        'kategori' => 'kategori', 'kapasitas' => 'kapasitas', 'harga' => 'harga', 'tipe' => 'tipe',
+        'cateringBebas' => 'catering-bebas', 'ruangTransit' => 'ruang-transit', 'parkir100' => 'parkir-100',
+        'halal' => 'halal', 'av' => 'av', 'bus' => 'bus', 'pkp' => 'pkp', 'terverifikasi' => 'terverifikasi',
+        'urut' => 'urut', 'q' => 'q',
+    ];
+
     /** Filter aktif dengan nama query biasa (catering-bebas=1, …), tanpa area & urutan. */
     private function query(): array
     {
@@ -172,7 +182,7 @@ class Listing extends Component
 
     /**
      * Filter aktif dengan nama properti (cateringBebas=1, …): sama dengan kunci yang ditulis
-     * #[Url] di halaman biasa, jadi navigasi Livewire berperilaku sama. Pencarian (q) selalu ikut
+     * URL_MAP di halaman biasa, jadi navigasi Livewire berperilaku sama. Pencarian (q) selalu ikut
      * di setiap navigasi, paling akhir; area & kategori ditambahkan target().
      */
     private function urlQuery(): array
@@ -226,7 +236,7 @@ class Listing extends Component
      * area: satu area di halaman kategori = /{type}/{cat}/{area}; beberapa area =
      * /{type}/{cat}?area=a,b. Pencarian ($q['q']) selalu ikut (Present::path menaruhnya terakhir).
      * Kunci query memakai nama properti/alias (kategori, area, tipe, catering-bebas, …): sama
-     * dengan #[Url] di halaman biasa, jadi navigasi Livewire tidak berubah-ubah antara keduanya.
+     * dengan URL_MAP di halaman biasa, jadi navigasi Livewire tidak berubah-ubah antara keduanya.
      */
     private function target(array $q, ?string $anchor = null): string
     {
@@ -261,13 +271,17 @@ class Listing extends Component
         $this->areaSel = implode(',', $areas);
         // Pendarat dengan ?area= di permintaan → daftar query (tautan internal berbentuk query).
         $this->asQuery = ! $this->isAll() && $path !== [] && $fromQuery !== [];
-        if ($this->isAll()) {
-            $k = request()->query('kategori');
-            $this->kategori = is_string($k) && Catalog::hasCategory($this->type, $k) ? $k : '';
+        // Properti URL (pengganti #[Url], kartu #23): nilai query string yang berupa string mengisi
+        // properti; array/bukan string (?tipe[]=1) diabaikan — daftar tanpa filter, bukan TypeError.
+        foreach (self::URL_MAP as $prop => $key) {
+            $v = request()->query($key);
+            $this->{$prop} = is_string($v) ? $v : '';
         }
-        // Pencarian dari URL (termasuk referer permintaan Livewire) dirapikan dengan aturan yang
-        // sama dengan Pages::listing. Nilai pertama dari #[Url] menang saat mount.
-        $this->q = Pages::searchQuery(['q' => $this->q !== '' ? $this->q : request()->query('q')]);
+        if ($this->isAll()) {
+            $this->kategori = Catalog::hasCategory($this->type, $this->kategori) ? $this->kategori : '';
+        }
+        // Pencarian dirapikan dengan aturan yang sama dengan Pages::listing.
+        $this->q = Pages::searchQuery(['q' => $this->q]);
         $this->searchQ = $this->q;
         // Tanpa JS: ?halaman=N dirender utuh oleh server (SiteController::listingProps, kartu
         // 1..N×12). Hidrasi Livewire (snapshot pada respons pertama) memakai halaman yang sama
@@ -384,7 +398,7 @@ class Listing extends Component
 
     /**
      * Perubahan pencarian ($this->q sudah berisi nilai baru): rapikan; di halaman semua vendor
-     * (satu alamat query string) dinavigasi; di halaman kategori q hidup lewat #[Url] kecuali
+     * (satu alamat query string) dinavigasi; di halaman kategori q hidup lewat sinkron URL kecuali
      * alamatnya berbentuk lain (?area=a,b / pendarat + ?area=lain) yang perlu ditulis ulang.
      */
     private function handleQChanged(): void
@@ -462,7 +476,7 @@ class Listing extends Component
      * Apakah halaman ini perlu alamat baru (navigasi) saat filter berubah? Halaman semua vendor
      * selalu (satu alamat, query string); halaman kategori hanya bila beberapa area terpilih
      * (bentuk /{type}/{cat}?area=a,b) atau halaman pendarat sedang menampilkan area lain di
-     * alamat pendaratnya (/…/{area}?area=lain) — selain itu cukup query string biasa lewat #[Url].
+     * alamat pendaratnya (/…/{area}?area=lain) — selain itu cukup query string biasa lewat listingUrl.
      */
     private function needsAddress(): bool
     {
@@ -472,7 +486,7 @@ class Listing extends Component
         $areas = $this->areas();
 
         // Beberapa area (?area=a,b) & daftar area di halaman index: bentuk alamatnya query. Satu
-        // area di pendarat & filter biasa cukup hidup lewat #[Url] — kecuali saat ada pencarian:
+        // area di pendarat & filter biasa cukup hidup lewat listingUrl — kecuali saat ada pencarian:
         // perubahan filter/urutan ditulis ulang ke alamat kanonis (Present::path: area, filter,
         // urut, q terakhir) supaya q tidak bergeser ke depan (?q=…&tipe=…).
         return count($areas) > 1 || ($this->area === null && $areas !== []) || $this->q !== '';
@@ -504,7 +518,7 @@ class Listing extends Component
         }
         // Halaman kategori: satu area = halaman pendaratnya; beberapa area = query di /{type}/{cat}.
         // Alamat yang sudah benar bentuknya (satu area di path, atau tanpa area) cukup hidup lewat
-        // #[Url] (tanpa navigasi); ?area=… yang bukan bentuk kanonis (mis. satu area di daftar
+        // listingUrl (tanpa navigasi); ?area=… yang bukan bentuk kanonis (mis. satu area di daftar
         // index atau pendarat area lain) ditulis ulang ke alamat pendarat area itu.
         $wantAll = count($want) === 1 ? $want[0] : implode(',', $want);
         $current = $this->areas();
@@ -539,7 +553,7 @@ class Listing extends Component
 
             return;
         }
-        // Halaman biasa: q hidup lewat #[Url] (App\Livewire\Url), jadi cukup dikosongkan — kecuali
+        // Halaman biasa: q hidup lewat listingUrl, jadi cukup dikosongkan — kecuali
         // alamatnya sedang berbentuk lain (?area=a,b / pendarat ?area=lain): tulis ulang alamatnya.
         $this->syncSearchBox();
         if ($this->needsQAddress()) {
@@ -796,6 +810,6 @@ class Listing extends Component
             $sheetCount = Pages::countFor($this->type, $cat, $draftAreas ?: null, $dq + ($this->q !== '' ? ['q' => $this->q] : []));
         }
 
-        return view('livewire.listing', ['p' => $p, 'props' => self::PROPS, 'sheetCount' => $sheetCount, 'draftQuery' => $draftQuery]);
+        return view('livewire.listing', ['p' => $p, 'props' => self::PROPS, 'urlMap' => self::URL_MAP, 'sheetCount' => $sheetCount, 'draftQuery' => $draftQuery]);
     }
 }

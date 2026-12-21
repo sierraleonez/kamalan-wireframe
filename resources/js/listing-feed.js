@@ -182,14 +182,8 @@ function cardCount(grid) {
  * tingkat dokumen. Modul hidup sekali per dokumen; hook dipasang sekali walau pohon diganti
  * wire:navigate.
  */
-export function registerListingFeed(Alpine) {
-    // Status antar-halaman untuk wire:navigate (modul tetap hidup selama SPA).
-    const nav = {
-        leaving: null, // { key, keys, id, href, target } — daftar yang sedang ditinggalkan
-        came: null, // catatan halaman asal bila halaman tujuan adalah daftar yang sama
-    };
-
-    Alpine.data('listingFeed', () => ({
+export function listingFeedDef() {
+    return {
         wire: null, // instance Livewire asli (state di .reactive)
         root: null,
         grid: null,
@@ -420,7 +414,7 @@ export function registerListingFeed(Alpine) {
         },
 
         /** Jaga atribut data-page pada root sesuai halaman server (dibaca resetToFirst()). */
-        syncServer(page) {
+        setRootPage(page) {
             if (this.root && this.root.isConnected) this.root.setAttribute('data-page', String(Math.max(1, Number(page) || 1)));
         },
 
@@ -565,8 +559,13 @@ export function registerListingFeed(Alpine) {
             requestAnimationFrame(() => requestAnimationFrame(apply));
         },
 
-        /** Samakan state paging Livewire (page × batch = kartu tampil) tanpa mengubah DOM. */
+        /**
+         * Samakan state paging Livewire (page × batch = kartu tampil) tanpa mengubah DOM. Catatan
+         * card #14 + #23: page/batch/shown tidak ada di URL_MAP (bukan parameter yang dibagikan),
+         * jadi gotoPage tidak pernah menulis history.
+         */
         syncServer(page) {
+            this.setRootPage(page);
             const d = this.wire && this.wire.reactive;
             if (!d) return;
             if (Number(d.page) === page && Number(d.batch) === this.batch) return;
@@ -591,7 +590,22 @@ export function registerListingFeed(Alpine) {
             scrollInstant(el.getBoundingClientRect().top + window.scrollY - offset);
             return true;
         },
-    }));
+    };
+}
+
+/**
+ * Daftarkan komponen Alpine `listingFeed` (dipanggil dari blade.js sebelum Livewire.start) +
+ * hook tingkat dokumen. Modul hidup sekali per dokumen; hook dipasang sekali walau pohon diganti
+ * wire:navigate.
+ */
+export function registerListingFeed(Alpine) {
+    // Status antar-halaman untuk wire:navigate (modul tetap hidup selama SPA).
+    const nav = {
+        leaving: null, // { key, keys, id, href, target } — daftar yang sedang ditinggalkan
+        came: null, // catatan halaman asal bila halaman tujuan adalah daftar yang sama
+    };
+
+    Alpine.data('listingFeed', () => listingFeedDef());
 
     // ---------- Hook dokumen (sekali per dokumen) ----------
     if (window.__kamalanListingFeed) return;
@@ -701,4 +715,103 @@ export function registerListingFeed(Alpine) {
     document.addEventListener('livewire:navigated', () => tagCards());
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', markJs, { once: true });
     else markJs();
+}
+
+/**
+ * Sinkron filter listing → query string (kartu #23, pengganti #[Url] di App\Livewire\Listing).
+ * Satu pengamat untuk semua properti URL_MAP, satu history.replaceState per perubahan, dan hanya
+ * bila alamatnya benar-benar berubah — saat muat tidak ada panggilan (0). Nilai '' menghapus
+ * kuncinya dari alamat (sama dengan #[Url(except: '')]).
+ * Dipakai `listingUrl(map)` (root x-data halaman listing biasa) dan `listingRoot(map)` (root .lv
+ * gabungan kartu #14 + #23; lihat makeListingRoot).
+ */
+export function makeListingUrl(map) {
+    const entries = Object.entries(map || {});
+    return {
+        queued: false,
+        navigating: false,
+        init() {
+            if (!entries.length || this.$el.__listingUrlWired) return;
+            this.$el.__listingUrlWired = true;
+            // Proxy $wire Livewire asli (magic $wire): __instance → komponen. Pada komponen
+            // gabungan listingRoot, $wire tetap magic $wire karena elemen root memuat wire:id
+            // Livewire; listingFeed menyimpan proxy-nya di properti wire sendiri (bukan $wire).
+            const wire = this.$wire;
+            entries.forEach(([prop]) => wire.$watch(prop, () => this.queue()));
+            this.onNavStart = () => { this.navigating = true; };
+            this.onNavEnd = () => { this.navigating = false; };
+            document.addEventListener('livewire:navigate', this.onNavStart);
+            document.addEventListener('livewire:navigated', this.onNavEnd);
+            this.$el.__listingUrlCleanup = () => {
+                document.removeEventListener('livewire:navigate', this.onNavStart);
+                document.removeEventListener('livewire:navigated', this.onNavEnd);
+            };
+        },
+        destroy() {
+            this.$el.__listingUrlCleanup && this.$el.__listingUrlCleanup();
+        },
+        queue() {
+            if (this.queued) return;
+            this.queued = true;
+            queueMicrotask(() => {
+                this.queued = false;
+                this.sync();
+            });
+        },
+        sync() {
+            // Sedang menuju halaman lain (redirect navigate / tautan wire:navigate): alamat akan
+            // diganti navigasi itu, jangan sentuh entri riwayat yang sedang ditinggalkan.
+            if (this.navigating) return;
+            const url = new URL(location.href);
+            let changed = false;
+            entries.forEach(([prop, key]) => {
+                const raw = this.$wire.get(prop);
+                const value = raw === null || raw === undefined ? '' : String(raw);
+                const cur = url.searchParams.get(key);
+                if (value === '') {
+                    if (cur !== null) { url.searchParams.delete(key); changed = true; }
+                } else if (cur !== value) {
+                    url.searchParams.set(key, value);
+                    changed = true;
+                }
+            });
+            if (!changed) return;
+            const target = url.pathname + url.search + url.hash;
+            if (target === location.pathname + location.search + location.hash) return;
+            try {
+                history.replaceState(history.state, '', target);
+            } catch (e) {
+                // Safari membatasi push/replaceState per 30 detik; jangan sampai navigasi ikut rusak.
+                console.error(e);
+            }
+        },
+    };
+}
+
+/**
+ * Komponen Alpine gabungan untuk root `.lv` (kartu #14 + #23) — SATU atribut x-data, satu
+ * komponen: semua prop/metode listingUrl (pengamat filter → satu replaceState per perubahan)
+ * plus semua prop/metode listingFeed (boot, muat-otomatis, restore). `init()` menjalankan
+ * listingUrl.init() dulu (pasang $watch pada properti URL_MAP), lalu listingFeed.boot($wire):
+ * `$wire.__instance` → instance Livewire asli, sama seperti x-init lama.
+ * Satu penulis history per peristiwa: perubahan filter/urut/area/cari → listingUrl (1
+ * replaceState bila alamat berubah, 0 bila tidak); muat-otomatis more()/gotoPage() hanya mengubah
+ * page/batch/shown yang BUKAN bagian URL_MAP → 0 panggilan history.
+ */
+export function makeListingRoot(map, makeUrl) {
+    const url = makeUrl(map);
+    const feed = listingFeedDef();
+    const urlInit = url.init;
+    const urlDestroy = url.destroy;
+    return {
+        ...url,
+        ...feed,
+        init() {
+            urlInit.call(this);
+            this.boot(this.$wire);
+        },
+        destroy() {
+            urlDestroy.call(this);
+        },
+    };
 }
