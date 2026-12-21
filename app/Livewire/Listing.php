@@ -834,6 +834,10 @@ class Listing extends Component
         // Keadaan kosong pencarian (card P3c-2) dihitung SEKALI per render di sini (dari state
         // komponen) — Pages::listing tidak menghitungnya lagi ($emptySearch: false).
         $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '', page: $this->page, batch: $this->batch, emptySearch: false);
+        if ($this->q !== '' && ($p['total'] ?? 0) === 0) {
+            // SearchMissLog::record membersihkan filters (hanya kunci & id opsi yang dikenal).
+            \App\Search\SearchMissLog::record($this->q, $this->type.'/'.($this->isAll() ? 'vendor' : $this->cat), array_diff_key($raw, ['q' => 1]));
+        }
         if ($p['zero'] && ($es = $this->emptyState($p, $cat)) !== null) { $p['emptySearch'] = $es; $p['prefill'] = $es['prefill']; }
         $sheetCount = null;
         $draftQuery = null;

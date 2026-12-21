@@ -196,12 +196,18 @@ final class GlobalSearch
             'counts' => $counts,
         ]];
 
+        // Bundle dihitung dulu: pencarian yang hanya cocok lewat bundle bukan "tanpa hasil".
+        $bundles = self::bundles($q, $picked);
+        if ($groups === [] && $bundles === []) {
+            \App\Search\SearchMissLog::record($q, 'global', $picked !== null ? ['type' => $picked] : []);
+        }
+
         // Vendor: mulai dari jenis acara yang dipilih, lalu (untuk Semua) jenis acara dengan
         // hasil terbanyak, sisanya menyusul — maksimum VENDOR_LIMIT dengan satu vendor sekali saja.
         $ordered = self::orderVendors($vendors, $types, $picked, $best);
         $out['groups'] = $groups;
         $out['vendors'] = array_slice($ordered, 0, self::VENDOR_LIMIT);
-        $out['bundles'] = self::bundles($q, $picked);
+        $out['bundles'] = $bundles;
         $out['best'] = $best;
         $out['seeAll'] = $best === null ? null : [
             'type' => $best['type'],

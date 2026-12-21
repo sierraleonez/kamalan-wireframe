@@ -351,7 +351,7 @@ final class Pages
         // Pilihan yang boleh dibawa saat pindah kategori: Hanya terverifikasi + urutan untuk semua
         // kategori; ukuran (kapasitas/harga/tipe) ikut kalau kategorinya punya kunci itu. Pilihan
         // fasilitas khas kategori (catering bebas, halal, …) tidak ikut ke kategori lain.
-        $shared = $all ? array_intersect_key($raw, array_flip([...Filters::allBandKeys(), 'terverifikasi', 'urut'])) : [];
+        $shared = $all ? array_intersect_key($raw, array_flip([...Filters::allBandKeys(), 'terverifikasi', 'urut', ...($pick !== null ? array_column($defs, 'key') : [])])) : [];
         // Pencarian (?q=) bukan filter: tidak masuk Filters::normalize/active, tapi ikut di $shared
         // dan 'query' supaya terbawa ke tautan, pilihan area, urutan, dan hitungan.
         $search = self::searchQuery($raw);
