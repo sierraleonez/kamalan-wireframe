@@ -14,4 +14,17 @@ return [
     'review_sizes' => ['thumb' => 400, 'full' => 1600],
 
     'review_max_photos' => 5,
+
+    // Video vendor (V1: unggah & penyimpanan; V2 tautan unggah bertanda tangan, V3 ffmpeg, V4 pemutar).
+    // File hidup di disk r2_private (config/filesystems.php); tidak pernah diakses langsung oleh publik.
+    'video' => [
+        'disk' => 'r2_private',
+        'max_per_vendor' => 3,                   // video siap per vendor
+        'max_seconds' => 180,                    // 3 menit
+        'max_bytes' => 500 * 1024 * 1024,        // 500 MB
+        'height' => 720,                         // hasil konversi: 720p H.264 (V3)
+        'upload_ttl' => 15 * 60,                 // detik; umur tautan unggah bertanda tangan (V2)
+        'part_size' => 16 * 1024 * 1024,         // unggahan per bagian (V2, multipart)
+        'tmp_retention_hours' => 24,             // sisa unggahan yang belum jadi dihapus media:prune-video-tmp
+    ],
 ];

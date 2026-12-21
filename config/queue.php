@@ -40,6 +40,13 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
+            // Urutan wajib untuk job video (ffmpeg V3, timeout job sekitar 1200 dtk):
+            //   timeout job ($timeout, ~1200) < worker --timeout (1500, deploy/systemd/kamalan-queue.service)
+            //   < retry_after (DB_QUEUE_RETRY_AFTER=1800 di produksi).
+            // retry_after harus di atas timeout worker; kalau tidak, job yang masih berjalan dianggap
+            // kedaluwarsa dan diambil worker lain (diproses dua kali). Worker menghentikan job di 1500
+            // dan menandainya gagal, jadi database tidak pernah mengulang job yang masih sah.
+            // Default 90 hanya untuk job cepat di lokal.
             'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
             'after_commit' => false,
         ],
