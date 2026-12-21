@@ -305,6 +305,59 @@ class SearchMissTest extends TestCase
             ->assertSet('days', 30);
     }
 
+    /** Teks tiap baris <tr> tabel (tanpa tag, spasi dirapatkan). */
+    private function tableRows(string $html): array
+    {
+        preg_match_all('/<tr[^>]*>(.*?)<\/tr>/s', $html, $m);
+        $rows = [];
+        foreach ($m[1] as $row) {
+            $rows[] = trim((string) preg_replace('/\s+/', ' ', strip_tags($row)));
+        }
+
+        return $rows;
+    }
+
+    public function test_admin_page_sorts_by_hits_then_last_seen_desc(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        // Empat kueri dengan jumlah sama (1): urut kedua = terakhir terlihat menurun.
+        $this->miss('zzz older', 'global', now()->subHours(5));
+        $this->miss('zzz newest', 'global', now()->subMinutes(5));
+        $this->miss('zzz middle', 'global', now()->subHours(1));
+        $this->miss('zzz oldest', 'global', now()->subDays(3));
+        // Jumlah lebih banyak selalu di atas, walau lebih lama.
+        $this->miss('zzz top', 'global', now()->subDays(10));
+        $this->miss('zzz top', 'global', now()->subDays(9));
+
+        $this->actingAs($this->admin());
+        $res = $this->get('/admin/pencarian-tanpa-hasil')->assertOk();
+        $rows = $this->tableRows($res->getContent());
+        $names = array_values(array_filter(array_map(function ($row) {
+            return preg_match('/^(zzz \w+)/', $row, $m) ? $m[1] : null;
+        }, $rows)));
+        $this->assertSame(['zzz top', 'zzz newest', 'zzz middle', 'zzz older', 'zzz oldest'], $names);
+    }
+
+    public function test_admin_page_shows_filter_marker_only_when_filters_present(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $with = new SearchMiss(['query' => 'zzz filtered', 'scope' => 'wedding/venue', 'filters' => ['area' => 'depok']]);
+        $with->created_at = now()->subHour();
+        $with->save();
+        $this->miss('zzz plain', 'wedding/venue', now()->subHours(2));
+
+        $this->actingAs($this->admin());
+        $res = $this->get('/admin/pencarian-tanpa-hasil')->assertOk();
+        $rows = $this->tableRows($res->getContent());
+        $filtered = collect($rows)->first(fn ($r) => str_contains($r, 'zzz filtered'));
+        $plain = collect($rows)->first(fn ($r) => str_contains($r, 'zzz plain'));
+        $this->assertNotNull($filtered);
+        $this->assertNotNull($plain);
+        // Baris dengan filter punya penanda "+filter", baris tanpa filter tidak.
+        $this->assertStringContainsString('+filter', $filtered);
+        $this->assertStringNotContainsString('+filter', $plain);
+    }
+
     public function test_admin_page_counts_grouping(): void
     {
         foreach ([1, 2, 3] as $i) {

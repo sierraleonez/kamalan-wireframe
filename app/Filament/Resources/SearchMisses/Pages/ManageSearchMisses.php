@@ -77,8 +77,15 @@ class ManageSearchMisses extends Page implements HasTable
             ->selectRaw('MIN(id) as id')
             ->selectRaw('COUNT(*) as hits_count')
             ->selectRaw('MAX(created_at) as last_seen_at')
+            // Ada baris (dalam rentang) yang membawa filter non-null → penanda "+filter".
+            ->selectRaw('MAX(CASE WHEN filters IS NOT NULL THEN 1 ELSE 0 END) as has_filters')
             ->where('created_at', '>=', $since)
-            ->groupBy('query', 'scope');
+            ->groupBy('query', 'scope')
+            // Urut bawaan: jumlah menurun, lalu terakhir terlihat menurun. Filament menambahkan
+            // orderBy('hits_count', 'desc') (defaultSort) di belakang, jadi urutan lengkapnya
+            // hits_count desc → last_seen_at desc → id desc (id dari hasDefaultKeySort).
+            ->orderByDesc('hits_count')
+            ->orderByDesc('last_seen_at');
     }
 
     /** Kunci baris ringkasan: id = MIN(id) grup (unik per query+scope). */
@@ -93,7 +100,10 @@ class ManageSearchMisses extends Page implements HasTable
             ->query(fn (): Builder => $this->groupedQuery())
             ->defaultSort('hits_count', 'desc')
             ->columns([
-                TextColumn::make('query')->label('Pencarian')->searchable()->wrap(),
+                // Penanda "+filter" (teks biasa) saat ada baris dalam rentang dengan filter non-null.
+                TextColumn::make('query')->label('Pencarian')->searchable()->wrap()
+                    ->formatStateUsing(fn (?string $state, $record) => trim((string) $state)
+                        .((int) ($record->has_filters ?? 0) === 1 ? ' +filter' : '')),
                 TextColumn::make('scope')->label('Cakupan')->badge()
                     ->formatStateUsing(fn (?string $state) => self::scopeLabel((string) $state)),
                 TextColumn::make('hits_count')->label('Jumlah')->numeric()->sortable(),
