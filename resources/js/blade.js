@@ -600,7 +600,7 @@ Alpine.data('globalSearch', () => ({
         this.$el.setAttribute('data-gs', 'on');
         this.recent = this.loadRecent();
         // Indeks tab (fokus keyboard) untuk baris sebelum mengetik: pencarian terakhir lalu kata populer.
-        // -1 = tidak ada yang ditandai (chip Jenis acara keluar dari urutan Tab).
+        // -1 = tidak ada yang ditandai.
         this.clearIdx = -1;
         this.recentIdx = -1;
         this.termIdx = (this.cfg.popular || []).map((_, i) => i);
@@ -844,7 +844,7 @@ Alpine.data('globalSearch', () => ({
     /* ---------- daftar hasil datar (panah atas/bawah + aria-activedescendant) ----------
        Satu larik berurutan untuk semua baris yang bisa dipilih; id elemennya:
        - sebelum mengetik: gs-r{0..} (pencarian terakhir), gs-p{0..} (kata populer)
-       - hasil: gs-a{t} (jenis acara), gs-c{t}-r{i} (kategori & area), gs-v{i}, gs-b{i}, gs-all */
+       - hasil: gs-c{t}-r{i} (kategori & area), gs-v{i} (vendor), gs-b{i} (bundle), gs-all */
     // Daftar blok datar untuk panah atas/bawah & Tab. Setiap baris punya `index` (urutan pilih) dan
     // id elemen (aria-activedescendant). Hasil x-for dibangun ulang setiap `data` berubah, jadi
     // barisnya objek biasa — tidak perlu reaksi Alpine tambahan.
@@ -857,11 +857,8 @@ Alpine.data('globalSearch', () => ({
             out.push(Object.assign({ kind, key, title, typeName, rows }, extra));
         };
         const index = (rows) => rows.map((r) => { r.index = n++; return r; });
-        // Penyempit: untuk Semua, jenis acara yang punya hasil (dengan jumlahnya) — klik = saring ke jenis acara itu.
-        if (!this.type && d.groups.length > 1) {
-            add('narrow', 'narrow', 'Jenis acara', '',
-                index(d.groups.map((g) => ({ type: g.type, label: g.typeName, meta: g.total + ' hasil', count: g.total, id: 'gs-a' + g.type }))));
-        }
+        // Urutan: Kategori & area (satu blok per jenis acara), lalu Vendor, lalu Bundle.
+        // Penyaring jenis acara ada di chip (.gs-chips), bukan blok hasil.
         d.groups.forEach((g, gi) => {
             if (!g.rows.length) return;
             const color = ['sky', 'pink', 'lime', 'cream'][gi % 4];
@@ -1013,8 +1010,6 @@ Alpine.data('globalSearch', () => ({
         this.submit();
     },
     pickRow(row) {
-        // Baris penyempit (nama jenis acara) = pilih chip jenis acara itu; baris lain = buka tautannya.
-        if (row.type && !row.href) { this.setType(row.type); return; }
         if (row.href) this.go(row.href);
     },
     pickRecent(term) {

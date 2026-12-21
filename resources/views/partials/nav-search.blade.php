@@ -76,17 +76,16 @@
           <template x-for="g in blocks" :key="g.key">
             <div class="gs-grp" role="group" :data-grp="g.kind" :aria-labelledby="'gs-h-' + g.key">
               <div class="gs-k" :id="'gs-h-' + g.key"><span x-text="g.title"></span><span class="gs-gtype" x-show="g.typeName !== ''" x-text="g.typeName || ' '"></span></div>
-              <ul class="gs-rows" :class="{ 'gs-narrow': g.kind === 'narrow' }">
+              <ul class="gs-rows">
                 <template x-for="row in g.rows" :key="row.id">
                   <li role="option" :id="row.id" :data-index="row.index" :aria-selected="(activeId === row.id).toString()" :class="{ on: activeId === row.id }"
                     @click="pickRow(row)" @mousemove="active = row.index">
-                    <span class="gs-ic" x-show="g.kind !== 'narrow'" :class="'gs-ic--' + g.kind + (row.color ? ' gs-tint-' + row.color : '')" aria-hidden="true" x-html="icons[g.kind] || ''"></span>
+                    <span class="gs-ic" :class="'gs-ic--' + g.kind + (row.color ? ' gs-tint-' + row.color : '')" aria-hidden="true" x-html="icons[g.kind] || ''"></span>
                     <span class="gs-main">
                       <span class="gs-t" x-text="row.label"></span>
                       <span class="gs-m" x-text="row.meta ?? ''"></span>
                     </span>
-                    <template x-if="g.kind === 'narrow'"><span class="gs-arrow" aria-hidden="true">→</span></template>
-                    <template x-if="g.kind !== 'narrow' && row.count !== undefined && row.count !== null"><span class="gs-n" x-text="row.count"></span></template>
+                    <template x-if="row.count !== undefined && row.count !== null"><span class="gs-n" x-text="row.count"></span></template>
                   </li>
                 </template>
               </ul>

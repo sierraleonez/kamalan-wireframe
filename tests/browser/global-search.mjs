@@ -7,7 +7,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8033';
-const OUT = process.env.SHOTS || resolve(dirname(fileURLToPath(import.meta.url)), '../../docs/screenshots/p3b');
+// Screenshot tidak disimpan di repo (docs/screenshots/ di-.gitignore); default ke /tmp/opencode/p3b-shots.
+const OUT = process.env.SHOTS || '/tmp/opencode/p3b-shots';
 mkdirSync(OUT, { recursive: true });
 
 let failed = 0;
@@ -61,10 +62,14 @@ async function desktop(browser, dark = false) {
     await page.waitForSelector('.gs-grp');
     ok(calls === 1, 'satu panggilan /cari untuk "ballroom"');
     const groups = await page.locator('.gs-grp').evaluateAll((els) => els.map((e) => e.dataset.grp));
-    ok(groups.includes('cat') && groups.includes('vendor'), 'blok Kategori & area dan Vendor tampil');
+    ok(groups.length > 0 && groups.every((g, i) => g === 'cat' || g === 'vendor' || g === 'bundle'), 'hanya blok Kategori & area / Vendor / Bundle (' + groups.join(',') + ')');
+    ok(groups[0] === 'cat', 'blok pertama = Kategori & area');
+    ok(groups.indexOf('cat') < groups.indexOf('vendor') && (groups.indexOf('bundle') === -1 || groups.indexOf('vendor') < groups.indexOf('bundle')), 'urutan: Kategori & area → Vendor → Bundle');
+    ok(!groups.includes('narrow'), 'tidak ada blok penyempit "Jenis acara" (diganti chip)');
     const headings = await page.locator('.gs-grp .gs-k').allInnerTexts();
-    ok(headings.some((t) => /^KATEGORI & AREA/i.test(t)), 'judul "Kategori & area"');
+    ok(headings.length > 0 && /^KATEGORI & AREA/i.test(headings[0]), 'judul pertama "Kategori & area"');
     ok(headings.some((t) => /^VENDOR/i.test(t)), 'judul "Vendor"');
+    ok(!headings.some((t) => /^JENIS ACARA/i.test(t)), 'tidak ada judul "Jenis acara"');
     ok(await page.locator('.gs-grp[data-grp="vendor"] li').count() === 5, 'vendor maks. 5');
     ok(await page.locator('.gs-grp[data-grp="cat"] li').first().innerText().then((t) => /Venue di Wedding/.test(t) && /\b8\b/.test(t)), '"Venue di Wedding · 8"');
     const allHref = await page.locator('#gs-all').getAttribute('href');
@@ -77,8 +82,17 @@ async function desktop(browser, dark = false) {
     await page.keyboard.press('ArrowDown');
     await page.waitForTimeout(60);
     const firstAd = await page.locator(q).getAttribute('aria-activedescendant');
-    ok(firstAd === 'gs-awedding', 'panah ↓ menyorot baris pertama (penyempit jenis Wedding) (' + firstAd + ')');
+    const firstGrp = await page.locator('.gs-grp').first().getAttribute('data-grp');
+    ok(firstGrp === 'cat' && firstAd === 'gs-cwedding-r0', 'panah ↓ menyorot baris pertama = kategori Wedding (' + firstAd + ')');
     ok(await page.locator('#' + firstAd).getAttribute('aria-selected') === 'true', 'aria-selected pada baris tersorot');
+    // Indeks keyboard (data-index) berurutan sesuai urutan blok: cat → vendor → bundle, lalu Lihat semua.
+    const ids = await page.locator('.gs-grp li').evaluateAll((els) => els.map((e) => [Number(e.dataset.index), e.id]));
+    const sorted = [...ids].sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    const kinds = sorted.map((id) => (id.startsWith('gs-c') ? 'cat' : id.startsWith('gs-v') ? 'vendor' : id.startsWith('gs-b') ? 'bundle' : '?'));
+    ok(ids.every((x, i) => x[0] === i), 'data-index berurutan 0..n-1 (' + ids.map((x) => x[0]).join(',') + ')');
+    const collapsed = kinds.filter((k, i) => i === 0 || k !== kinds[i - 1]);
+    ok(collapsed[0] === 'cat' && collapsed.indexOf('cat') < collapsed.indexOf('vendor') && (collapsed.indexOf('bundle') === -1 || collapsed.indexOf('vendor') < collapsed.indexOf('bundle')), 'urutan indeks keyboard: ' + collapsed.join(' → '));
+    ok(!sorted.some((id) => id.startsWith('gs-a')), 'tidak ada indeks keyboard untuk blok penyempit');
     // cari baris vendor: tekan ↓ sampai id diawali gs-v
     for (let i = 0; i < 60; i++) {
         if ((await page.locator(q).getAttribute('aria-activedescendant') || '').startsWith('gs-v')) break;
@@ -86,6 +100,10 @@ async function desktop(browser, dark = false) {
     }
     const vAd = await page.locator(q).getAttribute('aria-activedescendant');
     ok(vAd === 'gs-v0', 'panah ↓ sampai baris vendor (' + vAd + ')');
+    // ↓ dari vendor pertama harus ke vendor kedua (bukan ke blok lain), karena vendor berurutan.
+    await page.keyboard.press('ArrowDown');
+    ok((await page.locator(q).getAttribute('aria-activedescendant')) === 'gs-v1', '↓ dari gs-v0 = gs-v1');
+    await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
     ok((await page.locator(q).getAttribute('aria-activedescendant')) !== 'gs-v0', 'panah ↑ kembali satu baris');
     await page.keyboard.press('ArrowDown');
@@ -136,8 +154,20 @@ async function desktopTypeNarrow(browser) {
     ok(await page.locator('.gs-chip[data-type="corporate"]').getAttribute('aria-checked') === 'true', 'chip Corporate aktif (aria-checked)');
     ok(await page.locator('.gs-grp[data-grp="narrow"]').count() === 0, 'blok penyempit hilang saat satu jenis dipilih');
     ok(await page.locator('.gs-grp .gs-gtype:visible').count() === 0, 'judul grup tanpa nama jenis (sudah satu jenis)');
+    {
+        const cg = await page.locator('.gs-grp').evaluateAll((els) => els.map((e) => e.dataset.grp));
+        ok(cg[0] === 'cat' && (cg.length === 1 || cg.indexOf('vendor') <= 0 || cg.indexOf('cat') < cg.indexOf('vendor')), 'penyaring corporate: urutan Kategori & area → Vendor (' + cg.join(',') + ')');
+    }
     ok(await page.locator('#gs-all').getAttribute('href') === '/corporate/vendor?q=ballroom', 'Lihat semua → corporate');
     ok((await page.locator('#gs-all').getAttribute('data-see-all')) === 'corporate', 'data-see-all=corporate');
+    {
+        // Panel desktop menempel di bawah kolom cari, rata kanan, tepi kiri tetap di layar.
+        const form = await page.locator('.nsearch-form').boundingBox();
+        const pb = await page.locator('.gs-pop').boundingBox();
+        ok(Math.abs(pb.x + pb.width - (form.x + form.width)) <= 1, 'tepi kanan panel = tepi kanan kolom cari');
+        ok(pb.y >= form.y + form.height && pb.y - (form.y + form.height) <= 12, 'panel turun tepat di bawah kolom cari (gap ' + Math.round(pb.y - (form.y + form.height)) + 'px)');
+        ok(pb.x >= 0 && pb.x + pb.width <= 1280, 'panel 1280 di dalam layar (' + Math.round(pb.x) + '..' + Math.round(pb.x + pb.width) + ')');
+    }
     await shot(page, 'desktop-1280-chip-corporate');
     // Enter pada vendor pertama membuka halaman vendor & menyimpan pencarian terakhir.
     await page.keyboard.press('ArrowDown');
@@ -207,6 +237,30 @@ async function recents(browser) {
     ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
 }
 
+async function desktopWidths(browser) {
+    console.log('\n== desktop 1024 & 1280: panel di bawah kolom cari, tetap di layar ==');
+    for (const width of [1024, 1280]) {
+        const { ctx, page, errors } = await openPage(browser, { width, height: 900 });
+        await page.evaluate(() => localStorage.clear());
+        const q = '#gs-q';
+        ok(await page.locator(q).isVisible(), width + 'px: kolom cari terlihat');
+        await page.locator(q).click();
+        await page.keyboard.type('ballroom', { delay: 20 });
+        await page.waitForSelector('.gs-grp');
+        await page.waitForTimeout(80);
+        const form = await page.locator('.nsearch-form').boundingBox();
+        const pop = await page.locator('.gs-pop').boundingBox();
+        ok(pop.x >= 0 && pop.y >= 0 && pop.x + pop.width <= width && pop.y + pop.height <= 900, width + 'px: panel di dalam layar (' + Math.round(pop.x) + ',' + Math.round(pop.y) + ' ' + Math.round(pop.width) + '×' + Math.round(pop.height) + ')');
+        ok(Math.abs((pop.x + pop.width) - (form.x + form.width)) <= 1, width + 'px: panel rata kanan dengan kolom cari');
+        ok(pop.y >= form.y + form.height && pop.y <= form.y + form.height + 16, width + 'px: panel tepat di bawah kolom cari (top ' + Math.round(pop.y) + ', form bottom ' + Math.round(form.y + form.height) + ')');
+        ok(pop.y < 120, width + 'px: panel terlihat dekat header (bukan di tengah layar)');
+        ok((await overflow(page)) <= 0, width + 'px: tanpa overflow horizontal');
+        if (width === 1024) await shot(page, 'desktop-1024-results');
+        await ctx.close();
+        ok(errors.length === 0, width + 'px: tanpa error JS: ' + errors.join(' | '));
+    }
+}
+
 async function noResultAndNoJs(browser) {
     console.log('\n== tanpa hasil & tanpa JS ==');
     const { ctx, page, errors } = await openPage(browser, { width: 1280, height: 900 });
@@ -264,6 +318,14 @@ async function phone(browser, dark = false) {
     ok(pop.x === 0 && pop.y === 0 && pop.width === 390 && pop.height === 844, 'layar penuh menutup viewport');
     ok(await page.locator('.gs-back').isVisible(), 'panah kembali tampil');
     ok(await page.evaluate(() => document.activeElement.id) === 'gs-qp', 'fokus pindah ke input');
+    {
+        // Ikon kaca pembesar di form HP tidak menutupi teks yang diketik (390px).
+        const ic = await page.locator('.gs-form-phone .gs-ic').boundingBox();
+        const inp = await page.locator('#gs-qp').boundingBox();
+        const cs = await page.locator('.gs-form-phone .gs-ic').evaluate((el) => { const s = getComputedStyle(el); return { w: s.width, h: s.height, bg: s.backgroundColor }; });
+        ok(Math.round(ic.width) === 18 && Math.round(ic.height) === 18 && cs.bg === 'rgba(0, 0, 0, 0)', 'ikon form HP 18×18 tanpa latar (' + cs.w + '×' + cs.h + ', ' + cs.bg + ')');
+        ok(inp.x >= ic.x + ic.width, 'input teks mulai di kanan ikon (ikon ' + Math.round(ic.x + ic.width) + ' ≤ input ' + Math.round(inp.x) + ')');
+    }
     ok(await page.locator('[data-gs-popular] .gs-term').first().isVisible(), 'kata populer tampil');
     const chipBox = await page.locator('.gs-chip').first().boundingBox();
     const termBox = await page.locator('.gs-term').first().boundingBox();
@@ -328,11 +390,14 @@ async function phone(browser, dark = false) {
     ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
 }
 
+if (!process.env.BASE && process.argv.includes('--serve')) await startLocalServer();
+
 const browser = await chromium.launch();
 try {
     await desktop(browser);
     await desktop(browser, true);
     await desktopTypeNarrow(browser);
+    await desktopWidths(browser);
     await recents(browser);
     await noResultAndNoJs(browser);
     await phone(browser);

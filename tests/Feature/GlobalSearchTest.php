@@ -435,6 +435,19 @@ class GlobalSearchTest extends TestCase
         $this->assertStringContainsString('data-gs-chips', $tpl);
     }
 
+    public function test_global_search_template_appears_exactly_once_on_a_vendor_page(): void
+    {
+        // Halaman detail vendor: #gs-tpl muncul tepat sekali (satu panel, tanpa duplikat dari layout/props).
+        $html = $this->get('/wedding/venue/ballroom-kebayoran')->assertOk()->getContent();
+        $this->assertSame(1, substr_count($html, 'id="gs-tpl"'), '#gs-tpl harus muncul tepat sekali');
+        $this->assertSame(1, substr_count($html, 'id="gs-tpl">'), '#gs-tpl harus muncul tepat sekali');
+        $this->assertStringNotContainsString('<div class="nsearch"', $html, 'panel tidak dirender langsung di HTML (hanya di #gs-tpl)');
+        // Mobile & desktop: partial yang sama juga satu-satunya sumber x-data globalSearch().
+        $this->assertSame(1, substr_count($html, 'globalSearch()'), 'globalSearch() dirujuk sekali (di dalam #gs-tpl)');
+        $tpl = $this->headerTemplate($html, '/wedding/venue/ballroom-kebayoran');
+        $this->assertStringContainsString('data-gs', $tpl);
+    }
+
     /** Ambil template panel cari (#gs-tpl) dari HTML halaman dan pastikan berisi markup nsearch. */
     private function headerTemplate(string $html, string $path = '/'): string
     {
