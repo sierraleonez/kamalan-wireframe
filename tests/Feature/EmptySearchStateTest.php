@@ -6,6 +6,7 @@ use App\Catalog\Catalog;
 use App\Catalog\EmptyState;
 use App\Catalog\GlobalSearch;
 use App\Catalog\Pages;
+use App\Catalog\Search;
 use App\Livewire\Listing;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -138,14 +139,84 @@ class EmptySearchStateTest extends TestCase
         $this->assertSame('/wedding/vendor?q=katering', $p2['emptySearch']['ways'][0]['href']);
         $this->assertSame(Pages::listing('wedding', null, null, ['q' => $q])['total'], $p2['emptySearch']['ways'][0]['n']);
 
-        // Tanpa filter sama sekali (q saja, 0 hasil): tidak ada jalan keluar yang bisa ditawarkan.
+        // Tanpa filter sama sekali (q saja, 0 hasil): q satu-satunya penyaring, jadi jalan keluar
+        // "Lihat semua {noun} (N)" = daftar ini tanpa q; N = total daftar itu (Pages::countFor
+        // tanpa q), tautannya halaman kategori tanpa q. Bukan /{type}/vendor?q=… (q dibuang).
         $p0 = Pages::listing('wedding', 'venue', null, ['q' => 'zzznotfound']);
-        $this->assertSame([], $p0['emptySearch']['ways']);
         $this->assertNull($p0['emptySearch']['filterLine']);
+        $w = $p0['emptySearch']['ways'];
+        $this->assertSame(['all'], array_column($w, 'key'));
+        $this->assertSame('Lihat semua venue', $w[0]['label']);
+        $this->assertSame(Pages::countFor('wedding', 'venue', null, []), $w[0]['n']);
+        $this->assertSame(Pages::listing('wedding', 'venue', null, [])['total'], $w[0]['n']);
+        $this->assertGreaterThan(0, $w[0]['n']);
+        $this->assertSame('/wedding/venue', $w[0]['href']);
         $block = $this->emptyBlock($this->get('/wedding/venue?q=zzznotfound')->assertOk()->getContent());
-        $this->assertStringNotContainsString('data-way=', $block);
         $this->assertStringContainsString('Belum ada venue pernikahan untuk <b>“zzznotfound”</b>', $block);
         $this->assertStringNotContainsString('dengan filter:', $block);
+        // "Lihat semua venue (N)": label + jumlah dirender di baris jalan keluar.
+        $this->assertMatchesRegularExpression('#<a class="sugg" data-way="all" href="/wedding/venue" wire:navigate><span>Lihat semua venue <span class="n">\('.$w[0]['n'].'\)</span></span>#', $block);
+        // Tanpa q, jalan keluar ini ke daftar biasa: 200, kartu = N, bukan keadaan kosong.
+        $target = $this->get($w[0]['href'])->assertOk()->getContent();
+        $this->assertStringNotContainsString('data-empty-search', $target);
+        $this->assertStringContainsString('data-total="'.$w[0]['n'].'"', $target);
+    }
+
+    public function test_way_out_all_exists_without_filters_on_all_vendors_and_keeps_sort(): void
+    {
+        // Semua vendor tanpa filter: "Lihat semua vendor (N)" → /{type}/vendor tanpa q, N = total
+        // /{type}/vendor tanpa q. Dengan kategori terpilih: /{type}/vendor?kategori=… tanpa q,
+        // N = total daftar semua vendor (bukan hanya kategori pilihan, sesuai label "semua").
+        $p = Pages::listing('wedding', null, null, ['q' => 'zzznotfound']);
+        $w = $p['emptySearch']['ways'][0];
+        $this->assertSame(['all'], array_column($p['emptySearch']['ways'], 'key'));
+        $this->assertSame('Lihat semua vendor', $w['label']);
+        $this->assertSame('/wedding/vendor', $w['href']);
+        $this->assertSame(Pages::listing('wedding', null, null, [])['total'], $w['n']);
+        $this->assertSame(Pages::countFor('wedding', null, null, []), $w['n']);
+        $vk = Pages::listing('wedding', null, null, ['kategori' => 'venue', 'q' => 'zzznotfound']);
+        $wk = $vk['emptySearch']['ways'][0];
+        $this->assertSame(['all'], array_column($vk['emptySearch']['ways'], 'key'));
+        $this->assertSame('Lihat semua venue', $wk['label']);
+        $this->assertSame('/wedding/vendor?kategori=venue', $wk['href']);
+        $this->assertSame(Pages::listing('wedding', null, null, ['kategori' => 'venue'])['total'], $wk['n']);
+        // Render HTTP penuh /wedding/vendor?kategori=venue: komponen Livewire di-mount sebagai
+        // halaman semua vendor (cat=''), kategori ?kategori= dibaca dari query — jalan keluarnya
+        // tetap /wedding/vendor?kategori=venue (bukan /wedding/venue).
+        $htmlK = $this->get('/wedding/vendor?kategori=venue&q=zzznotfound')->assertOk()->getContent();
+        $block = $this->emptyBlock($htmlK);
+        $this->assertMatchesRegularExpression('#<a class="sugg" data-way="all" href="/wedding/vendor\?kategori=venue" wire:navigate><span>Lihat semua venue <span class="n">\('.$wk['n'].'\)</span></span>#', $block);
+        $this->assertStringNotContainsString('/wedding/venue"', $block);
+        // Livewire update pada halaman yang sama (ketikan di kotak cari) juga tetap di /wedding/vendor.
+        Livewire::withQueryParams(['kategori' => 'venue', 'q' => 'zzznotfound'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
+            ->assertSeeHtml('data-way="all" href="/wedding/vendor?kategori=venue"');
+        $this->assertStringContainsString('data-total="'.$wk['n'].'"', $this->get($wk['href'])->assertOk()->getContent());
+
+        // Urutan yang dipilih dipertahankan (href menyalin urut, hitungan sama — urutan tidak
+        // mengubah jumlah) dan hal yang sama berlaku untuk halaman area? Area = filter, jadi di
+        // /wedding/venue/jakarta-selatan?q=… jalan keluarnya adalah jalan keluar 3 (no-query),
+        // bukan jalan keluar tanpa filter: filter & area tetap.
+        $s = Pages::listing('wedding', 'venue', null, ['q' => 'zzznotfound', 'urut' => 'harga']);
+        $this->assertSame('/wedding/venue?urut=harga', $s['emptySearch']['ways'][0]['href']);
+        $this->assertSame(Pages::listing('wedding', 'venue', null, [])['total'], $s['emptySearch']['ways'][0]['n']);
+        $this->assertSame('Lihat semua venue', $s['emptySearch']['ways'][0]['label']);
+
+        // Dengan filter aktif: urutan tetap 1, 2, 3 dan TIDAK ada jalan keluar "Lihat semua"
+        // terpisah (jalan keluar 3 = hapus pencarian, tetap pakai filter).
+        $f = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => 'zzznotfound']);
+        $this->assertSame(['no-query'], array_column($f['emptySearch']['ways'], 'key'));
+        $this->assertNotContains('all', array_column($f['emptySearch']['ways'], 'key'));
+        $f2 = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => 'ballroom kebayoran']);
+        $this->assertSame(['no-filter', 'global', 'no-query'], array_column($f2['emptySearch']['ways'], 'key'));
+        // Hitungan jalan keluar 3 di halaman area/filter = daftar dengan filter & area itu tanpa q.
+        $n3 = collect($f2['emptySearch']['ways'])->firstWhere('key', 'no-query');
+        $this->assertSame(Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor'])['total'], $n3['n']);
+
+        // Tanpa kata yang bisa dicari (q hanya tanda baca / q kosong): tidak ada keadaan kosong
+        // pencarian / jalan keluar "Lihat semua" (bukan sebuah pencarian).
+        $this->assertNull(Pages::listing('wedding', 'venue', null, ['q' => '!!!'])['emptySearch']);
+        $this->assertNull(Pages::listing('wedding', 'venue', null, [])['emptySearch']);
     }
 
     public function test_way_out_1_only_when_filters_active_and_way_out_3_only_when_filters_active(): void
@@ -176,8 +247,13 @@ class EmptySearchStateTest extends TestCase
         $pa = Pages::listing('wedding', null, null, ['kategori' => 'eo', 'area' => 'depok', 'q' => 'katering']);
         $this->assertTrue($pa['zero']);
         $this->assertSame('eo', $pa['emptySearch']['noun'], 'judul menamai kategori yang dipilih');
-        $this->assertSame(['global', 'no-query'], array_column($pa['emptySearch']['ways'], 'key'));
-        $this->assertSame('/wedding/vendor?q=katering', $pa['emptySearch']['ways'][0]['href']);
+        // Di semua vendor, q "katering" cocok di semua vendor (tanpa kategori, 13): jalan keluar 1
+        // (hapus area Depok, tetap cari) = /wedding/vendor?kategori=eo&q=katering → jumlahnya
+        // Pages::countFor($type, null, null, q) = 13 (> 0), jadi jalan keluar 1 ikut tampil;
+        // jalan keluar 2 (/wedding/vendor?q=katering) juga 13; jalan keluar 3 (eo + Depok = 3).
+        $this->assertSame(['no-filter', 'global', 'no-query'], array_column($pa['emptySearch']['ways'], 'key'));
+        $this->assertSame('/wedding/vendor?kategori=eo&q=katering', $pa['emptySearch']['ways'][0]['href']);
+        $this->assertSame('/wedding/vendor?q=katering', $pa['emptySearch']['ways'][1]['href']);
         $this->assertSame('dengan filter: Depok', $pa['emptySearch']['filterLine']);
         $blockA = $this->emptyBlock($this->get('/wedding/vendor?kategori=eo&area=depok&q=katering')->assertOk()->getContent());
         $this->assertStringContainsString('Belum ada eo pernikahan untuk <b>“katering”</b>', $blockA);
@@ -191,7 +267,9 @@ class EmptySearchStateTest extends TestCase
         $this->assertSame('/wedding/vendor?q=ballroom%20kebayoran', $es['ways'][1]['href']);
         $this->assertSame('/wedding/vendor?kategori=venue&tipe=outdoor', $es['ways'][2]['href'], 'area ikut dihapus bersama q, seperti chip area di daftar ini');
         $this->assertSame(Pages::countFor('wedding', 'venue', null, ['q' => 'ballroom kebayoran']), $es['ways'][0]['n']);
-        $this->assertSame(Pages::countFor('wedding', null, 'jakarta-selatan', ['tipe' => 'outdoor']), $es['ways'][2]['n']);
+        // Halaman semua vendor + kategori venue: Pages::countFor($type, null, …) hanya mengenal
+        // terverifikasi + area, jadi tipe tidak ikut di hitungan jalan keluar 3 semua vendor.
+        $this->assertSame(Pages::countFor('wedding', null, 'jakarta-selatan', []), $es['ways'][2]['n']);
         $this->assertSame('dengan filter: Jakarta Selatan, Outdoor', $es['filterLine']);
         $block = $this->emptyBlock($this->get('/wedding/vendor?kategori=venue&area=jakarta-selatan&tipe=outdoor&q=ballroom%20kebayoran')->assertOk()->getContent());
         $this->assertCount(3, $this->ways($block));
@@ -246,29 +324,116 @@ class EmptySearchStateTest extends TestCase
 
     public function test_popular_chips_run_that_search_and_keep_filters(): void
     {
-        config()->set('search.popular.venue', ['Ballroom', 'Rooftop', 'Jakarta Selatan']);
-        $p = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => 'zzznotfound']);
+        // Filter aktif Jaksel + indoor: Ballroom, Rooftop, Indoor, "Jakarta Selatan" semua ≥ 1
+        // hasil (aturan Pages::countFor yang sama dengan jalan keluar) → tampil berurutan.
+        config()->set('search.popular.venue', ['Ballroom', 'Rooftop', 'Jakarta Selatan', 'Indoor']);
+        $n = fn ($term) => Pages::countFor('wedding', 'venue', 'jakarta-selatan', ['tipe' => 'indoor', 'q' => $term]);
+        $this->assertGreaterThan(0, $n('Ballroom'));
+        $this->assertGreaterThan(0, $n('Rooftop'));
+        $this->assertGreaterThan(0, $n('Jakarta Selatan'));
+        $this->assertGreaterThan(0, $n('Indoor'));
+        $p = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['tipe' => 'indoor', 'q' => 'zzznotfound']);
         $popular = $p['emptySearch']['popular'];
-        $this->assertSame(['Ballroom', 'Rooftop', 'Jakarta Selatan'], array_column($popular, 'label'));
-        $this->assertSame('/wedding/venue?area=depok&tipe=outdoor&q=Ballroom', $popular[0]['href']);
-        $this->assertSame('/wedding/venue?area=depok&tipe=outdoor&q=Jakarta%20Selatan', $popular[2]['href']);
-        // Dari /wedding/venue?area=depok&tipe=outdoor (bukan pendarat): q tetap terakhir.
-        $this->assertSame('/wedding/venue?area=depok&tipe=outdoor&q=Ballroom', $popular[0]['href']);
+        $this->assertSame(['Ballroom', 'Rooftop', 'Jakarta Selatan', 'Indoor'], array_column($popular, 'label'));
+        $this->assertSame('/wedding/venue/jakarta-selatan?tipe=indoor&q=Ballroom', $popular[0]['href']);
+        $this->assertSame('/wedding/venue/jakarta-selatan?tipe=indoor&q=Jakarta%20Selatan', $popular[2]['href']);
+        // Dari /wedding/venue?area=jakarta-selatan&tipe=indoor (bukan pendarat): q tetap terakhir.
+        $p0 = Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan', 'tipe' => 'indoor', 'q' => 'zzznotfound']);
+        $this->assertSame('/wedding/venue/jakarta-selatan?tipe=indoor&q=Ballroom', $p0['emptySearch']['popular'][0]['href']);
         // Chip populer = halaman ini tanpa q + ?q=kata (area & filter & urut tetap).
-        $this->assertSame('/wedding/venue?area=depok&tipe=outdoor&q=Ballroom', collect(Pages::listing('wedding', 'venue', null, ['area' => 'depok', 'tipe' => 'outdoor', 'q' => 'zzznotfound'])['emptySearch']['popular'])->first()['href']);
+        $this->assertSame('/wedding/venue/jakarta-selatan?tipe=indoor&q=Ballroom', collect(Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan', 'tipe' => 'indoor', 'q' => 'zzznotfound'])['emptySearch']['popular'])->first()['href']);
+        // Urutan & batas ikut config: maks. POPULAR_LIMIT chip tampil.
+        $this->assertLessThanOrEqual(EmptyState::POPULAR_LIMIT, count($popular));
 
-        $html = $this->get('/wedding/venue/depok?tipe=outdoor&q=zzznotfound')->assertOk()->getContent();
+        $html = $this->get('/wedding/venue/jakarta-selatan?tipe=indoor&q=zzznotfound')->assertOk()->getContent();
         $block = $this->emptyBlock($html);
-        $this->assertStringContainsString('<a class="chip" href="/wedding/venue?area=depok&amp;tipe=outdoor&amp;q=Ballroom" wire:navigate>Ballroom</a>', $block);
-        $this->assertStringContainsString('<a class="chip" href="/wedding/venue?area=depok&amp;tipe=outdoor&amp;q=Jakarta%20Selatan" wire:navigate>Jakarta Selatan</a>', $block);
-        $this->assertSame(3, substr_count($block, '<a class="chip"'));
+        $this->assertStringContainsString('<a class="chip" href="/wedding/venue/jakarta-selatan?tipe=indoor&amp;q=Ballroom" wire:navigate>Ballroom</a>', $block);
+        $this->assertStringContainsString('<a class="chip" href="/wedding/venue/jakarta-selatan?tipe=indoor&amp;q=Jakarta%20Selatan" wire:navigate>Jakarta Selatan</a>', $block);
+        $this->assertSame(4, substr_count($block, '<a class="chip"'));
 
-        // Klik chip = pencarian sungguhan: /wedding/venue?q=Rooftop memakai q ikut URL & kotak cari.
-        $this->get('/wedding/venue?q=Rooftop')->assertOk()
+        // Klik chip = pencarian sungguhan: /wedding/venue?tipe=indoor&q=Rooftop memakai q ikut
+        // URL & kotak cari, hasilnya tampil (bukan keadaan kosong).
+        $this->get('/wedding/venue?tipe=indoor&q=Rooftop')->assertOk()
             ->assertSee("Hasil untuk 'Rooftop'", false)
             ->assertSee('value="Rooftop"', false)
             ->assertDontSee('data-empty-search', false);
-        $this->assertGreaterThan(0, Pages::listing('wedding', 'venue', null, ['q' => 'Rooftop'])['total']);
+        $this->assertGreaterThan(0, Pages::listing('wedding', 'venue', null, ['tipe' => 'indoor', 'q' => 'Rooftop'])['total']);
+    }
+
+    public function test_zero_count_popular_chip_is_hidden(): void
+    {
+        // Chip hanya tampil bila memberi ≥ 1 hasil dengan filter aktif di halaman ini (aturan
+        // Pages::countFor yang sama dengan jalan keluar). Di sini: venue wedding, filter area
+        // Jakarta Timur + indoor — "Rooftop" tidak ada di Jaktim (0 → sembunyi), "Tari
+        // tradisional" tidak bisa dicocokkan indeks (0 → sembunyi), sisanya tampil.
+        config()->set('search.popular.venue', ['Ballroom', 'Rooftop', 'Tari tradisional', 'Indoor', 'Jakarta Timur', 'Aula']);
+        $n = fn ($term) => Pages::countFor('wedding', 'venue', 'jakarta-timur', ['tipe' => 'indoor', 'q' => $term]);
+        $this->assertSame(0, $n('Ballroom'));
+        $this->assertSame(0, $n('Rooftop'));
+        $this->assertSame(0, $n('Tari tradisional'));
+        $this->assertGreaterThan(0, $n('Indoor'));
+        $this->assertGreaterThan(0, $n('Jakarta Timur'));
+        $this->assertGreaterThan(0, $n('Aula'));
+
+        $p = Pages::listing('wedding', 'venue', 'jakarta-timur', ['tipe' => 'indoor', 'q' => 'zzznotfound']);
+        $popular = $p['emptySearch']['popular'];
+        $this->assertSame(['Indoor', 'Jakarta Timur', 'Aula'], array_column($popular, 'label'));
+        $this->assertSame('/wedding/venue/jakarta-timur?tipe=indoor&q=Indoor', $popular[0]['href']);
+        // Filter aktif dibuang saat menghitung: dari /wedding/venue?area=jakarta-timur&tipe=indoor
+        // (bukan pendarat) aturannya sama; di halaman semua vendor area ikut dihitung.
+        $p0 = Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-timur', 'tipe' => 'indoor', 'q' => 'zzznotfound']);
+        $this->assertSame(['Indoor', 'Jakarta Timur', 'Aula'], array_column($p0['emptySearch']['popular'], 'label'));
+        // Di halaman semua vendor tanpa kategori: filter tipe bukan filter halaman ini (diabaikan
+        // daftar; Pages::countFor($type, null, …) hanya mengenal terverifikasi), Ballroom di Jakbar
+        // cocok dengan q -> tampil; urutan config kategori 'default' dipakai.
+        $plain = Pages::listing('wedding', null, null, ['q' => 'zzznotfound']);
+        foreach ($plain['emptySearch']['popular'] as $c) {
+            $this->assertGreaterThan(0, Pages::countFor('wedding', null, null, ['q' => $c['label']]), $c['label']);
+        }
+        $this->assertContains('Ballroom', array_column($plain['emptySearch']['popular'], 'label'));
+        // Tanpa filter area/tipe: Ballroom, Rooftop & Aula kembali tampil (di Jaksel ada) —
+        // hitungan mengikuti filter aktif halaman, bukan daftar config semata.
+        config()->set('search.popular.venue', ['Ballroom', 'Rooftop', 'Tari tradisional', 'Aula']);
+        $free = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['q' => 'zzznotfound']);
+        $this->assertSame(['Ballroom', 'Rooftop', 'Aula'], array_column($free['emptySearch']['popular'], 'label'));
+        $this->assertSame(0, Pages::countFor('wedding', 'venue', 'jakarta-selatan', ['q' => 'Tari tradisional']));
+        foreach ($free['emptySearch']['popular'] as $c) {
+            $this->assertGreaterThan(0, Pages::countFor('wedding', 'venue', 'jakarta-selatan', ['q' => $c['label']]), $c['label']);
+        }
+        // Semua chip di config kosong/hilang: bagian chip tidak dirender.
+        config()->set('search.popular.venue', ['Tari tradisional']);
+        $none = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['q' => 'zzznotfound']);
+        $this->assertSame([], $none['emptySearch']['popular']);
+        $this->assertStringNotContainsString('Coba cari', $this->emptyBlock($this->get('/wedding/venue/jakarta-selatan?q=zzznotfound')->assertOk()->getContent()));
+    }
+
+    public function test_config_popular_terms_are_real_and_match_the_index(): void
+    {
+        // Config bawaan: tanpa "Bandung" (di luar Jabodetabek / tidak ada di indeks), maks. 6 per
+        // kategori, dan setiap kata cocok di indeks pencarian minimal satu kategori di satu jenis
+        // acara (vendor/kategori/area/Sorotan), jadi chip populer benar-benar bisa mengarah ke hasil.
+        $cfg = config('search.popular');
+        foreach ($cfg as $key => $list) {
+            $this->assertLessThanOrEqual(EmptyState::POPULAR_LIMIT, count($list), $key);
+            $this->assertNotContains('Bandung', $list, $key);
+            foreach ($list as $term) {
+                $this->assertNotEmpty(Search::tokens($term), $term);
+                $hits = 0;
+                foreach (array_keys(Catalog::types()) as $type) {
+                    foreach (Catalog::type($type)['cats'] as $cat) {
+                        $hits += Pages::countFor($type, $cat, null, ['q' => $term]);
+                    }
+                }
+                $this->assertGreaterThan(0, $hits, "kata populer '$term' ($key) tidak cocok di indeks");
+            }
+        }
+        // Daftar bawaan tiap kategori inti: chip populer muncul di keadaan kosong (≥ 1 dengan
+        // tanpa filter lain) untuk halaman kategori itu.
+        $p = Pages::listing('wedding', 'venue', 'depok', ['q' => 'zzznotfound']);
+        $this->assertNotEmpty($p['emptySearch']['popular']);
+        foreach ($p['emptySearch']['popular'] as $c) {
+            $this->assertGreaterThan(0, Pages::countFor('wedding', 'venue', 'depok', ['q' => $c['label']]), $c['label']);
+        }
     }
 
     /* ---------------- prefill formulir "Biar kami carikan" ---------------- */
@@ -472,7 +637,14 @@ class EmptySearchStateTest extends TestCase
     {
         $q = 'ballroom kebayoran';
         $es = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => $q])['emptySearch'];
-        $this->assertSame(EmptyState::POPULAR_LIMIT, count($es['popular']));
+        // Chip populer = maks. POPULAR_LIMIT, masing-masing ≥ 1 hasil dengan filter aktif (di
+        // Depok + outdoor, "Indoor"/"Outdoor" cocok); chip yang 0 hasil (Ballroom, Rooftop,
+        // Kebun, Pendopo, Halal) tersembunyi.
+        $this->assertLessThanOrEqual(EmptyState::POPULAR_LIMIT, count($es['popular']));
+        $this->assertSame(['Indoor', 'Outdoor'], array_column($es['popular'], 'label'));
+        foreach ($es['popular'] as $c) {
+            $this->assertGreaterThan(0, Pages::countFor('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => $c['label']]), $c['label']);
+        }
         $this->assertSame(Pages::countFor('wedding', 'venue', null, ['q' => $q]), $es['ways'][0]['n']);
         $this->assertSame(Pages::countFor('wedding', 'venue', 'depok', ['tipe' => 'outdoor']), $es['ways'][2]['n']);
         $this->assertSame(Pages::listing('wedding', null, null, ['q' => $q])['total'], $es['ways'][1]['n']);

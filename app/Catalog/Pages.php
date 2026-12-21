@@ -646,11 +646,12 @@ final class Pages
         // Keadaan kosong pencarian dihitung SEKALI per render: Listing::render membangunnya
         // sendiri dari keadaan Livewire-nya (satu panggilan EmptyState::forListing, terhitung
         // termasuk kasus chip kategori sheet HP) dan memanggil Pages::listing dengan
-        // $emptySearch = false supaya tidak dihitung dua kali di sini.
+        // $emptySearch = false supaya tidak dihitung dua kali di sini. Render HTTP pertama
+        // tanpa Livewire update (SiteController) memakai hasil dari sini.
         $emptySearch = $zero && $emptySearch ? EmptyState::forListing(
             $type, $pick, $all, $areas, $defs, $q,
             self::prefill($type, $pick, $areas ?: null, $defs, $q),
-            $catNoun, $asQuery, $relaxations,
+            $catNoun, $asQuery, $relaxations, $pick,
         ) : null;
 
         return self::base($title, 'listing', $share + [

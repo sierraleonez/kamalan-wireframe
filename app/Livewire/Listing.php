@@ -814,9 +814,11 @@ class Listing extends Component
         $q['q'] = Pages::searchQuery(['q' => $this->q]);
         $prefill = Pages::prefill($this->type, $cat, $areas ?: null, $defs, $q);
 
+        // Kategori yang dipilih di halaman semua vendor = viewCat() (sama dengan yang dipakai
+        // Pages::listing untuk 'cat': ?kategori= atau chip sheet); di halaman kategori = $cat.
         return EmptyState::forListing(
             $this->type, $cat, $this->isAll(), $areas, $defs, $q, $prefill, (string) $p['catNoun'],
-            $this->asQuery, $p['relaxations'] ?? [],
+            $this->asQuery, $p['relaxations'] ?? [], $this->viewCat(),
         );
     }
 

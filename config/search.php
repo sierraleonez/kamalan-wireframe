@@ -1,71 +1,90 @@
 <?php
 
+/*
+|--------------------------------------------------------------------------
+| Kata populer keadaan kosong pencarian (card P3c-2)
+|--------------------------------------------------------------------------
+|
+| Chip "Coba cari" di keadaan kosong pencarian (/?q= dengan 0 hasil) di halaman daftar.
+| Daftar tetap, bisa diubah di sini; maks. 6 per kategori (EmptyState::POPULAR_LIMIT).
+|
+| Setiap kata harus bisa dicocokkan oleh indeks pencarian daftar (App\Catalog\Search::text):
+| nama vendor, nama kategori, nama/kawasan area, dan fakta Sorotan (halal certified, indoor,
+| outdoor, rooftop, sound system/lighting/AV, panggung, parkir bus, ruang transit, faktur pajak,
+| catering bebas, …). Kata yang tidak ada di indeks (mis. kota di luar Jabodetabek seperti
+| "Bandung", nama gaya layanan yang tidak diisi) tidak pernah cocok dan tidak ditampilkan:
+| EmptyState hanya menampilkan chip yang memberi ≥ 1 hasil dengan filter aktif (aturan
+| Pages::countFor yang sama dengan jalan keluar), jadi daftar ini sebaiknya berisi istilah
+| yang benar-benar ada di katalog. Kata yang tidak bisa dicari (kosong/tanda baca) dilewati;
+| kategori yang tidak punya daftar memakai 'default'.
+|
+*/
+
 return [
-    // Kata populer per kategori (card P3c-2): chip "Coba cari" di keadaan kosong pencarian
-    // (/?q= dengan 0 hasil) di halaman daftar. Daftar tetap, bisa diubah di sini; maks. 6 per
-    // kategori (EmptyState::POPULAR_LIMIT), kata yang tidak bisa dicari (kosong) dilewati,
-    // kategori yang tidak punya daftar memakai 'default'.
     'popular' => [
         'default' => [
             'Jakarta Selatan',
-            'Bandung',
+            'Indoor',
             'Outdoor',
+            'Ballroom',
+            'Rooftop',
+            'Halal',
         ],
         'venue' => [
             'Ballroom',
             'Rooftop',
-            'Outdoor',
-            'Garden',
             'Indoor',
-            'Jakarta Selatan',
+            'Outdoor',
+            'Kebun',
+            'Pendopo',
         ],
         'catering' => [
             'Halal',
-            'Prasmanan',
-            'Buffet',
-            'Box nasi',
-            'Tumpeng',
-            'Bandung',
+            'Jakarta Selatan',
+            'Tangerang',
+            'Bekasi',
+            'Depok',
+            'Bogor',
         ],
         'eo' => [
-            'Wedding organizer',
-            'Corporate',
+            'Lighting',
             'Jakarta Selatan',
-            'Full vendor',
-            'Intimate',
-            'Bandung',
+            'Tangerang',
+            'Bekasi',
+            'Depok',
+            'Bogor',
         ],
         'hiburan' => [
             'Band',
-            'DJ',
-            'Acoustic',
-            'MC',
-            'Tari tradisional',
             'Jakarta Selatan',
+            'Tangerang',
+            'Bekasi',
+            'Depok',
+            'Bogor',
         ],
         'dekorasi' => [
-            'Bunga',
-            'Tradisional',
-            'Modern',
             'Jakarta Selatan',
-            'Bandung',
-            'Outdoor',
+            'Tangerang',
+            'Bekasi',
+            'Depok',
+            'Bogor',
+            'Tangerang Selatan',
         ],
         'dokumentasi' => [
-            'Foto',
-            'Video',
-            'Pre-wedding',
-            'Same day edit',
             'Jakarta Selatan',
-            'Bandung',
+            'Tangerang',
+            'Bekasi',
+            'Depok',
+            'Bogor',
+            'Tangerang Selatan',
         ],
         'av-produksi' => [
-            'Sound system',
             'Lighting',
-            'LED screen',
             'Panggung',
             'Jakarta Selatan',
-            'Bandung',
+            'Tangerang',
+            'Bekasi',
+            'Depok',
         ],
     ],
 ];

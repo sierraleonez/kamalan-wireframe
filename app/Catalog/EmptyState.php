@@ -37,9 +37,12 @@ final class EmptyState
      * @param  array  $areas  area terpilih (slug)
      * @param  array  $prefill  prefill formulir dari Pages::prefill
      * @param  string  $noun  catNoun halaman ("venue", "catering", "vendor")
+     * @param  string|null  $pick  kategori terpilih di halaman semua vendor (Pages::listing $pick;
+     *                             dipakai jalan keluar "Lihat semua {noun}" tanpa filter — halaman
+     *                             tujuan /{type}/vendor?kategori=…)
      * @param  list<array{pre:string,strong:string,href:string,n:int}>  $relaxations  pelonggaran yang sudah ada (Pages::relaxations)
      */
-    public static function forListing(string $type, ?string $cat, bool $all, array $areas, array $defs, array $q, array $prefill, string $noun, bool $asQuery = false, array $relaxations = []): ?array
+    public static function forListing(string $type, ?string $cat, bool $all, array $areas, array $defs, array $q, array $prefill, string $noun, bool $asQuery = false, array $relaxations = [], ?string $pick = null): ?array
     {
         $search = $q['q'] ?? '';
         if ($search === '' || Search::tokens($search) === []) {
@@ -67,12 +70,41 @@ final class EmptyState
             : Present::listingPath($type, $cat, $areaArg, $qq, $asQuery);
         $hasFilters = $filters !== [];
         $sort = isset($q['urut']) ? ['urut' => $q['urut']] : [];
-        $count = fn (?string $areaArg, array $qq) => Pages::countFor($type, $cat, Filters::areas($areaArg) ?: null, self::withoutArea($qq));
+        // Hitungan memakai logika daftar yang sama dengan halaman tujuan: Pages::countFor
+        // (= Search::filter + Catalog::vendorsOf + Filters::apply dengan $defs kategori).
+        // Di halaman kategori ($cat = kategori): Pages::countFor($type, $cat, area, $qq) — semua
+        // filter kategori berlaku. Di halaman semua vendor ($all): daftar /{type}/vendor menyaring
+        // tiap kategori dengan aturan kategorinya sendiri; untuk halaman ini Pages::countFor
+        // dipanggil dengan $cat = null (filter yang dikenal "Semua" hanya terverifikasi + area,
+        // filter khas kategori diabaikan — sama seperti Pages::listing yang meneruskan hanya q
+        // ke listingQuery per kategori). Jadi $count selalu memakai $all ? null : $cat dan
+        // menyerahkan $qq utuh (area sudah di $qq['area'] untuk $all).
+        $count = fn (?string $areaArg, array $qq) => Pages::countFor($type, $all ? null : $cat, $areaArg === null ? null : Filters::areas($areaArg), $qq);
+        // Jumlah halaman ini tanpa q (untuk jalan keluar "Lihat semua {noun}" tanpa filter):
+        // halaman semua vendor + kategori terpilih ($all, $cat) = jumlah daftar /{type}/vendor
+        // ?kategori=… versi Pages::listing — tiap kategori difilter & dihitung dengan aturannya
+        // sendiri, urut kategori (bukan satu panggilan Pages::countFor). Tanpa kategori = semua
+        // vendor; halaman kategori = Pages::countFor($type, $cat, …). Nol bila halaman tujuan
+        // tidak punya hasil.
+        $noQTotal = function () use ($type, $all, $cat, $pick): int {
+            if (! $all) {
+                return Pages::countFor($type, (string) $cat, null, []);
+            }
+            // Daftar /{type}/vendor?kategori=… versi Pages::listing = seluruh hasil (bukan satu
+            // halaman): hasil gabungan tiap kategori dibatasi $shown — minta hasil utuh (jumlah
+            // besar) lalu hitung. Tanpa kategori terpilih = daftar /{type}/vendor semua vendor.
+            $full = Pages::listing($type, null, null, $pick === null ? [] : ['kategori' => $pick], PHP_INT_MAX, emptySearch: false);
 
-        // 1. Hapus filter (termasuk area), tetap cari q. Alamat: halaman daftar biasa tanpa filter,
-        //    q tetap (hanya urutan yang ikut); di semua vendor kategori terpilih tetap dibawa.
+            return count($full['results']);
+        };
+
+        // 1. Hapus filter (termasuk area), tetap cari q. Alamat: halaman daftar biasa tanpa
+        //    filter, q tetap (hanya urutan yang ikut); di semua vendor kategori terpilih tetap
+        //    dibawa. Hanya bila ada filter yang dibuang (tanpa filter tidak ada yang dihapus;
+        //    di halaman kategori tanpa filter hasilnya daftar biasa, di semua vendor tanpa filter
+        //    sama dengan jalan keluar 2).
         $noFilter = ['q' => $search] + $sort;
-        $n1 = $count(null, ['q' => $search]);
+        $n1 = $hasFilters ? $count(null, ['q' => $search]) : 0;
 
         // 2. Cari q di semua vendor jenis acara ini: /{type}/vendor?q=… (tanpa kategori/filter,
         //    semua area). Hitungan = jumlah kartu halaman tujuan itu, dihitung dengan logika
@@ -83,28 +115,27 @@ final class EmptyState
         $n2 = Pages::countFor($type, null, null, ['q' => $search]);
         $globalHref = GlobalSearch::seeAllHref($type, $search);
 
-        // 3. Hapus pencarian, tetap pakai filter + area. Area dicatat terpisah ($keepAreas);
-        //    hitungan menyerahkan area sebagai argumen terpisah (seperti Pages::listing), alamat
-        //    memakai Present::path yang bentuk kanonisnya (area dulu) sama dengan tautan chip
-        //    filter di daftar ini: daftar ?area=a,b → /…?area=a,b&…; pendarat satu area dengan
-        //    ?area= di alamat → ?area=…; pendarat tanpa ?area= di alamat → /…/{area}?….
+        // 3. Hapus pencarian, tetap pakai filter + area. Alamat memakai Present::path yang bentuk
+        //    kanonisnya (area dulu) sama dengan tautan chip filter di daftar ini: daftar
+        //    ?area=a,b → /…?area=a,b&…; pendarat satu area dengan ?area= di alamat → ?area=…;
+        //    pendarat tanpa ?area= di alamat → /…/{area}?…. Di semua vendor area selalu di query
+        //    (Present::allVendorsPath): /{type}/vendor?kategori=…&area=…&….
         $keep = array_diff_key($q, ['q' => 1]);
         $keepAreas = $areas;
         $keepArg = $keep;
         unset($keepArg['area'], $keepArg['q']);
         $areaQuery = array_filter(['area' => implode(',', $keepAreas)]);
-        // Di semua vendor area selalu di query (Present::allVendorsPath); di halaman kategori
-        // bentuk alamat mengikuti tautan chip (lihat Present::listingPath/Present::path).
-        // Sama dengan tautan chip area di halaman ini (Pages::listing: href_off): satu area
-        // tetap di segmen pendarat /…/{area}?… (bukan ?area=), beberapa area ?area=a,b, tanpa
-        // area halaman daftar biasa. Di halaman pendarat dengan ?area= di alamat (asQuery),
-        // Present::path mempertahankan bentuk query-nya.
         $noQHref = $all
             ? $path(null, $keepArg + $sort)
             : $path(implode(',', $keepAreas), $keepArg + $sort);
+        // Filter aktif tanpa q & urutan, area sebagai argumen terpisah ke Pages::countFor:
+        // halaman kategori — area hanya di argumen; halaman semua vendor — area di $qq['area']
+        // (Pages::countFor $cat = null membaca 'area' dari $qq, Filters::apply mengabaikan argumen
+        // area karena vendor sudah difilter Catalog::vendorsOf($type, null, $areas)).
+        $filterArg = array_diff_key($keep, ['area' => 1, 'urut' => 1, 'q' => 1]);
         $areaArg3 = $all || $keepAreas === [] ? null : implode(',', $keepAreas);
-        $keepCount = $all ? self::withoutArea($keep) : $keep;
-        $n3 = $hasFilters ? $count($areaArg3, array_diff_key($keepCount, ['urut' => 1])) : 0;
+        $countArg = $all && $keepAreas !== [] ? $filterArg + ['area' => implode(',', $keepAreas)] : $filterArg;
+        $n3 = $hasFilters ? $count($areaArg3, $countArg) : 0;
 
         // Alamat jalan keluar 1: /{type}/{cat}?q=… (bukan pendarat area — "hapus filter" berarti
         // semua area); di semua vendor /{type}/vendor?kategori=…&q=….
@@ -140,6 +171,25 @@ final class EmptyState
                 'href' => $noQHref,
             ];
         }
+        // 4. Tanpa filter sama sekali (q saja yang menyaring): q dibuang → daftar ini tanpa q
+        //    (filter & area kosong, urutan tetap), jumlahnya = total daftar itu. Hanya bila q
+        //    memang satu-satunya penyaring & daftar tanpa q punya hasil (hidup: tanpa q tidak
+        //    pernah keadaan kosong pencarian; daftar kosong = 0 → tidak ditawarkan).
+        if (! $hasFilters && $search !== '') {
+            // Tanpa filter: q satu-satunya penyaring. Buang q → halaman ini tanpa q (/{type}/{cat}
+            // + urut; di semua vendor /{type}/vendor + kategori terpilih). Jumlahnya = total
+            // halaman tujuan itu; 0 → tidak ditawarkan. Label & n dirender sebagai
+            // "Lihat semua {noun} (N)" oleh blade (span .n).
+            $allNoQ = $noQTotal();
+            if ($allNoQ > 0) {
+                $ways[] = [
+                    'key' => 'all',
+                    'label' => 'Lihat semua '.$noun,
+                    'n' => $allNoQ,
+                    'href' => $all ? $path(null, $sort) : Present::listingPath($type, $cat, null, $sort, $asQuery),
+                ];
+            }
+        }
 
         // Formulir "Biar kami carikan": prefill biasa (jenis, area, kategori, tamu, budget, teks
         // filter "di {Area}, {filter}") + kata yang dicari. Teks "Yang kamu cari" sudah memuat
@@ -149,12 +199,23 @@ final class EmptyState
         $base = rtrim((string) ($pre['cari'] ?? ''), '.');
         $pre['cari'] = ($base !== '' ? $base.'. ' : '').'Mencari: “'.$search.'”.';
 
-        // Chip kata populer: pencarian kata itu di daftar ini, filter aktif tetap (di halaman semua
-        // vendor kategori terpilih ikut dibawa lewat $path).
-        $popular = array_map(
-            fn ($term) => ['label' => $term, 'href' => $path(null, $areaQuery + $keepArg + $sort + ['q' => $term])],
-            self::popular($cat),
-        );
+        // Chip kata populer: pencarian kata itu di daftar ini, filter aktif (area + filter lain)
+        // tetap; tautan sama bentuknya dengan cara tautan chip di daftar ini dibentuk. Hanya chip
+        // yang memberi ≥ 1 hasil dengan filter aktif: hitungan dengan aturan Pages::countFor yang
+        // sama dengan jalan keluar 3 (area sebagai argumen terpisah — null di semua vendor karena
+        // Pages::countFor($type, null, …) hanya mengenal terverifikasi & area, filter khas
+        // kategori tidak menyaring daftar semua vendor — filter aktif + kata; urutan tidak
+        // mengubah hitungan). Urutan config dipertahankan, maks. POPULAR_LIMIT chip tampil.
+        $popular = [];
+        foreach (self::popular($cat) as $term) {
+            if ($count($areaArg3, $countArg + ['q' => $term]) < 1) {
+                continue;
+            }
+            $popular[] = ['label' => $term, 'href' => $all ? $path(null, $areaQuery + $keepArg + $sort + ['q' => $term]) : $path(implode(',', $keepAreas), $keepArg + $sort + ['q' => $term])];
+            if (count($popular) >= self::POPULAR_LIMIT) {
+                break;
+            }
+        }
 
         return [
             'q' => $search,
