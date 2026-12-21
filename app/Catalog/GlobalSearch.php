@@ -8,16 +8,26 @@ namespace App\Catalog;
  * yang sama menghasilkan vendor yang sama dengan /{type}/vendor?q=…, termasuk aturan "hanya
  * vendor yang tampil di daftar publik" (Catalog::vendorsOf + Search::filter).
  *
- * Kelompok hasil:
- * - Kategori & area: "Venue di Wedding · 18" (→ /wedding/vendor?kategori=venue&q=…),
- *   "{Kategori} · {Area} · 4" (→ /wedding/vendor?kategori=venue&area=jakarta-selatan&q=…),
- *   "Area · Jakarta Selatan · 12" (→ /wedding/vendor?area=jakarta-selatan&q=…).
+ * Kelompok hasil (selalu urutan Kategori & area → Vendor → Bundle → "Lihat semua"):
+ * - Kategori & area: SATU blok, maks. GROUP_LIMIT baris (4), apa pun chip jenis acaranya.
+ *   Saat Semua, baris kategori dari semua jenis acara diranking lebih dulu, lalu baris area;
+ *   di dalam masing-masing: jumlah hasil terbanyak dulu, lalu urutan katalog. Jenis acaranya
+ *   tertulis di label: "Venue di Wedding", "Ballroom · Jakarta Selatan · Wedding" — bukan judul
+ *   per jenis acara (heading blok hanya satu: "Kategori & area"). Baris menunjuk daftar yang
+ *   sama seperti /{type}/vendor?kategori=…&q=… / ?area=…&q=… / ?kategori=…&area=…&q=….
  * - Vendor: maks. VENDOR_LIMIT untuk jenis acara yang dipilih (atau jenis acara dengan hasil
  *   terbanyak saat "Semua").
  * - Bundle: maks. BUNDLE_LIMIT; judul, nama + kategori + area EO, dan anggota bundle dicocokkan
  *   dengan Search::tokens / Search::fold yang sama.
  * - "Lihat semua hasil 'q'" → /{type}/vendor?q=…; dengan Semua = jenis acara dengan hasil terbanyak.
  *
+ * Bentuk JSON: 'groups' = satu grup ringkasan (atau [] kalau tidak ada hasil):
+ *   ['type' => null, 'total' => semua vendor yang cocok, 'rows' => [4 baris maks.],
+ *    'more' => sisa baris yang tidak tampil, 'moreText' => '+N lainnya di …',
+ *    'counts' => [jenis acara => jumlah vendor cocok]]
+ * ('type' => null = gabungan semua jenis acara; counts dipakai untuk "Lihat semua"). Baris
+ * kategori/area membawa 'type' (jenis acaranya) dan 'typeName'. Dulu bentuknya satu grup per
+ * jenis acara, yang membuat "Kategori & area" berulang dan mendorong Vendor ke bawah lipatan.
  * Top-level array adalah bentuk JSON endpoint; header() adalah props untuk panel header di
  * layouts/site.blade.php (jenis acara, jumlah maksimum, kata populer).
  */
@@ -27,11 +37,8 @@ final class GlobalSearch
 
     public const BUNDLE_LIMIT = 3;
 
-    /** Kategori & area: maksimum baris per jenis acara di tab Semua. */
-    public const GROUP_LIMIT = 6;
-
-    /** Kategori & area: maksimum baris untuk satu jenis acara yang dipilih. */
-    public const GROUP_LIMIT_ONE = 20;
+    /** Kategori & area: maksimum baris di SATU blok, apa pun chip jenis acaranya. */
+    public const GROUP_LIMIT = 4;
 
     public const DEFAULT_TYPE = 'wedding';
 
@@ -127,53 +134,71 @@ final class GlobalSearch
             return $out;
         }
 
-        $groups = [];
         $vendors = [];
+        $rows = [];
+        $counts = [];
+        $total = 0;
         $best = null;
-        $listLimit = $picked !== null ? self::GROUP_LIMIT_ONE : self::GROUP_LIMIT;
+        $types = [];
         foreach (self::typesFor($picked) as $t) {
             $cats = Catalog::type($t)['cats'];
             $found = Search::filter(Catalog::vendorsOf($t, null), $q);
             if ($found === []) {
                 continue;
             }
+            $types[] = $t;
             $byCat = [];
             $byArea = [];
             foreach ($found as $v) {
                 $byCat[$v['cat']] = ($byCat[$v['cat']] ?? 0) + 1;
                 $byArea[$v['area']] = ($byArea[$v['area']] ?? 0) + 1;
             }
-            // Kelompok kategori dulu (urutan kategori di halaman jenis acara), lalu area (urutan katalog).
-            $rows = [];
+            // Baris kategori (urutan kategori di halaman jenis acara) sudah berurutan jumlah
+            // menurun; baris area mengikuti urutan katalog. Keduanya diranking lintas jenis acara
+            // di bawah (kategori dulu, lalu area; jumlah terbanyak dulu; seri = urutan katalog).
+            $catRows = [];
             foreach ($cats as $cat) {
-                if (! isset($byCat[$cat])) {
-                    continue;
+                if (isset($byCat[$cat])) {
+                    $catRows[] = self::catGroup($t, $cat, $byCat[$cat], $q);
                 }
-                $rows[] = self::catGroup($t, $cat, $byCat[$cat], $q);
             }
+            usort($catRows, fn ($a, $b) => $b['meta'] <=> $a['meta']);
+            array_push($rows, ...$catRows);
             foreach (array_keys(Catalog::areas()) as $area) {
-                if (! isset($byArea[$area])) {
-                    continue;
+                if (isset($byArea[$area])) {
+                    $rows[] = self::areaGroup($t, $area, $byArea[$area], $q);
                 }
-                $rows[] = self::areaGroup($t, $area, $byArea[$area], $q);
             }
-            $total = count($found);
-            $groups[] = [
-                'type' => $t,
-                'typeName' => self::typeName($t),
-                'total' => $total,
-                'rows' => array_slice($rows, 0, $listLimit),
-                'more' => max(0, count($rows) - $listLimit),
-            ];
-            if ($best === null || $total > $best['count']) {
-                $best = ['type' => $t, 'name' => self::typeName($t), 'count' => $total];
+            $n = count($found);
+            $counts[$t] = $n;
+            $total += $n;
+            if ($best === null || $n > $best['count']) {
+                $best = ['type' => $t, 'name' => self::typeName($t), 'count' => $n];
             }
             $vendors = array_merge($vendors, array_map(fn ($v) => self::vendorRow($v, $t), $found));
         }
 
+        // Satu blok "Kategori & area": kategori dulu, lalu area; jumlah hasil terbanyak dulu,
+        // seri = urutan katalog (stabil: urutan baris di atas). Maksimum GROUP_LIMIT baris.
+        $ranked = $rows;
+        usort($ranked, fn ($a, $b) => [$a['kind'] === 'area' ? 1 : 0, -$a['meta']] <=> [$b['kind'] === 'area' ? 1 : 0, -$b['meta']]);
+        $shown = array_slice($ranked, 0, self::GROUP_LIMIT);
+
+        $more = max(0, count($ranked) - self::GROUP_LIMIT);
+        $groups = $shown === [] ? [] : [[
+            'type' => null,
+            'total' => $total,
+            'rows' => $shown,
+            'more' => $more,
+            'moreText' => $more > 0
+                ? '+'.$more.' lainnya di '.($picked !== null ? self::typeName($picked) : 'semua jenis acara')
+                : '',
+            'counts' => $counts,
+        ]];
+
         // Vendor: mulai dari jenis acara yang dipilih, lalu (untuk Semua) jenis acara dengan
         // hasil terbanyak, sisanya menyusul — maksimum VENDOR_LIMIT dengan satu vendor sekali saja.
-        $ordered = self::orderVendors($vendors, $groups, $picked, $best);
+        $ordered = self::orderVendors($vendors, $types, $picked, $best);
         $out['groups'] = $groups;
         $out['vendors'] = array_slice($ordered, 0, self::VENDOR_LIMIT);
         $out['bundles'] = self::bundles($q, $picked);
@@ -200,6 +225,8 @@ final class GlobalSearch
 
         return [
             'kind' => 'cat',
+            'type' => $type,
+            'typeName' => self::typeName($type),
             'label' => $name.' di '.self::typeName($type),
             'meta' => $count,
             'href' => Present::allVendorsPath($type, ['kategori' => $cat, 'q' => $q]),
@@ -210,7 +237,9 @@ final class GlobalSearch
     {
         return [
             'kind' => 'area',
-            'label' => 'Area · '.Catalog::area($area)['name'],
+            'type' => $type,
+            'typeName' => self::typeName($type),
+            'label' => 'Area · '.Catalog::area($area)['name'].' · '.self::typeName($type),
             'meta' => $count,
             'href' => Present::allVendorsPath($type, ['area' => $area, 'q' => $q]),
         ];
@@ -233,13 +262,10 @@ final class GlobalSearch
      * Urutan vendor: jenis acara pilihan (kalau ada) dulu; untuk Semua, vendor jenis acara
      * dengan hasil terbanyak dulu, lalu sisa jenis acara sesuai urutan katalog.
      */
-    private static function orderVendors(array $vendors, array $groups, ?string $picked, ?array $best): array
+    private static function orderVendors(array $vendors, array $types, ?string $picked, ?array $best): array
     {
         $rank = [];
-        $order = [];
-        foreach ($groups as $g) {
-            $order[] = $g['type'];
-        }
+        $order = array_values($types);
         if ($picked !== null) {
             $order = [$picked];
         } elseif ($best !== null) {

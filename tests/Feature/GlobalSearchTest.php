@@ -38,31 +38,64 @@ class GlobalSearchTest extends TestCase
         $this->assertSame('jakarta selatan', $d['q']);
         $this->assertNull($d['type']);
         $this->assertFalse($d['hidden']);
-        // Semua: satu grup per jenis acara yang punya hasil, urutan jenis acara di katalog.
-        $this->assertSame(['wedding', 'corporate', 'ulang-tahun', 'baby-kids', 'social-gathering', 'perayaan'], array_column($d['groups'], 'type'));
-        foreach ($d['groups'] as $g) {
-            $this->assertLessThanOrEqual(GlobalSearch::GROUP_LIMIT, count($g['rows']));
-            foreach ($g['rows'] as $r) {
-                $this->assertContains($r['kind'], ['cat', 'area']);
-                $this->assertGreaterThan(0, $r['meta']);
-                $this->assertStringContainsString('/'.$g['type'].'/vendor?', $r['href']);
-                $this->assertStringContainsString('q=jakarta%20selatan', $r['href']);
-            }
+        // Semua: SATU blok "Kategori & area" (bukan satu per jenis acara), maks. GROUP_LIMIT baris.
+        $this->assertCount(1, $d['groups']);
+        $g = $d['groups'][0];
+        $this->assertNull($g['type']);
+        $this->assertLessThanOrEqual(GlobalSearch::GROUP_LIMIT, count($g['rows']));
+        $this->assertSame(GlobalSearch::GROUP_LIMIT, count($g['rows']));
+        foreach ($g['rows'] as $r) {
+            $this->assertContains($r['kind'], ['cat', 'area']);
+            $this->assertGreaterThan(0, $r['meta']);
+            $this->assertContains($r['type'], array_keys(Catalog::types()));
+            $this->assertSame(Catalog::type($r['type'])['name'], $r['typeName']);
+            $this->assertStringContainsString('/'.$r['type'].'/vendor?', $r['href']);
+            $this->assertStringContainsString('q=jakarta%20selatan', $r['href']);
+            // Jenis acaranya tertulis di baris (tidak ada judul per jenis acara).
+            $this->assertStringContainsString($r['typeName'], $r['label']);
         }
+        // Kategori dulu, lalu area; di dalamnya jumlah hasil terbanyak dulu.
+        $kinds = array_column($g['rows'], 'kind');
+        $cats = array_values(array_filter($kinds, fn ($k) => $k === 'cat'));
+        $areas = array_values(array_filter($kinds, fn ($k) => $k === 'area'));
+        $this->assertSame([...$cats, ...$areas], $kinds, 'baris kategori sebelum baris area');
+        $byKind = fn (string $k) => array_column(array_filter($g['rows'], fn ($r) => $r['kind'] === $k), 'meta');
+        foreach (['cat', 'area'] as $k) {
+            $counts = $byKind($k);
+            $sorted = $counts;
+            rsort($sorted);
+            $this->assertSame($sorted, $counts, 'baris '.$k.' urut jumlah menurun');
+        }
+        $this->assertSame(152, $g['total']);
+        $this->assertSame('+39 lainnya di semua jenis acara', $g['moreText']);
+        $this->assertSame(39, $g['more']);
+        $this->assertSame(
+            ['wedding' => 36, 'corporate' => 23, 'ulang-tahun' => 24, 'baby-kids' => 18, 'social-gathering' => 22, 'perayaan' => 29],
+            $g['counts'],
+        );
         // "Venue di Wedding · 16" → /wedding/vendor?kategori=venue&q=… (jalur daftar yang sama).
-        $w = $d['groups'][0];
-        $venue = $w['rows'][0];
-        $this->assertSame('Venue di Wedding', $venue['label']);
+        $venue = collect($g['rows'])->firstWhere('label', 'Venue di Wedding');
+        $this->assertNotNull($venue);
+        $this->assertSame('wedding', $venue['type']);
         $this->assertSame(16, $venue['meta']);
         $this->assertSame('/wedding/vendor?kategori=venue&q=jakarta%20selatan', $venue['href']);
         $this->assertSame(count(Catalog::vendorsOf('wedding', 'venue', 'jakarta-selatan')), $venue['meta']);
-        // Area: "Area · Jakarta Selatan · 22" → /wedding/vendor?area=jakarta-selatan&q=… (semua kategori).
-        // Di tab Semua baris dipotong GROUP_LIMIT (kategori dulu), jadi baris area dilihat lewat satu jenis acara.
-        $one = $this->searchJson('jakarta selatan', 'wedding');
+        // Satu jenis acara, kueri yang baris areanya masuk 4 besar: satu blok, label menyebut
+        // jenis acara & area (bukan "Area · …" tanpa konteks).
+        $one = $this->searchJson('ballroom', 'wedding');
+        $this->assertCount(1, $one['groups']);
+        $this->assertLessThanOrEqual(GlobalSearch::GROUP_LIMIT, count($one['groups'][0]['rows']));
         $area = collect($one['groups'][0]['rows'])->firstWhere('kind', 'area');
-        $this->assertSame('Area · Jakarta Selatan', $area['label']);
-        $this->assertSame(count(Search::filter(Catalog::vendorsOf('wedding', null, 'jakarta-selatan'), 'jakarta selatan')), $area['meta']);
-        $this->assertSame('/wedding/vendor?area=jakarta-selatan&q=jakarta%20selatan', $area['href']);
+        $this->assertNotNull($area);
+        $this->assertSame('Area · Depok · Wedding', $area['label']);
+        $this->assertSame('wedding', $area['type']);
+        $this->assertSame(3, $area['meta']);
+        $this->assertSame(count(Search::filter(Catalog::vendorsOf('wedding', null, 'depok'), 'ballroom')), $area['meta']);
+        $this->assertSame('/wedding/vendor?area=depok&q=ballroom', $area['href']);
+        // Wedding saja: kategori "Venue di Wedding" dulu, lalu area (Depok 3 dulu, baru seri 2/1
+        // sesuai urutan katalog).
+        $this->assertSame(['cat', 'area', 'area', 'area'], array_column($one['groups'][0]['rows'], 'kind'));
+        $this->assertSame(['Venue di Wedding', 'Area · Depok · Wedding', 'Area · Jakarta Selatan · Wedding', 'Area · Jakarta Barat · Wedding'], array_column($one['groups'][0]['rows'], 'label'));
 
         // Vendor: maksimum 5, nama + kategori + area, tautan ke halaman vendor.
         $this->assertCount(GlobalSearch::VENDOR_LIMIT, $d['vendors']);
@@ -77,29 +110,79 @@ class GlobalSearchTest extends TestCase
         $this->assertLessThanOrEqual(GlobalSearch::BUNDLE_LIMIT, count($d['bundles']));
     }
 
-    public function test_vendor_limit_is_exactly_five_and_group_rows_follow_counts(): void
+    public function test_category_area_block_is_always_one_block_of_at_most_four_rows(): void
+    {
+        // Apa pun chip-nya: satu blok, maks. 4 baris — tidak berulang per jenis acara.
+        foreach ([null, 'wedding', 'corporate', 'ulang-tahun', 'baby-kids', 'social-gathering', 'perayaan'] as $type) {
+            foreach (['ballroom', 'jakarta selatan', 'catering halal', 'venue', 'rooftop', 'kebayoran'] as $q) {
+                $d = $this->searchJson($q, $type);
+                if ($d['groups'] === []) {
+                    continue;
+                }
+                $this->assertCount(1, $d['groups'], $q.' / '.($type ?? 'Semua'));
+                $g = $d['groups'][0];
+                $this->assertNull($g['type']);
+                $this->assertNotEmpty($g['rows']);
+                $this->assertLessThanOrEqual(GlobalSearch::GROUP_LIMIT, count($g['rows']), $q.' / '.($type ?? 'Semua'));
+                $this->assertGreaterThanOrEqual(1, count($g['rows']));
+                if ($type !== null) {
+                    foreach ($g['rows'] as $r) {
+                        $this->assertSame($type, $r['type'], $q.' / '.$type);
+                        $this->assertStringStartsWith('/'.$type.'/vendor?', $r['href']);
+                    }
+                }
+            }
+        }
+    }
+
+    public function test_ballroom_rows_are_ranked_categories_first_then_areas_by_count(): void
     {
         $d = $this->searchJson('ballroom');
-        $total = 0;
-        foreach ($d['groups'] as $g) {
-            $total += $g['total'];
+        $this->assertCount(1, $d['groups']);
+        $rows = $d['groups'][0]['rows'];
+        $this->assertCount(GlobalSearch::GROUP_LIMIT, $rows);
+        // Semua baris teratas adalah kategori (venue, 10/8/5/4) — area belum masuk 4 besar.
+        $this->assertSame(['cat', 'cat', 'cat', 'cat'], array_column($rows, 'kind'));
+        $this->assertSame([
+            ['Venue di Corporate', 10, 'corporate'],
+            ['Venue di Wedding', 8, 'wedding'],
+            ['Venue di Celebration', 5, 'perayaan'],
+            ['Venue di Social Gathering', 4, 'social-gathering'],
+        ], array_map(fn ($r) => [$r['label'], $r['meta'], $r['type']], $rows));
+        // Tiap baris kategori = hitungan Search::filter untuk kategori & jenis acara itu.
+        foreach ($rows as $r) {
+            parse_str(parse_url($r['href'], PHP_URL_QUERY), $qs);
+            $this->assertSame($r['type'], explode('/', trim(parse_url($r['href'], PHP_URL_PATH), '/'))[0]);
+            $this->assertSame('ballroom', $qs['q']);
+            $this->assertSame(
+                count(Search::filter(Catalog::vendorsOf($r['type'], $qs['kategori']), 'ballroom')),
+                $r['meta'],
+                $r['label'],
+            );
         }
-        $ordered = array_map(fn ($v) => Catalog::vendor($v['slug'])['id'], $d['vendors']);
-        $this->assertCount(5, $d['vendors']);
-
-        // Grup kategori "Venue di Wedding" = semua venue wedding yang cocok dengan q (Search::filter).
-        $wedding = $d['groups'][0];
-        $this->assertSame('Venue di Wedding', $wedding['rows'][0]['label']);
-        $this->assertSame(count(Search::filter(Catalog::vendorsOf('wedding', 'venue'), 'ballroom')), $wedding['rows'][0]['meta']);
-        // Jumlah baris area = potongan dari total per area; tiap baris area menunjuk ?area=…&q=
-        foreach (array_slice($wedding['rows'], 1) as $r) {
+        // Satu jenis acara (Corporate): kategori "Venue di Corporate" dulu, lalu area (jumlah menurun).
+        $corp = $this->searchJson('ballroom', 'corporate');
+        $cr = $corp['groups'][0]['rows'];
+        $this->assertSame('cat', $cr[0]['kind']);
+        $this->assertSame('Venue di Corporate', $cr[0]['label']);
+        $this->assertSame(10, $cr[0]['meta']);
+        $areaRows = array_slice($cr, 1);
+        $this->assertNotEmpty($areaRows);
+        foreach ($areaRows as $r) {
             $this->assertSame('area', $r['kind']);
+            $this->assertSame('corporate', $r['type']);
+            $this->assertStringEndsWith(' · Corporate', $r['label']);
             parse_str(parse_url($r['href'], PHP_URL_QUERY), $qs);
             $this->assertArrayHasKey('area', $qs);
             $this->assertArrayNotHasKey('kategori', $qs);
             $this->assertSame('ballroom', $qs['q']);
-            $this->assertSame(count(Search::filter(Catalog::vendorsOf('wedding', null, $qs['area']), 'ballroom')), $r['meta']);
+            $this->assertSame(count(Search::filter(Catalog::vendorsOf('corporate', null, $qs['area']), 'ballroom')), $r['meta']);
         }
+        $areaCounts = array_column($areaRows, 'meta');
+        $sorted = $areaCounts;
+        rsort($sorted);
+        $this->assertSame($sorted, $areaCounts, 'baris area urut jumlah menurun');
+        $this->assertSame(10, $corp['groups'][0]['counts']['corporate']);
     }
 
     public function test_bundle_group_has_at_most_three() : void
@@ -127,7 +210,10 @@ class GlobalSearchTest extends TestCase
         $all = $this->searchJson('ballroom');
         $corp = $this->searchJson('ballroom', 'corporate');
         $this->assertSame('corporate', $corp['type']);
-        $this->assertSame(['corporate'], array_column($corp['groups'], 'type'));
+        // Tetap satu blok; semua barisnya dari jenis acara yang dipilih.
+        $this->assertCount(1, $corp['groups']);
+        $this->assertSame(['corporate'], array_values(array_unique(array_column($corp['groups'][0]['rows'], 'type'))));
+        $this->assertSame(['corporate'], array_keys($corp['groups'][0]['counts']));
         $this->assertSame('Venue di Corporate', $corp['groups'][0]['rows'][0]['label']);
         $this->assertNotSame($all['groups'], $corp['groups']);
         foreach ($corp['vendors'] as $v) {
@@ -135,27 +221,31 @@ class GlobalSearchTest extends TestCase
             $this->assertContains('corporate', Catalog::vendor($v['slug'])['types']);
             $this->assertStringStartsWith('/corporate/', $v['href']);
         }
-        // One type: up to 20 group rows (tidak dipotong 6).
-        $this->assertLessThanOrEqual(GlobalSearch::GROUP_LIMIT_ONE, count($corp['groups'][0]['rows']));
-        $this->assertGreaterThanOrEqual(GlobalSearch::GROUP_LIMIT, count($corp['groups'][0]['rows']));
+        // Satu jenis acara juga dibatasi GROUP_LIMIT (4) — sama dengan Semua.
+        $this->assertLessThanOrEqual(GlobalSearch::GROUP_LIMIT, count($corp['groups'][0]['rows']));
+        $this->assertSame(GlobalSearch::GROUP_LIMIT, count($corp['groups'][0]['rows']));
+        $this->assertSame('+4 lainnya di Corporate', $corp['groups'][0]['moreText']);
         // Type tidak dikenal = Semua.
         $bad = $this->searchJson('ballroom', 'tidak-ada');
         $this->assertNull($bad['type']);
-        $this->assertCount(count($all['groups']), $bad['groups']);
+        $this->assertSame($all['groups'], $bad['groups']);
         // Hanya jenis acara pilihan untuk bundle.
         $this->assertTrue(collect($this->searchJson('wedding', 'corporate')['bundles'])->every(fn ($b) => $b['type'] === 'corporate'));
     }
 
     public function test_see_all_targets_chosen_type_or_type_with_most_results(): void
     {
-        // Semua: jenis acara dengan hasil terbanyak = jumlah vendor terbanyak.
+        // Semua: jenis acara dengan hasil terbanyak = jumlah vendor terbanyak (dari counts blok).
         $d = $this->searchJson('ballroom');
-        $totals = array_column($d['groups'], 'total', 'type');
-        $max = max($totals);
+        $counts = $d['groups'][0]['counts'];
+        $max = max($counts);
         $this->assertSame($max, $d['best']['count']);
-        $this->assertSame(array_search($max, $totals, true), $d['best']['type']);
+        $this->assertSame(array_search($max, $counts, true), $d['best']['type']);
+        $this->assertSame('corporate', $d['best']['type']);
         $this->assertSame('/'.$d['best']['type'].'/vendor?q=ballroom', $d['seeAll']['href']);
         $this->assertSame(Catalog::type($d['best']['type'])['name'], $d['seeAll']['name']);
+        $this->assertSame(array_sum($counts), $d['groups'][0]['total']);
+        $this->assertSame(['wedding', 'corporate', 'ulang-tahun', 'baby-kids', 'social-gathering', 'perayaan'], array_keys($counts));
 
         // Jenis acara dipilih: lihat semua ke jenis acara itu.
         $corp = $this->searchJson('ballroom', 'corporate');
@@ -190,10 +280,13 @@ class GlobalSearchTest extends TestCase
             $d = $this->searchJson($q, 'wedding');
             $want = array_column(Search::filter(Catalog::vendorsOf('wedding', null), $q), 'slug');
             $this->assertNotEmpty($want, $q);
+            $this->assertCount(1, $d['groups'], $q);
             $this->assertSame(count($want), $d['groups'][0]['total'], $q);
+            $this->assertSame(['wedding' => count($want)], $d['groups'][0]['counts'], $q);
             // Jumlah per kategori & per area di baris = hitungan Search::filter yang sama.
             foreach ($d['groups'][0]['rows'] as $r) {
                 parse_str(parse_url($r['href'], PHP_URL_QUERY), $qs);
+                $this->assertSame('wedding', $r['type'], $q.' '.$r['label']);
                 $n = count(Search::filter(Catalog::vendorsOf('wedding', $qs['kategori'] ?? null, $qs['area'] ?? null), $q));
                 $this->assertSame($n, $r['meta'], $q.' '.$r['label']);
             }
@@ -325,17 +418,29 @@ class GlobalSearchTest extends TestCase
         $this->assertNull($d['seeAll']);
         $all = $this->searchJson('ballroom');
         $this->assertNotContains('ballroom-kebayoran', array_column($all['vendors'], 'slug'));
-        foreach ($all['groups'] as $g) {
-            $this->assertArrayNotHasKey('ballroom-kebayoran', $g);
+        // Vendor yang dihapus dari semua jenis acara juga tidak ikut dihitung (wedding 8 → 7,
+        // corporate 10 → 9, total 33 → 29 karena vendor itu terdaftar di 4 jenis acara).
+        $this->assertSame(7, $all['groups'][0]['counts']['wedding']);
+        $this->assertSame(9, $all['groups'][0]['counts']['corporate']);
+        $this->assertSame(29, $all['groups'][0]['total']);
+        foreach ($all['groups'][0]['rows'] as $r) {
+            parse_str(parse_url($r['href'], PHP_URL_QUERY), $qs);
+            $this->assertSame(
+                count(Search::filter(Catalog::vendorsOf($r['type'], $qs['kategori'] ?? null, $qs['area'] ?? null), 'ballroom')),
+                $r['meta'],
+                $r['label'],
+            );
         }
 
-        // Vendor yang hanya terdaftar di corporate: muncul di Semua (grup corporate), tidak saat
+        // Vendor yang hanya terdaftar di corporate: muncul di Semua (hitungan & vendor), tidak saat
         // disaring ke wedding.
         $v->forceFill(['name' => 'Zebra Khusus Ballroom'])->save();
         DB::table('occasion_vendor')->insert(['vendor_id' => $v->id, 'occasion_id' => DB::table('occasions')->where('slug', 'corporate')->value('id')]);
         Catalog::flush();
         $all = $this->searchJson('zebra khusus ballroom');
-        $this->assertSame(['corporate'], array_column($all['groups'], 'type'));
+        $this->assertCount(1, $all['groups']);
+        $this->assertSame(['corporate' => 1], $all['groups'][0]['counts']);
+        $this->assertSame('Venue di Corporate', $all['groups'][0]['rows'][0]['label']);
         $this->assertSame(['ballroom-kebayoran'], array_column($all['vendors'], 'slug'));
         $wedding = $this->searchJson('zebra khusus ballroom', 'wedding');
         $this->assertSame([], $wedding['groups']);

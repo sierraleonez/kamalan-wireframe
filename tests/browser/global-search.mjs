@@ -64,14 +64,27 @@ async function desktop(browser, dark = false) {
     const groups = await page.locator('.gs-grp').evaluateAll((els) => els.map((e) => e.dataset.grp));
     ok(groups.length > 0 && groups.every((g, i) => g === 'cat' || g === 'vendor' || g === 'bundle'), 'hanya blok Kategori & area / Vendor / Bundle (' + groups.join(',') + ')');
     ok(groups[0] === 'cat', 'blok pertama = Kategori & area');
+    ok(groups.filter((g) => g === 'cat').length === 1, 'Kategori & area SATU blok saja (' + groups.join(',') + ')');
     ok(groups.indexOf('cat') < groups.indexOf('vendor') && (groups.indexOf('bundle') === -1 || groups.indexOf('vendor') < groups.indexOf('bundle')), 'urutan: Kategori & area → Vendor → Bundle');
     ok(!groups.includes('narrow'), 'tidak ada blok penyempit "Jenis acara" (diganti chip)');
     const headings = await page.locator('.gs-grp .gs-k').allInnerTexts();
     ok(headings.length > 0 && /^KATEGORI & AREA/i.test(headings[0]), 'judul pertama "Kategori & area"');
+    ok(headings.filter((t) => /^KATEGORI & AREA/i.test(t)).length === 1, 'judul "Kategori & area" hanya sekali (tidak per jenis acara)');
     ok(headings.some((t) => /^VENDOR/i.test(t)), 'judul "Vendor"');
     ok(!headings.some((t) => /^JENIS ACARA/i.test(t)), 'tidak ada judul "Jenis acara"');
+    ok(await page.locator('.gs-grp .gs-gtype').count() === 0, 'tidak ada judul per jenis acara (WEDDING/CORPORATE)');
+    const catRows = await page.locator('.gs-grp[data-grp="cat"] li').evaluateAll((els) => els.map((e) => e.querySelector('.gs-t').textContent + ' | ' + e.querySelector('.gs-n')?.textContent));
+    ok(catRows.length <= 4, 'Kategori & area maks. 4 baris (' + catRows.length + ': ' + catRows.join(' ; ') + ')');
+    ok(catRows[0] && /^Venue di Corporate \| 10$/.test(catRows[0]), 'baris pertama = hasil terbanyak "Venue di Corporate · 10" (' + catRows[0] + ')');
+    ok(catRows[1] && /^Venue di Wedding \| 8$/.test(catRows[1]), 'baris kedua "Venue di Wedding · 8" (' + catRows[1] + ')');
+    ok(!catRows.some((t) => t.startsWith('Area · ')) && catRows.every((t) => / (Wedding|Corporate|Ulang Tahun|Baby & Kids|Social Gathering|Celebration) \| \d+$/.test(t)), 'baris kategori menyebut jenis acara & sebelum baris area (' + catRows.join(' ; ') + ')');
     ok(await page.locator('.gs-grp[data-grp="vendor"] li').count() === 5, 'vendor maks. 5');
-    ok(await page.locator('.gs-grp[data-grp="cat"] li').first().innerText().then((t) => /Venue di Wedding/.test(t) && /\b8\b/.test(t)), '"Venue di Wedding · 8"');
+    {
+        // Di layar 1280x900 panel tidak perlu di-scroll untuk melihat minimal satu baris vendor.
+        const vbox = await page.locator('.gs-grp[data-grp="vendor"] li').first().boundingBox();
+        const pbox = await page.locator('.gs-pop').boundingBox();
+        ok(!!vbox && vbox.y >= pbox.y && vbox.y + vbox.height <= pbox.y + pbox.height, 'baris vendor pertama terlihat tanpa scroll panel (' + Math.round(vbox?.y ?? -1) + '..' + Math.round((vbox?.y ?? 0) + (vbox?.height ?? 0)) + ' dalam panel ' + Math.round(pbox.y) + '..' + Math.round(pbox.y + pbox.height) + ')');
+    }
     const allHref = await page.locator('#gs-all').getAttribute('href');
     ok(/^\/(wedding|corporate|ulang-tahun|baby-kids|social-gathering|perayaan)\/vendor\?q=ballroom$/.test(allHref), 'Lihat semua → /{jenis}/vendor?q=ballroom (' + allHref + ')');
     ok((await page.locator('#gs-all').innerText()).includes('Lihat semua hasil "ballroom"'), 'label Lihat semua memakai kueri');
@@ -83,15 +96,16 @@ async function desktop(browser, dark = false) {
     await page.waitForTimeout(60);
     const firstAd = await page.locator(q).getAttribute('aria-activedescendant');
     const firstGrp = await page.locator('.gs-grp').first().getAttribute('data-grp');
-    ok(firstGrp === 'cat' && firstAd === 'gs-cwedding-r0', 'panah ↓ menyorot baris pertama = kategori Wedding (' + firstAd + ')');
+    ok(firstGrp === 'cat' && firstAd === 'gs-grp-all-r0', 'panah ↓ menyorot baris pertama = kategori pertama (' + firstAd + ')');
     ok(await page.locator('#' + firstAd).getAttribute('aria-selected') === 'true', 'aria-selected pada baris tersorot');
     // Indeks keyboard (data-index) berurutan sesuai urutan blok: cat → vendor → bundle, lalu Lihat semua.
     const ids = await page.locator('.gs-grp li').evaluateAll((els) => els.map((e) => [Number(e.dataset.index), e.id]));
     const sorted = [...ids].sort((a, b) => a[0] - b[0]).map((x) => x[1]);
-    const kinds = sorted.map((id) => (id.startsWith('gs-c') ? 'cat' : id.startsWith('gs-v') ? 'vendor' : id.startsWith('gs-b') ? 'bundle' : '?'));
+    const kinds = sorted.map((id) => (id.startsWith('gs-grp-') ? 'cat' : id.startsWith('gs-v') ? 'vendor' : id.startsWith('gs-b') ? 'bundle' : '?'));
     ok(ids.every((x, i) => x[0] === i), 'data-index berurutan 0..n-1 (' + ids.map((x) => x[0]).join(',') + ')');
     const collapsed = kinds.filter((k, i) => i === 0 || k !== kinds[i - 1]);
     ok(collapsed[0] === 'cat' && collapsed.indexOf('cat') < collapsed.indexOf('vendor') && (collapsed.indexOf('bundle') === -1 || collapsed.indexOf('vendor') < collapsed.indexOf('bundle')), 'urutan indeks keyboard: ' + collapsed.join(' → '));
+    ok(kinds.filter((k) => k === 'cat').length <= 4 && kinds.filter((k) => k === 'cat').length >= 1, 'indeks keyboard kategori & area maks. 4 (' + kinds.filter((k) => k === 'cat').length + ')');
     ok(!sorted.some((id) => id.startsWith('gs-a')), 'tidak ada indeks keyboard untuk blok penyempit');
     // cari baris vendor: tekan ↓ sampai id diawali gs-v
     for (let i = 0; i < 60; i++) {
@@ -153,10 +167,13 @@ async function desktopTypeNarrow(browser) {
     ok(await page.locator('.gs-pop').isVisible(), 'panel terbuka kembali setelah klik kolom cari');
     ok(await page.locator('.gs-chip[data-type="corporate"]').getAttribute('aria-checked') === 'true', 'chip Corporate aktif (aria-checked)');
     ok(await page.locator('.gs-grp[data-grp="narrow"]').count() === 0, 'blok penyempit hilang saat satu jenis dipilih');
-    ok(await page.locator('.gs-grp .gs-gtype:visible').count() === 0, 'judul grup tanpa nama jenis (sudah satu jenis)');
+    ok(await page.locator('.gs-grp .gs-gtype').count() === 0, 'tidak ada judul per jenis acara');
     {
         const cg = await page.locator('.gs-grp').evaluateAll((els) => els.map((e) => e.dataset.grp));
-        ok(cg[0] === 'cat' && (cg.length === 1 || cg.indexOf('vendor') <= 0 || cg.indexOf('cat') < cg.indexOf('vendor')), 'penyaring corporate: urutan Kategori & area → Vendor (' + cg.join(',') + ')');
+        ok(cg.filter((g) => g === 'cat').length === 1 && cg[0] === 'cat' && (cg.length === 1 || cg.indexOf('vendor') <= 0 || cg.indexOf('cat') < cg.indexOf('vendor')), 'penyaring corporate: SATU blok Kategori & area lalu Vendor (' + cg.join(',') + ')');
+        const corpRows = await page.locator('.gs-grp[data-grp="cat"] li').evaluateAll((els) => els.map((e) => e.querySelector('.gs-t').textContent));
+        ok(corpRows.length <= 4 && corpRows[0] === 'Venue di Corporate', 'corporate: maks. 4 baris, "Venue di Corporate" dulu (' + corpRows.join(' ; ') + ')');
+        ok((await page.locator('.gs-grp[data-grp="cat"] .gs-more').innerText()).includes('lainnya di Corporate'), 'baris "+N lainnya" menyebut Corporate');
     }
     ok(await page.locator('#gs-all').getAttribute('href') === '/corporate/vendor?q=ballroom', 'Lihat semua → corporate');
     ok((await page.locator('#gs-all').getAttribute('data-see-all')) === 'corporate', 'data-see-all=corporate');
@@ -173,7 +190,7 @@ async function desktopTypeNarrow(browser) {
     await page.keyboard.press('ArrowDown');
     await page.waitForTimeout(60);
     const ad = await page.locator(q).getAttribute('aria-activedescendant');
-    ok(ad === 'gs-ccorporate-r0', 'hasil pertama = kategori Corporate (' + ad + ')');
+    ok(ad === 'gs-grp-all-r0', 'hasil pertama = kategori Corporate pertama (' + ad + ')');
     await page.keyboard.press('ArrowUp');
     await page.waitForTimeout(60);
     ok((await page.locator(q).getAttribute('aria-activedescendant')) === 'gs-all', 'panah ↑ dari baris pertama membungkus ke Lihat semua');
@@ -351,7 +368,22 @@ async function phone(browser, dark = false) {
     await page.locator('#gs-qp').click();
     await page.keyboard.type('ballroom', { delay: 20 });
     await page.waitForSelector('.gs-grp');
-    ok(await page.locator('.gs-grp[data-grp="cat"]').count() > 0 && await page.locator('.gs-grp[data-grp="vendor"]').count() > 0, 'hasil berkelompok tampil');
+    ok(await page.locator('.gs-grp[data-grp="cat"]').count() === 1 && await page.locator('.gs-grp[data-grp="vendor"]').count() === 1, 'hasil berkelompok tampil: satu Kategori & area + Vendor');
+    ok(await page.locator('.gs-grp[data-grp="cat"] li').count() <= 4, 'HP: Kategori & area maks. 4 baris (' + await page.locator('.gs-grp[data-grp="cat"] li').count() + ')');
+    ok(await page.locator('.gs-grp .gs-gtype').count() === 0, 'HP: tanpa judul per jenis acara');
+    {
+        // Di layar penuh 390x844: minimal satu baris vendor terlihat tanpa scroll panel (Semua).
+        const vbox = await page.locator('.gs-grp[data-grp="vendor"] li').first().boundingBox();
+        const pbox = await page.locator('.gs-pop').boundingBox();
+        const sc = await page.locator('[data-gs-scroll]').evaluate((el) => ({ top: el.scrollTop, h: el.clientHeight }));
+        const online = await page.locator('.gs-grp[data-grp="vendor"] li').first().evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const scroller = el.closest('[data-gs-scroll]');
+            const s = scroller.getBoundingClientRect();
+            return r.top < s.bottom && r.bottom > s.top;
+        });
+        ok(!!vbox && vbox.y >= pbox.y && vbox.y + vbox.height <= pbox.y + pbox.height && online && sc.top === 0, 'HP 390x844: baris vendor pertama terlihat tanpa scroll panel (vendor y=' + Math.round(vbox?.y ?? -1) + '..' + Math.round((vbox?.y ?? 0) + (vbox?.height ?? 0)) + ', panel ' + Math.round(pbox.y) + '..' + Math.round(pbox.y + pbox.height) + ', scrollTop=' + sc.top + ')');
+    }
     ok(await page.locator('#gs-qp').getAttribute('aria-activedescendant') !== null || true, 'kombobox siap');
     await page.keyboard.press('ArrowDown');
     const ad = await page.locator('#gs-qp').getAttribute('aria-activedescendant');
@@ -389,8 +421,6 @@ async function phone(browser, dark = false) {
     await ctx.close();
     ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
 }
-
-if (!process.env.BASE && process.argv.includes('--serve')) await startLocalServer();
 
 const browser = await chromium.launch();
 try {

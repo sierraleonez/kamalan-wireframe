@@ -857,14 +857,15 @@ Alpine.data('globalSearch', () => ({
             out.push(Object.assign({ kind, key, title, typeName, rows }, extra));
         };
         const index = (rows) => rows.map((r) => { r.index = n++; return r; });
-        // Urutan: Kategori & area (satu blok per jenis acara), lalu Vendor, lalu Bundle.
-        // Penyaring jenis acara ada di chip (.gs-chips), bukan blok hasil.
-        d.groups.forEach((g, gi) => {
+        // Urutan: Kategori & area (SATU blok, maks. 4 baris dari server — jenis acaranya tertulis
+        // di label baris), lalu Vendor, lalu Bundle. Penyaring jenis acara ada di chip (.gs-chips).
+        const color = ['sky', 'pink', 'lime', 'cream'];
+        d.groups.forEach((g) => {
             if (!g.rows.length) return;
-            const color = ['sky', 'pink', 'lime', 'cream'][gi % 4];
-            add('cat', 'grp-' + g.type, 'Kategori & area', d.groups.length > 1 ? g.typeName : '',
-                index(g.rows.map((r, i) => ({ id: 'gs-c' + g.type + '-r' + i, label: r.label, meta: r.meta + ' vendor', count: r.meta, href: r.href, color }))),
-                { more: g.more });
+            const key = 'grp-' + (g.type || 'all');
+            add('cat', key, 'Kategori & area', '',
+                index(g.rows.map((r, i) => ({ id: 'gs-' + key + '-r' + i, label: r.label, meta: r.meta + ' vendor', count: r.meta, href: r.href, color: color[i % 4] }))),
+                { more: g.more, moreText: g.moreText || '' });
         });
         if (d.vendors.length) {
             add('vendor', 'vendors', 'Vendor', '',

@@ -75,7 +75,7 @@
         <div class="gs-list" role="listbox" id="gs-list" aria-label="Hasil pencarian">
           <template x-for="g in blocks" :key="g.key">
             <div class="gs-grp" role="group" :data-grp="g.kind" :aria-labelledby="'gs-h-' + g.key">
-              <div class="gs-k" :id="'gs-h-' + g.key"><span x-text="g.title"></span><span class="gs-gtype" x-show="g.typeName !== ''" x-text="g.typeName || ' '"></span></div>
+              <div class="gs-k" :id="'gs-h-' + g.key"><span x-text="g.title"></span></div>
               <ul class="gs-rows">
                 <template x-for="row in g.rows" :key="row.id">
                   <li role="option" :id="row.id" :data-index="row.index" :aria-selected="(activeId === row.id).toString()" :class="{ on: activeId === row.id }"
@@ -89,7 +89,7 @@
                   </li>
                 </template>
               </ul>
-              <p class="gs-more" x-show="(g.more || 0) > 0" x-text="'+' + (g.more || 0) + ' lainnya di ' + g.typeName"></p>
+              <p class="gs-more" x-show="(g.more || 0) > 0 && g.moreText !== ''" x-text="g.moreText"></p>
             </div>
           </template>
           <template x-if="hasResults && seeAll">
