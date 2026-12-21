@@ -829,16 +829,16 @@ class Listing extends Component
         // Halaman = nomor halaman tampil dengan batch klien (halaman N = N × batch kartu);
         // halaman pendarat area tetap tanpa kanonis ber-halaman (Pages::listing).
         $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '', page: $this->page, batch: $this->batch);
-        // Sheet HP di halaman semua vendor: ?kategori= di alamat bisa berbeda dari chip kategori
-        // sheet ($sheetPicked), jadi bila hasilnya 0 dengan pencarian, jalan keluar & prefill
-        // keadaan kosong pencarian dihitung ulang dari keadaan Livewire (EmptyState yang sama).
+        // Keadaan kosong pencarian (card P3c-2): saat 0 hasil dengan q, jalan keluar & prefill
+        // form dihitung dari keadaan Livewire sekarang (sama dengan Pages::listing/EmptyState;
+        // perlu karena chip kategori sheet HP di halaman semua vendor bisa berbeda dari
+        // ?kategori=, dan setelah set('q', …) di Livewire test tanpa sinkron URL).
         if ($p['zero'] && $this->q !== '') {
-            $sheetEmpty = $this->sheet ? $this->emptyState($p, $cat) : null;
-            if ($sheetEmpty !== null) {
-                $p['emptySearch'] = $sheetEmpty;
-                $p['prefill'] = $sheetEmpty['prefill'];
+            $liveEmpty = $this->emptyState($p, $cat);
+            if ($liveEmpty !== null) {
+                $p['emptySearch'] = $liveEmpty;
+                $p['prefill'] = $liveEmpty['prefill'];
             }
-            $p['asal'] = $this->target(self::urlQuery(), $this->isAll() ? 'daftar' : null) ?: $p['asal'];
         }
         $sheetCount = null;
         $draftQuery = null;

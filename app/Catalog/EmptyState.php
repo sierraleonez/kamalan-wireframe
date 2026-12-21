@@ -64,30 +64,53 @@ final class EmptyState
         $sort = isset($q['urut']) ? ['urut' => $q['urut']] : [];
         $count = fn (?string $areaArg, array $qq) => Pages::countFor($type, $cat, Filters::areas($areaArg) ?: null, self::withoutArea($qq));
 
-        // 1. Hapus filter (termasuk area), tetap cari q.
+        // 1. Hapus filter (termasuk area), tetap cari q. Alamat: halaman daftar biasa tanpa filter,
+        //    q tetap (hanya urutan yang ikut); di semua vendor kategori terpilih tetap dibawa.
         $noFilter = ['q' => $search] + $sort;
         $n1 = $count(null, ['q' => $search]);
 
-        // 2. Cari q di semua vendor: hitungan dari GlobalSearch (jenis acara ini; jumlah = vendor
-        //    yang cocok = total 'Lihat semua'). /cari?q=…&type=… membuka panel cari global.
+        // 2. Cari q di semua vendor: logika GlobalSearch (GlobalSearch::search untuk jenis acara
+        //    ini). Hitungan = jumlah vendor cocok di semua kategori jenis acara ini ('Lihat semua'
+        //    / 'best' — sama dengan Search::filter(Catalog::vendorsOf($type, null), q)).
         $global = GlobalSearch::search($search, $type);
-        $n2 = (int) ($global['seeAll']['count'] ?? 0);
+        $n2 = (int) ($global['seeAll']['count'] ?? $global['best']['count'] ?? 0);
 
-        // 3. Hapus pencarian, tetap pakai filter + area. Area selalu dihitung terpisah (argumen
-        //    $areaArg3: null di semua vendor / tanpa area; daftar slug di halaman kategori: satu
-        //    area di pendarat menjadi segmen, beberapa area menjadi ?area=a,b lewat Present::path).
+        // 3. Hapus pencarian, tetap pakai filter + area. Area dicatat terpisah ($keepAreas);
+        //    hitungan menyerahkan area sebagai argumen terpisah (seperti Pages::listing), alamat
+        //    memakai Present::path yang bentuk kanonisnya (area dulu) sama dengan tautan chip
+        //    filter di daftar ini: daftar ?area=a,b → /…?area=a,b&…; pendarat satu area dengan
+        //    ?area= di alamat → ?area=…; pendarat tanpa ?area= di alamat → /…/{area}?….
         $keep = array_diff_key($q, ['q' => 1]);
-        $areaArg3 = $all || $areas === [] ? null : implode(',', $areas);
+        $keepAreas = $areas;
+        $keepArg = $keep;
+        unset($keepArg['area'], $keepArg['q']);
+        $areaQuery = array_filter(['area' => implode(',', $keepAreas)]);
+        // Di semua vendor area selalu di query (Present::allVendorsPath); di halaman kategori
+        // bentuk alamat mengikuti tautan chip (lihat Present::listingPath/Present::path).
+        // Sama dengan tautan chip area di halaman ini (Pages::listing: href_off): satu area
+        // tetap di segmen pendarat /…/{area}?… (bukan ?area=), beberapa area ?area=a,b, tanpa
+        // area halaman daftar biasa. Di halaman pendarat dengan ?area= di alamat (asQuery),
+        // Present::path mempertahankan bentuk query-nya.
+        $noQHref = $all
+            ? $path(null, $keepArg + $sort)
+            : $path(implode(',', $keepAreas), $keepArg + $sort);
+        $areaArg3 = $all || $keepAreas === [] ? null : implode(',', $keepAreas);
         $keepCount = $all ? self::withoutArea($keep) : $keep;
         $n3 = $hasFilters ? $count($areaArg3, array_diff_key($keepCount, ['urut' => 1])) : 0;
+
+        // Alamat jalan keluar 1: /{type}/{cat}?q=… (bukan pendarat area — "hapus filter" berarti
+        // semua area); di semua vendor /{type}/vendor?kategori=…&q=….
+        $noFilterHref = $all
+            ? Present::allVendorsPath($type, array_filter(['kategori' => $cat]) + $noFilter)
+            : Present::listingPath($type, $cat, null, $noFilter);
 
         $ways = [];
         if ($hasFilters && $n1 > 0) {
             $ways[] = [
                 'key' => 'no-filter',
-                'label' => "Hapus filter, tetap cari '".$search."'",
+                'label' => 'Hapus filter, tetap cari “'.$search.'”',
                 'n' => $n1,
-                'href' => $path(null, $noFilter),
+                'href' => $noFilterHref,
             ];
         }
         if ($n2 > 0) {
@@ -96,10 +119,10 @@ final class EmptyState
             // halaman dengan header situs — termasuk halaman ini (lihat partials/nav-search).
             $ways[] = [
                 'key' => 'global',
-                'label' => "Cari '".$search."' di semua vendor",
+                'label' => 'Cari “'.$search.'” di semua vendor',
                 'n' => $n2,
                 'href' => '/cari?'.http_build_query(['q' => $search, 'type' => $type], '', '&', PHP_QUERY_RFC3986),
-                'panel' => $global['seeAll']['href'] ?? null,
+                'panel' => $global['seeAll']['href'] ?? GlobalSearch::seeAllHref($type, $search),
             ];
         }
         if ($hasFilters && $n3 > 0) {
@@ -107,7 +130,7 @@ final class EmptyState
                 'key' => 'no-query',
                 'label' => "Hapus pencarian, tetap pakai filter",
                 'n' => $n3,
-                'href' => $path($areaArg3, $keepCount + ($sort ?? [])),
+                'href' => $noQHref,
             ];
         }
 
@@ -117,12 +140,12 @@ final class EmptyState
         // outdoor, di Jakarta Selatan. Mencari: zzznotfound."
         $pre = $prefill;
         $base = rtrim((string) ($pre['cari'] ?? ''), '.');
-        $pre['cari'] = ($base !== '' ? $base.'. ' : '').'Mencari: '.$search.'.';
+        $pre['cari'] = ($base !== '' ? $base.'. ' : '').'Mencari: “'.$search.'”.';
 
         // Chip kata populer: pencarian kata itu di daftar ini, filter aktif tetap (di halaman semua
         // vendor kategori terpilih ikut dibawa lewat $path).
         $popular = array_map(
-            fn ($term) => ['label' => $term, 'href' => $path($areaArg3, $keepCount + ['q' => $term])],
+            fn ($term) => ['label' => $term, 'href' => $path(null, $areaQuery + $keepArg + $sort + ['q' => $term])],
             self::popular($cat),
         );
 

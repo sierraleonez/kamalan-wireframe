@@ -633,7 +633,12 @@ final class Pages
         // Keadaan kosong pencarian (card P3c-2): hanya saat ada q & 0 hasil; tanpa q (filter saja)
         // tetap keadaan kosong lama (zeroMessage + relaxations).
         $catNoun = $pick === null ? 'vendor' : mb_strtolower($catName);
-        $relaxations = ($zero || $thin) ? self::relaxations($type, $pick, $areas ?: null, $defs, $fq, $total, $q['urut'] ?? null, $asQuery) : [];
+        // Keadaan kosong pencarian (q + 0 hasil, dijaga EmptyState) memakai jalan keluar sendiri:
+        // pelonggaran lama yang memuat "Hapus pencarian" tidak diikutkan di sana (duplikat jalan
+        // keluar 3). Filter saja (tanpa q) tetap memakai pelonggaran lama.
+        $relaxations = (($zero && ! (($fq['q'] ?? '') !== '' && (Search::tokens($fq['q']) !== []))) || $thin)
+            ? self::relaxations($type, $pick, $areas ?: null, $defs, $fq, $total, $q['urut'] ?? null, $asQuery)
+            : [];
         $emptySearch = $zero ? EmptyState::forListing(
             $type, $pick, $all, $areas, $defs, $q,
             self::prefill($type, $pick, $areas ?: null, $defs, $q),

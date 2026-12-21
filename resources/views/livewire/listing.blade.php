@@ -196,7 +196,7 @@
                wire:navigate hanya mempercepat). --}}
           <div class="zero zero-search" data-empty-search data-q="{{ $es['q'] }}">
             <p class="eyebrow">Belum ada hasil</p>
-            <h2 class="display msg-title">Belum ada {{ $es['noun'] }} {{ mb_strtolower($p['typeNoun']) }} untuk <b>'{{ $es['q'] }}'</b></h2>
+            <h2 class="display msg-title">Belum ada {{ $es['noun'] }} {{ mb_strtolower($p['typeNoun']) }} untuk <b>“{{ $es['q'] }}”</b></h2>
             @if ($es['filterLine'])
               <p class="muted" style="margin:8px 0 0">{{ $es['filterLine'] }}</p>
             @endif
