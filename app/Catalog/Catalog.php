@@ -52,14 +52,22 @@ final class Catalog
             return self::$data = self::build();
         }
 
-        if (! is_file($cache)) {
-            $tmp = $cache.'.'.getmypid().'.tmp';
-            file_put_contents($tmp, '<?php return '.var_export(self::build(), true).';');
-            rename($tmp, $cache);
-            self::invalidate($cache);
+        if (is_file($cache)) {
+            $data = require $cache;
+            // Cache lama (dibangun sebelum kunci 'search' ada, mis. sebelum P3a ter-deploy) tidak
+            // punya teks pencarian: semua kueri akan cocok dengan nol vendor. Anggap basi, bangun ulang.
+            if (is_array($data) && array_key_exists('search', $data)) {
+                return self::$data = $data;
+            }
         }
 
-        return self::$data = require $cache;
+        $built = self::build();
+        $tmp = $cache.'.'.getmypid().'.tmp';
+        file_put_contents($tmp, '<?php return '.var_export($built, true).';');
+        rename($tmp, $cache);
+        self::invalidate($cache);
+
+        return self::$data = $built;
     }
 
     /** Buang cache; permintaan berikutnya membangun ulang dari database. */

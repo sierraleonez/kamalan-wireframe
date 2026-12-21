@@ -494,4 +494,37 @@ class SearchTest extends TestCase
         // Hasil form (GET /wedding/vendor?q=rooftop) menampilkan pencarian di halaman semua vendor.
         $this->get('/wedding/vendor?q=rooftop')->assertOk()->assertSee("Hasil untuk 'rooftop'", false);
     }
+
+    /* ---------------- #[Url] aman: ?q[]=x ---------------- */
+
+    public function test_array_q_query_value_is_ignored_instead_of_500(): void
+    {
+        // Listing::$q memakai App\Livewire\Url (subclass aman dari produksi), bukan
+        // Livewire\Attributes\Url: nilai query array/bukan string diabaikan, bukan TypeError → 500.
+        $attr = (new \ReflectionProperty(Listing::class, 'q'))->getAttributes()[0]->newInstance();
+        $this->assertInstanceOf(\App\Livewire\Url::class, $attr);
+        $this->assertNotSame(\Livewire\Attributes\Url::class, $attr::class);
+
+        // Halaman kategori: ?q[]=x = daftar tanpa filter, 200, jumlah penuh (68 venue).
+        foreach (['q[]=x', 'q[0]=x', 'q[x]=1', 'q%5B%5D=x'] as $query) {
+            $this->get('/wedding/venue?'.$query)
+                ->assertOk()
+                ->assertSee('<b>68</b> venue', false)
+                ->assertDontSee('Hasil untuk', false);
+        }
+
+        // Halaman semua vendor: ?q[]=x = daftar tanpa filter, 200, jumlah penuh (239 vendor).
+        foreach (['q[]=x', 'q[0]=x', 'q[x]=1', 'q%5B%5D=x'] as $query) {
+            $this->get('/wedding/vendor?'.$query)
+                ->assertOk()
+                ->assertSee('<b>239</b> vendor', false)
+                ->assertDontSee('Hasil untuk', false);
+        }
+
+        // Komponen Livewire: array di query string tidak mengisi properti $q (tidak TypeError).
+        $lw = Livewire::withQueryParams(['q' => ['x']])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue']);
+        $this->assertSame('', $lw->get('q'));
+        $lw->assertSee('<b>68</b> venue', false);
+        $this->assertSame('ballroom', $lw->set('q', 'ballroom')->get('q'));
+    }
 }
