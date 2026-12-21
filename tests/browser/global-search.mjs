@@ -461,8 +461,67 @@ async function phone(browser, dark = false) {
     ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
 }
 
+// wire:navigate (SPA) mengganti body tanpa memuat ulang modul: pencarian header harus terpasang lagi
+// (tipe sebenarnya dari tpl, tepat satu .nav-right [data-gs]) di desktop dan HP.
+async function spaNavigate(browser) {
+    console.log('\n== wire:navigate: pencarian header bertahan setelah navigasi SPA ==');
+    {
+        const { ctx, page, errors } = await openPage(browser, { width: 1280, height: 900 });
+        ok(await page.locator('.nav-right [data-gs]').count() === 1, 'awal: satu pencarian header');
+        // Halaman jenis acara (dimuat biasa) memakai ubin kategori langsung; beranda memakai popup (.cat-pop).
+        await page.goto(BASE + '/wedding');
+        await page.waitForSelector('.nav-right [data-gs][data-gs="on"]');
+        ok(await page.locator('.nav-right [data-gs]').count() === 1, 'awal /wedding: satu pencarian header');
+        ok(await page.locator('.cats a.cat[wire\\:navigate]').count() > 0, 'ubin kategori a.cat ada di /wedding');
+        // Halaman jenis acara: ubin kategori langsung (a.cat).
+        const tile = page.locator('.cats a.cat[wire\\:navigate]').first();
+        const href = await tile.getAttribute('href');
+        await Promise.all([page.waitForURL((u) => u.pathname === href && u.pathname !== '/wedding'), tile.click()]);
+        ok(await page.locator('.nav-right [data-gs]').count() === 1, 'setelah klik kategori (SPA): tepat satu .nav-right [data-gs]');
+        ok(page.url().endsWith(href), 'URL pindah ke ' + href + ' (' + page.url() + ')');
+        ok(true, 'pencarian header sudah diambil alih Alpine (data-gs="on")');
+        const q = '#gs-q';
+        ok(await page.locator(q).isVisible(), 'kolom cari terlihat setelah navigasi');
+        await page.locator(q).click();
+        await page.keyboard.type('ballroom', { delay: 20 });
+        await page.waitForSelector('.gs-grp');
+        ok(await page.locator('.gs-grp').count() > 0, 'mengetik "ballroom" menampilkan hasil setelah navigasi SPA');
+        await page.keyboard.press('Escape');
+        // Navigasi kedua lewat logo.
+        const before = page.url();
+        await Promise.all([page.waitForURL((u) => u.pathname === '/' && before !== BASE + '/'), page.locator('a.brand-logo').click()]);
+        await page.waitForFunction(() => document.querySelectorAll('.nav-right [data-gs]').length > 0);
+        ok(await page.locator('.nav-right [data-gs]').count() === 1, 'setelah klik logo (SPA): tetap tepat satu .nav-right [data-gs]');
+        ok(await page.locator(q).isVisible(), 'kolom cari terlihat di beranda setelah navigasi kedua');
+        ok(await page.locator('#gs-tpl').count() === 0, 'template #gs-tpl tidak tertinggal di DOM');
+        await ctx.close();
+        ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
+    }
+    {
+        const { ctx, page, errors } = await openPage(browser, { width: 390, height: 844 });
+        ok(await page.locator('.nav-right [data-gs]').count() === 1, 'HP awal: satu pencarian header');
+        // Navigasi SPA lewat kartu vendor dari beranda (wire:navigate).
+        const card = page.locator('a.card[href][wire\\:navigate], a.thumb-wrap[wire\\:navigate]').first();
+        const href = await card.getAttribute('href');
+        await card.click();
+        await page.waitForURL((u) => u.pathname === href && u.pathname !== '/');
+        ok(true, 'HP: halaman vendor terbuka via SPA (' + href + ')');
+        await page.waitForFunction(() => !!document.querySelector('.nav-right [data-gs][data-gs="on"]'));
+        ok(await page.locator('.nav-right [data-gs]').count() === 1, 'HP setelah navigasi SPA: tepat satu .nav-right [data-gs]');
+        await page.waitForFunction(() => !!document.querySelector('.nav-right [data-gs][data-gs="on"]'));
+        ok(await page.locator('.nsearch-btn').isVisible(), 'HP: tombol kaca pembesar terlihat setelah navigasi');
+        await page.locator('.nsearch-btn').click();
+        await page.waitForTimeout(150);
+        ok(await page.locator('.gs-pop').isVisible(), 'HP: overlay pencarian terbuka setelah navigasi');
+        ok(await page.evaluate(() => document.activeElement.id) === 'gs-qp', 'HP: fokus pindah ke input overlay');
+        await ctx.close();
+        ok(errors.length === 0, 'HP tanpa error JS: ' + errors.join(' | '));
+    }
+}
+
 const browser = await chromium.launch();
 try {
+    await spaNavigate(browser);
     await desktop(browser);
     await desktop(browser, true);
     await desktopTypeNarrow(browser);

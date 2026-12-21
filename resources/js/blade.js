@@ -626,15 +626,23 @@ window.addEventListener('livewire:navigate', (e) => {
 // Pencarian global di header (card #16, P3b): markup panel datang dari partial nav-search (dirender
 // server di <script type="application/json" id="gs-tpl">), dipasang ke .nav-right sebelum Alpine
 // mulai. Halaman tanpa komponen ini (Segera hadir / pengunjung) tidak punya #gs-tpl.
-(function mountGlobalSearch() {
-    const tpl = document.getElementById('gs-tpl');
+// Dengan wire:navigate, body diganti Livewire tanpa memuat ulang modul ini: #gs-tpl ikut hilang
+// setelah pemasangan pertama, jadi salin HTML-nya di sini dan pasang ulang di 'livewire:navigated'.
+let globalSearchHtml = null;
+function mountGlobalSearch() {
     const nav = document.querySelector('.nav-right');
-    if (!tpl || !nav || nav.querySelector('[data-gs]')) return;
-    let html;
-    try { html = JSON.parse(tpl.textContent); } catch (e) { return; }
-    tpl.remove();
-    nav.insertAdjacentHTML('afterbegin', html);
-})();
+    if (!nav || nav.querySelector('[data-gs]')) return;
+    if (globalSearchHtml === null) {
+        const tpl = document.getElementById('gs-tpl');
+        if (!tpl) return;
+        try { globalSearchHtml = JSON.parse(tpl.textContent); } catch (e) { return; }
+        if (typeof globalSearchHtml !== 'string') { globalSearchHtml = null; return; }
+    }
+    nav.insertAdjacentHTML('afterbegin', globalSearchHtml);
+    document.getElementById('gs-tpl')?.remove();
+}
+mountGlobalSearch();
+document.addEventListener('livewire:navigated', mountGlobalSearch);
 
 document.addEventListener('alpine:init', () => {
 Alpine.data('globalSearch', () => ({
