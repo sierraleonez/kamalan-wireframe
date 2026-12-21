@@ -277,6 +277,7 @@ class GlobalSuggestTest extends TestCase
         $this->assertStringContainsString('data-gs-cats', $tpl);
         $this->assertStringContainsString('data-gs-demand', $tpl);
         $this->assertStringContainsString('data-gs-elsewhere', $tpl);
-        $this->assertStringContainsString('class="cats', $tpl);
+        $this->assertStringContainsString('class="gs-cat"', $tpl);
+        $this->assertStringContainsString('data-gs-grid="wedding"', $tpl);
     }
 }

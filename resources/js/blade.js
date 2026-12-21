@@ -1073,7 +1073,7 @@ Alpine.data('globalSearch', () => ({
             if (i === f.length - 1) add(document.getElementById('gs-all'));
         });
         // Status kosong: saran, "Ada N hasil", semua jenis acara, ubin kategori, CTA (yang terlihat saja).
-        this.$el.querySelectorAll('[data-gs-suggest-link], [data-gs-elsewhere], [data-gs-alltypes], [data-gs-cats] .cat, [data-gs-demand] a').forEach(add);
+        this.$el.querySelectorAll('[data-gs-suggest-link], [data-gs-elsewhere], [data-gs-alltypes], [data-gs-cats] .gs-cat, [data-gs-demand] a').forEach(add);
         return out;
     },
 

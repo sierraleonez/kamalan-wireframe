@@ -1,7 +1,7 @@
 // Uji browser pencarian global di header (card #16, P3b) — Playwright di 390px dan 1280px.
-// Jalankan: BASE=http://127.0.0.1:8033 node tests/browser/global-search.mjs
+// Jalankan: BASE=http://127.0.0.1:8033 node tests/browser/global-search.mjs [chromium|webkit]
 // Butuh server lokal berisi demo katalog (Tests\Support\DemoCatalogSeeder) dan Playwright (node_modules).
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -519,7 +519,8 @@ async function spaNavigate(browser) {
     }
 }
 
-const browser = await chromium.launch();
+const ENGINE = (process.argv[2] || process.env.ENGINE || 'chromium').toLowerCase();
+const browser = await (ENGINE === 'webkit' ? webkit : chromium).launch();
 try {
     await spaNavigate(browser);
     await desktop(browser);

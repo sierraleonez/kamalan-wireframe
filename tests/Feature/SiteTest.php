@@ -90,6 +90,9 @@ class SiteTest extends TestCase
     public function test_detail_keeps_orange_for_the_single_whatsapp_cta(): void
     {
         $html = $this->get('/wedding/venue/ballroom-kebayoran')->assertOk()->getContent();
+        // Tanpa template panel cari (#gs-tpl memuat CTA "Biar kami carikan" ber-.btn-orange untuk status
+        // kosong, card P3c-3 — tidak pernah dirender sebagai markup halaman).
+        $html = preg_replace('#<script type="application/json" id="gs-tpl">.*?</script>#s', '', $html);
         // Kartu CTA + bar bawah HP; kartu bundle dan serupa memakai tint.
         $this->assertSame(2, substr_count($html, 'btn btn-orange'));
         $this->assertSame(0, substr_count($html, 'class="go wa"'));

@@ -119,11 +119,11 @@
             <li>Gunakan nama kategori atau area.</li>
           </ul>
           <p class="cari-grid-title">Atau pilih kategori di bawah ini</p>
-          <div class="cats gs-cats" data-gs-cats role="list">
+          <div class="gs-cats" data-gs-cats>
             @foreach ($search['grids'] as $slug => $items)
-            <div class="gs-grid" data-gs-grid="{{ $slug }}" x-show="gridType === @js($slug)">
+            <ul class="gs-grid" data-gs-grid="{{ $slug }}" x-show="gridType === @js($slug)">
               @foreach ($items as $c)
-              <a class="cat" role="listitem" href="{{ $c['href'] }}" wire:navigate>
+              <li><a class="gs-cat" href="{{ $c['href'] }}" wire:navigate>
                 <div class="ic {{ $c['tone'] }}{{ $c['image'] ? ' has-img' : '' }}">
                   @if ($c['image'])
                   <img src="{{ $c['image']['url'] }}" alt="{{ $c['image']['alt'] }}" loading="lazy" decoding="async">
@@ -133,9 +133,9 @@
                   @endif
                 </div>
                 @unless ($c['image'])<div class="nm">{{ $c['name'] }}</div>@endunless
-              </a>
+              </a></li>
               @endforeach
-            </div>
+            </ul>
             @endforeach
           </div>
           <div class="cari-demand gs-demand">
