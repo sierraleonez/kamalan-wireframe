@@ -66,6 +66,14 @@ class Listing extends Component
     #[Url(except: '')]
     public string $urut = '';
 
+    /**
+     * Pencarian di dalam daftar (?q=), sama di semua halaman daftar termasuk /{type}/vendor.
+     * Dibaca lewat #[Url] supaya q masuk state Livewire (tidak dobel dengan query alamat:
+     * urlQuery() hanya dipakai untuk navigasi halaman semua vendor dan filter biasa).
+     */
+    #[Url(except: '')]
+    public string $q = '';
+
     public int $shown = Pages::PER_PAGE;
 
     /** Sheet filter mobile: draf yang belum diterapkan. */
@@ -97,6 +105,9 @@ class Listing extends Component
         if ($this->urut !== '') {
             $q['urut'] = $this->urut;
         }
+        if ($this->q !== '') {
+            $q['q'] = $this->q;
+        }
 
         return $q;
     }
@@ -115,6 +126,9 @@ class Listing extends Component
         }
         if ($this->urut !== '') {
             $q['urut'] = $this->urut;
+        }
+        if ($this->q !== '') {
+            $q['q'] = $this->q;
         }
 
         return $q;
@@ -138,6 +152,9 @@ class Listing extends Component
             $k = request()->query('kategori');
             $this->kategori = is_string($k) && Catalog::hasCategory($this->type, $k) ? $k : '';
         }
+        // Pencarian dari URL (termasuk referer permintaan Livewire) dirapikan dengan aturan yang
+        // sama dengan Pages::listing. Nilai pertama dari #[Url] menang saat mount.
+        $this->q = Pages::searchQuery(['q' => $this->q !== '' ? $this->q : request()->query('q')]);
     }
 
     /**
@@ -164,6 +181,19 @@ class Listing extends Component
             }
             $this->shown = Pages::PER_PAGE;
             $this->navigate($this->urlQuery(), 'daftar');
+
+            return;
+        }
+        if ($name === 'q') {
+            $this->shown = Pages::PER_PAGE;
+            if ($this->isAll()) {
+                // Navigasi membawa $this->q (termasuk yang baru), apa adanya seperti #[Url] di
+                // halaman biasa; q yang dirapikan akan dirapikan lagi di mount() tujuan.
+                $this->navigate($this->urlQuery());
+
+                return;
+            }
+            $this->q = Pages::searchQuery(['q' => $this->q]);
 
             return;
         }
@@ -195,7 +225,9 @@ class Listing extends Component
     {
         // kunci query memakai nama properti/alias (kategori, area, tipe, catering-bebas, …): sama
         // dengan #[Url] di halaman biasa, jadi navigasi Livewire tidak berubah-ubah antara keduanya.
-        $this->redirect(Present::allVendorsPath($this->type, ['area' => $this->area] + array_filter(['kategori' => $this->kategori]) + $q, $anchor), navigate: true);
+        // q pencarian bukan filter PROPS: dipertahankan di setiap navigasi selama masih ada.
+        $search = array_filter(['q' => $this->q]);
+        $this->redirect(Present::allVendorsPath($this->type, ['area' => $this->area] + array_filter(['kategori' => $this->kategori]) + $search + $q, $anchor), navigate: true);
     }
 
     /** Pilihan kategori di sheet mobile ('' = belum); berlaku selama sheet terbuka. */
@@ -234,6 +266,20 @@ class Listing extends Component
         }
     }
 
+    /** Hapus pencarian (✕ di "Hasil untuk '…'"): daftar kembali tanpa q. */
+    public function clearSearch(): void
+    {
+        $this->shown = Pages::PER_PAGE;
+        $this->q = '';
+        if ($this->isAll()) {
+            // urlQuery() sudah memuat filter (nama properti) dan urutan; area & kategori dibaca
+            // dari properti sendiri di mount(), jadi ditambahkan eksplisit.
+            $this->redirect(Present::allVendorsPath($this->type, ['kategori' => $this->kategori, 'area' => $this->area] + $this->urlQuery()), navigate: true);
+
+            return;
+        }
+    }
+
     public function more(): void
     {
         $this->shown += Pages::PER_PAGE;
@@ -241,7 +287,8 @@ class Listing extends Component
 
     public function openSheet(): void
     {
-        $this->draft = array_diff_key($this->query(), ['urut' => 1]);
+        // Draf hanya filter: q bukan filter (draf q dibawa terpisah saat applySheet).
+        $this->draft = array_diff_key($this->query(), ['urut' => 1, 'q' => 1]);
         $this->draftArea = $this->area;
         $this->sheetPicked = '';
         $this->sheet = true;
@@ -303,6 +350,9 @@ class Listing extends Component
         if ($this->urut !== '') {
             $q['urut'] = $this->urut;
         }
+        if ($this->q !== '') {
+            $q['q'] = $this->q;
+        }
         // Nama query = nama properti (alias #[Url]).
         $q = array_combine(array_map(fn ($k) => self::PROPS[$k] ?? $k, array_keys($q)), array_values($q));
         $this->sheet = false;
@@ -326,8 +376,12 @@ class Listing extends Component
             $raw += array_filter(['kategori' => $this->kategori, 'area' => $this->area]);
         }
         $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $cat ?? '');
+        $draftQuery = Filters::normalize(Filters::defs($this->type, $cat), $this->draft);
+        if ($this->q !== '') {
+            $draftQuery['q'] = $this->q;
+        }
         $sheetCount = $this->sheet
-            ? Pages::countFor($this->type, $cat, $this->draftArea, Filters::normalize(Filters::defs($this->type, $cat), $this->draft))
+            ? Pages::countFor($this->type, $cat, $this->draftArea, $draftQuery)
             : null;
 
         return view('livewire.listing', ['p' => $p, 'props' => self::PROPS, 'sheetCount' => $sheetCount]);

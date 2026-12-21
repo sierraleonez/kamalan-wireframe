@@ -188,10 +188,24 @@ final class Present
 
     public static function listingPath(string $type, string $cat, ?string $area = null, array $q = []): string
     {
+        return self::path('/'.$type.'/'.$cat.($area ? '/'.$area : ''), $q);
+    }
+
+    /**
+     * Alamat dengan query string. Nilai kosong/null dibuang. Pencarian (q) selalu ditulis
+     * terakhir supaya tautan stabil (mis. ?kategori=venue&q=…).
+     */
+    private static function path(string $base, array $q): string
+    {
         $q = array_filter($q, fn ($v) => $v !== null && $v !== '');
+        if (isset($q['q'])) {
+            $search = $q['q'];
+            unset($q['q']);
+            $q['q'] = $search;
+        }
         $qs = http_build_query($q, '', '&', PHP_QUERY_RFC3986);
 
-        return '/'.$type.'/'.$cat.($area ? '/'.$area : '').($qs !== '' ? '?'.$qs : '');
+        return $base.($qs !== '' ? '?'.$qs : '');
     }
 
     /**
@@ -203,10 +217,9 @@ final class Present
      */
     public static function allVendorsPath(string $type, array $q = [], ?string $anchor = null): string
     {
-        $q = array_filter($q, fn ($v) => $v !== null && $v !== '');
-        $qs = http_build_query($q, '', '&', PHP_QUERY_RFC3986);
+        $path = self::path('/'.$type.'/vendor', $q);
 
-        return '/'.$type.'/vendor'.($qs !== '' ? '?'.$qs : '').($anchor && $qs !== '' ? '#'.$anchor : '');
+        return $path.(str_contains($path, '?') && $anchor ? '#'.$anchor : '');
     }
 
     /* ---------- WhatsApp ---------- */

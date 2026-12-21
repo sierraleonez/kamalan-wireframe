@@ -97,6 +97,12 @@ p{margin:0 0 16px;color:var(--text-2);font-weight:400}
 .page-branch .sec{padding-block:0;margin-block:clamp(24px,3.2vw,40px)}
 .page-branch .branch-head{padding-bottom:0}
 .page-branch .sec-head{margin-bottom:20px}
+/* Pencarian di hero halaman jenis acara: input + tombol Cari, satu baris; target sentuh 44px. */
+.hsearch{display:flex;gap:8px;margin:18px 0 0;max-width:560px}
+.hsearch input{flex:1;min-width:0;height:46px;padding:0 18px;border:1px solid var(--line);border-radius:100px;background:var(--surface);color:var(--text);font:inherit;font-size:15px}
+.hsearch input::placeholder{color:var(--text-3)}
+.hsearch input:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+.hsearch .btn{flex:0 0 auto;min-height:46px;padding:0 22px;font-size:15px}
 .page-branch footer{margin-top:0}
 
 /* Tab "Vendor pilihan" di halaman jenis acara: deretan pil yang bisa digeser ke samping di HP. */
@@ -570,6 +576,11 @@ details.faq p{padding:0 0 16px;font-size:15px;max-width:60ch}
 :root:not([data-theme="light"]) .achip{@media (prefers-color-scheme: dark){background:var(--sky);border-color:var(--sky);color:var(--navy)}}
 .rline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 0 18px;font-size:14px;color:var(--text-2)}
 .rline b{font-family:var(--serif);font-weight:400;font-size:19px;color:var(--text)}
+/* Pencarian aktif di baris jumlah: "Hasil untuk '…' · ✕". */
+.rline .snote{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(52vw,420px);vertical-align:bottom}
+.rline .sx{display:inline-grid;place-items:center;width:22px;height:22px;margin-left:2px;padding:0;border:1px solid var(--line);border-radius:50%;background:transparent;color:var(--text-2);font-size:11px;line-height:1;cursor:pointer;vertical-align:middle}
+.rline .sx:hover{border-color:var(--text-3);color:var(--text)}
+.rline .sx:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
 .rline select{border:1px solid var(--line);border-radius:100px;background:var(--surface);padding:8px 14px;font-size:13.5px}
 .more-btn{margin:26px auto 0;display:flex}
 .mfbar{display:none}

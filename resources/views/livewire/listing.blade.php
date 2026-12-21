@@ -57,7 +57,7 @@
   @endif
 
   <div class="rline">
-    <span><b>{{ $p['total'] }}</b> {{ $p['catNoun'] }}</span>
+    <span class="rcount"><b>{{ $p['total'] }}</b> {{ $p['catNoun'] }}@if ($p['search'] !== '')<span class="snote"> · Hasil untuk '{{ $p['search'] }}' <button type="button" class="sx" wire:click="clearSearch" aria-label="Hapus pencarian {{ $p['search'] }}">✕</button></span>@endif</span>
     <label class="sortwrap">Urutkan <select wire:model.live="urut">
       @foreach ($p['sorts'] as $s)<option value="{{ $s['value'] === 'editor' ? '' : $s['value'] }}">{{ $s['label'] }}</option>@endforeach
     </select></label>
