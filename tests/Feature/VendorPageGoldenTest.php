@@ -39,10 +39,13 @@ class VendorPageGoldenTest extends TestCase
 
         foreach ($pages as $path) {
             // Token CSRF berbeda di setiap sesi; hash nama file build berubah setiap CSS/JS diubah.
+            // Blok pencarian header (card #16) — <noscript>, template JSON #gs-tpl, dan skrip fallback tanpa
+            // JS — adalah tambahan yang disengaja setelah rekaman; markup halaman vendor sendiri harus
+            // tetap byte-identik.
             $html = preg_replace(
                 ['/"csrf":"[^"]+"/', '/(name="(?:_token|csrf-token)" (?:value|content)=")[^"]+/', '#(/build/assets/[a-z]+)-[A-Za-z0-9_-]+\.(css|js)#'],
                 ['"csrf":""', '$1', '$1.$2'],
-                $this->get($path)->assertOk()->getContent(),
+                preg_replace('#\s*<noscript data-gs-noscript>.*?</noscript>\s*<script type="application/json" id="gs-tpl">.*?</script>\s*<script>if \(!window\.Alpine\).*?</script>#s', '', $this->get($path)->assertOk()->getContent()),
             );
             $file = $dir.'/'.trim(str_replace('/', '__', $path), '_').'.html';
             if (getenv('GOLDEN_WRITE')) {

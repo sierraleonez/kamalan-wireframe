@@ -378,6 +378,20 @@ class Listing extends Component
     }
 
     /**
+     * Lepas SATU area dari daftar terpilih (chip "Jakarta Selatan ✕" saat dua area aktif): area
+     * lain, filter lain, urutan & q tetap. Melepas area terakhir = daftar tanpa area (sama dengan
+     * remove('area')). Alamat selalu ditulis ulang ke bentuk kanonis tujuan lewat setAreas().
+     */
+    public function removeArea(string $slug): void
+    {
+        $areas = $this->areas();
+        if (! in_array($slug, $areas, true)) {
+            return;
+        }
+        $this->setAreas(array_values(array_diff($areas, [$slug])));
+    }
+
+    /**
      * Apakah halaman ini perlu alamat baru (navigasi) saat filter berubah? Halaman semua vendor
      * selalu (satu alamat, query string); halaman kategori hanya bila beberapa area terpilih
      * (bentuk /{type}/{cat}?area=a,b) atau halaman pendarat sedang menampilkan area lain di

@@ -282,9 +282,15 @@ class SearchTest extends TestCase
         // Chip area: hapus area = daftar biasa tanpa area, tetap dengan q (bukan /…?area=…).
         $chip = collect($p['chips'])->firstWhere('key', 'area');
         $this->assertSame('/wedding/venue?q=kebayoran', $chip['href']);
-        // Chip area di /{type}/{cat}?area=a,b: lepas area = daftar biasa, q tetap terakhir.
+        // Chip area di /{type}/{cat}?area=a,b: satu chip per area; lepas satu area = area lain
+        // tetap, q tetap terakhir. Lepas area terakhir = daftar biasa dengan q.
         $multi = Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan,depok', 'q' => 'kebayoran']);
-        $this->assertSame('/wedding/venue?q=kebayoran', collect($multi['chips'])->firstWhere('key', 'area')['href']);
+        $areaChips = array_values(array_filter($multi['chips'], fn ($c) => $c['key'] === 'area'));
+        $this->assertSame(['Jakarta Selatan', 'Depok'], array_column($areaChips, 'label'));
+        $this->assertSame('/wedding/venue?area=depok&q=kebayoran', $areaChips[0]['href']);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan&q=kebayoran', $areaChips[1]['href']);
+        $last = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['q' => 'kebayoran']);
+        $this->assertSame('/wedding/venue?q=kebayoran', collect($last['chips'])->firstWhere('key', 'area')['href']);
         // Tautan area terdekat membawa q dan jumlahnya mengikuti pencarian.
         $side = collect($p['sideLinks'])->firstWhere('title', 'Area terdekat');
         if ($side) {

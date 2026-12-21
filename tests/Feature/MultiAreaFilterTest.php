@@ -82,11 +82,17 @@ class MultiAreaFilterTest extends TestCase
         $this->assertStringContainsString('Jakarta Selatan & Depok', $p['h1']);
         // Tautan internal berbentuk query (bukan pendarat area pertama).
         $this->assertSame('/wedding/venue?area=jakarta-selatan,depok', $p['basePath']);
-        // Chip area melepas semua area; chip filter lain mempertahankan area.
+        // Chip area: SATU chip per area terpilih ("Jakarta Selatan ✕", "Depok ✕"), bukan satu
+        // chip gabungan "Jakarta Selatan & Depok". Melepas satu chip = alamat tanpa area itu saja
+        // (area lain, filter lain & q tetap); melepas area terakhir = daftar biasa.
         $labels = array_column($p['chips'], 'label');
-        $this->assertContains('Jakarta Selatan & Depok', $labels);
+        $this->assertSame(['Jakarta Selatan', 'Depok'], $labels);
+        $this->assertSame(['jakarta-selatan', 'depok'], array_column($p['chips'], 'area'));
+        $this->assertSame(['area', 'area'], array_column($p['chips'], 'key'));
+        $this->assertNotContains('Jakarta Selatan & Depok', $labels);
+        $this->assertSame('/wedding/venue?area=depok', $p['chips'][0]['href']);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan', $p['chips'][1]['href']);
         $this->assertSame('/wedding/venue', $p['share']['url'] === url('/wedding/venue') ? '/wedding/venue' : $p['share']['url']);
-        $this->assertSame('/wedding/venue', $p['chips'][0]['href']);
         $this->assertSame('Venue pernikahan di Jakarta Selatan & Depok', $p['title']);
         $this->assertSame(url('/wedding/venue'), $p['share']['url']);
 
@@ -126,21 +132,26 @@ class MultiAreaFilterTest extends TestCase
         $this->assertSame(['jakarta-selatan', 'depok'], array_values($on));
         // Tautan internal selalu ke bentuk query.
         $this->assertSame('/wedding/venue?area=jakarta-selatan,depok', $p['basePath']);
-        $this->assertSame('/wedding/venue', $p['chips'][0]['href']);
+        // Chip per area: melepas "Jakarta Selatan" = ?area=depok, melepas "Depok" = ?area=jakarta-selatan.
+        $this->assertSame(['Jakarta Selatan', 'Depok'], array_column($p['chips'], 'label'));
+        $this->assertSame('/wedding/venue?area=depok', $p['chips'][0]['href']);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan', $p['chips'][1]['href']);
 
         // Halaman pendarat dengan area yang dikenal di ?area= saja (tanpa melompat) menjawab di alamatnya.
         $res = $this->get('/wedding/venue/jakarta-selatan?area=depok')->assertOk()->getContent();
         $this->assertStringContainsString('Venue pernikahan di Jakarta Selatan', $res);
         $this->assertStringContainsString('Jakarta Selatan &amp; Depok', $res);
         $this->assertStringNotContainsString('Venue pernikahan di Depok', $res);
-        // Chip area di halaman pendarat (sedang menampilkan dua area): melepas area = daftar biasa;
-        // dari pendarat satu area saja, chip area tidak muncul.
-        $this->assertSame('/wedding/venue', $p['chips'][0]['href']);
+        // Chip area di halaman pendarat + ?area= (alamat query, tautan internal berbentuk query):
+        // satu chip per area; melepas satu area menyisakan area lain di ?area=, bukan menghapus
+        // dua-duanya.
+        $this->assertSame(['Jakarta Selatan', 'Depok'], array_column($p['chips'], 'label'));
+        $this->assertSame('/wedding/venue?area=depok', $p['chips'][0]['href']);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan', $p['chips'][1]['href']);
         $list = Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan,depok']);
-        $this->assertSame('/wedding/venue', $list['chips'][0]['href']);
-        // Pendarat + ?area= area lain (satu area + satu area): tetap dua area → chip ke daftar biasa.
-        $p1 = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['area' => 'depok'], asQuery: true);
-        $this->assertSame('/wedding/venue', $p1['chips'][0]['href']);
+        $this->assertSame(['Jakarta Selatan', 'Depok'], array_column($list['chips'], 'label'));
+        $this->assertSame('/wedding/venue?area=depok', $list['chips'][0]['href']);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan', $list['chips'][1]['href']);
     }
 
     public function test_canonical_for_area_query_list_is_plain_category(): void
@@ -236,7 +247,10 @@ class MultiAreaFilterTest extends TestCase
         // Halaman kategori di semua vendor dengan beberapa area.
         $cat = Pages::listing('wedding', null, null, ['kategori' => 'catering', 'area' => 'jakarta-selatan,depok']);
         $this->assertSame(count($this->slugs('wedding', 'catering', ['jakarta-selatan', 'depok'])), $cat['total']);
-        $this->assertStringContainsString('area=jakarta-selatan,depok', $cat['chips'][0]['href'] === '/wedding/vendor?kategori=catering' || $cat['chips'][0]['label'] === 'Jakarta Selatan & Depok' ? 'area=jakarta-selatan,depok' : '');
+        // Chip per area di daftar semua vendor: melepas satu area menyisakan area lain + kategori.
+        $this->assertSame(['Jakarta Selatan', 'Depok'], array_column($cat['chips'], 'label'));
+        $this->assertSame('/wedding/vendor?area=depok&kategori=catering', $cat['chips'][0]['href']);
+        $this->assertSame('/wedding/vendor?area=jakarta-selatan&kategori=catering', $cat['chips'][1]['href']);
         $catHtml = $this->get('/wedding/vendor?kategori=catering&area=jakarta-selatan,depok')->assertOk()->getContent();
         $this->assertStringContainsString('Catering pernikahan di Jakarta Selatan &amp; Depok', $catHtml);
         $this->assertStringContainsString('<link rel="canonical" href="'.url('/wedding/catering').'">', $catHtml);
@@ -278,9 +292,15 @@ class MultiAreaFilterTest extends TestCase
         $this->assertTrue($catering['quick'][3]['flag']);
         $this->assertCount(1, $catering['quick'][3]['options']);
 
-        // Dua area aktif → label chip "2 area".
+        // Dua area aktif → label chip = nama pendek tiap area dipisah " + ", bukan "2 area"
+        // (pengunjung di HP langsung melihat area mana yang aktif).
         $two = Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan,depok']);
-        $this->assertSame('2 area', $two['quick'][0]['activeLabel']);
+        $this->assertSame('Jaksel + Depok', $two['quick'][0]['activeLabel']);
+        $one = Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan']);
+        $this->assertSame('Jaksel', $one['quick'][0]['activeLabel']);
+        $none = Pages::listing('wedding', 'venue', null, []);
+        $this->assertSame('Area', $none['quick'][0]['activeLabel']);
+        $this->assertFalse($none['quick'][0]['active']);
 
         // Chip HP dirender di bar sticky khusus <1024px.
         $html = $this->get('/wedding/catering')->assertOk()->getContent();
@@ -541,6 +561,136 @@ class MultiAreaFilterTest extends TestCase
         $c->call('pickOpt', 'halal', '1');
         $this->assertSame('', $c->get('halal'));
 
+    }
+
+    public function test_two_areas_render_one_active_chip_per_area(): void
+    {
+        // PM (desktop-1280-q-two-areas.png): dua area tercentang dulu satu chip gabungan
+        // "Jakarta Selatan & Tangerang ✕". Sekarang satu chip per area: "Jakarta Selatan ✕" dan
+        // "Tangerang ✕"; melepas satu chip menyisakan area lain + q + filter lain.
+        $html = preg_replace('/<!--.*?-->/s', '', $this->get('/wedding/venue?area=jakarta-selatan,tangerang&q=garden')->assertOk()->getContent());
+        $this->assertStringNotContainsString('Jakarta Selatan &amp; Tangerang <i', $html);
+        preg_match('#<div class="achips"[^>]*>(.*?)</div>#s', $html, $m);
+        $this->assertNotEmpty($m[1] ?? '', 'bar chip filter aktif ada');
+        preg_match_all('#<a class="achip chip-x" href="([^"]+)" wire:navigate>([^<]+?) <i aria-hidden="true">✕</i>#', $m[1], $chips, PREG_SET_ORDER);
+        $this->assertCount(2, $chips, 'satu chip per area: '.$m[1]);
+        $this->assertSame('Jakarta Selatan', trim($chips[0][2]));
+        $this->assertSame('Tangerang', trim($chips[1][2]));
+        $this->assertSame('/wedding/venue?area=tangerang&amp;q=garden', $chips[0][1]);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan&amp;q=garden', $chips[1][1]);
+        $this->assertStringNotContainsString('Jakarta Selatan &amp; Tangerang', $m[1]);
+
+        // Ikuti tautan chip pertama (lepas Jakarta Selatan): Tangerang + q tetap, hanya 1 area.
+        // (Demo catalog: "garden" tidak ada di demo — total 0; cukup pastikan area + q + chip tetap.)
+        $after = preg_replace('/<!--.*?-->/s', '', $this->get('/wedding/venue?area=tangerang&q=garden')->assertOk()->getContent());
+        $p = Pages::listing('wedding', 'venue', null, ['area' => 'tangerang', 'q' => 'garden']);
+        $this->assertSame(['tangerang'], $p['areas']);
+        $this->assertSame(['Tangerang'], array_column($p['chips'], 'label'));
+        $this->assertSame('/wedding/venue?q=garden', $p['chips'][0]['href']);
+        $this->assertStringContainsString('Tangerang', $after);
+        $this->assertStringContainsString('<b>'.$p['total'].'</b> venue', $after);
+        $this->assertStringContainsString("Hasil untuk 'garden'", $after);
+        $this->assertStringContainsString('value="garden"', $after);
+
+        // Dengan filter lain juga: melepas satu area mempertahankan filter lain, urutan & q
+        // terakhir. garden + tipe=outdoor ada di kedua area (2 hasil).
+        $q = ['area' => 'jakarta-selatan,tangerang', 'tipe' => 'outdoor', 'q' => 'garden'];
+        $p = Pages::listing('wedding', 'venue', null, $q);
+        $chips = array_values(array_filter($p['chips'], fn ($c) => $c['key'] === 'area'));
+        $this->assertSame(['Jakarta Selatan', 'Tangerang'], array_column($chips, 'label'));
+        $this->assertSame('/wedding/venue?area=tangerang&tipe=outdoor&q=garden', $chips[0]['href']);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan&tipe=outdoor&q=garden', $chips[1]['href']);
+        $this->assertSame(['tipe'], array_values(array_diff(array_column($p['chips'], 'key'), ['area'])));
+        // Tautan chip bisa langsung dimuat (200) dan hasilnya sesuai Pages.
+        $one = $this->get($chips[1]['href'])->assertOk()->getContent();
+        $expect = Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan', 'tipe' => 'outdoor', 'q' => 'garden']);
+        $this->assertStringContainsString('<b>'.$expect['total'].'</b> venue', $one);
+        $this->assertStringContainsString('Outdoor', $one);
+
+        // Lepas area terakhir (satu area tersisa → chip → daftar tanpa area, q & filter tetap).
+        $one_area = Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan', 'tipe' => 'outdoor', 'q' => 'garden']);
+        $this->assertSame('/wedding/venue?tipe=outdoor&q=garden', collect($one_area['chips'])->firstWhere('key', 'area')['href']);
+        $this->assertStringContainsString('<b>'.Pages::listing('wedding', 'venue', null, ['tipe' => 'outdoor', 'q' => 'garden'])['total'].'</b> venue', $this->get('/wedding/venue?tipe=outdoor&q=garden')->assertOk()->getContent());
+
+        // Halaman semua vendor (/wedding/vendor): chip per area juga, kategori & q tetap.
+        $all = Pages::listing('wedding', null, null, ['kategori' => 'venue', 'area' => 'jakarta-selatan,tangerang', 'q' => 'garden']);
+        $ac = array_values(array_filter($all['chips'], fn ($c) => $c['key'] === 'area'));
+        $this->assertSame(['Jakarta Selatan', 'Tangerang'], array_column($ac, 'label'));
+        $this->assertSame('/wedding/vendor?area=tangerang&kategori=venue&q=garden', $ac[0]['href']);
+        $this->assertSame('/wedding/vendor?area=jakarta-selatan&kategori=venue&q=garden', $ac[1]['href']);
+
+        // Halaman pendarat area + ?area=lain: alamat selalu ?area=…, jadi chip kembali ke bentuk
+        // ?area= (bukan pendarat area lain), sama dengan tautan area di sidebar; melepas area
+        // terakhir = pendarat tanpa area.
+        $land = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['area' => 'tangerang'], asQuery: true);
+        $lc = array_values(array_filter($land['chips'], fn ($c) => $c['key'] === 'area'));
+        $this->assertSame(['Jakarta Selatan', 'Tangerang'], array_column($lc, 'label'));
+        $this->assertSame('/wedding/venue?area=tangerang', $lc[0]['href']);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan', $lc[1]['href']);
+        $this->assertSame('/wedding/venue', Pages::listing('wedding', 'venue', null, ['area' => 'tangerang'])['chips'][0]['href']);
+    }
+
+    public function test_livewire_remove_area_removes_only_that_area(): void
+    {
+        // Chip ✕ per area lewat Livewire (removeArea): dua area → satu area; area lain, filter,
+        // urutan & q di URL tetap (q terakhir). Area terakhir → daftar tanpa area (remove('area')).
+        $t = Livewire::withQueryParams(['area' => 'jakarta-selatan,tangerang', 'tipe' => 'outdoor', 'q' => 'garden'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue']);
+        $t->call('removeArea', 'jakarta-selatan');
+        // Satu area tersisa di halaman kategori = alamat pendaratnya (sama dengan tautan area di sidebar).
+        $this->assertSame('/wedding/venue/tangerang?tipe=outdoor&q=garden', $t->effects['redirect']);
+        $t->call('removeArea', 'tangerang');
+        $this->assertSame('/wedding/venue?tipe=outdoor&q=garden', $t->effects['redirect']);
+        // Area yang tidak terpilih tidak mengubah apa pun.
+        $t2 = Livewire::withQueryParams(['area' => 'jakarta-selatan,tangerang', 'q' => 'garden'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue']);
+        $t2->call('removeArea', 'depok');
+        $this->assertArrayNotHasKey('redirect', $t2->effects);
+        $this->assertSame('jakarta-selatan,tangerang', $t2->get('areaSel'));
+        // Dengan urutan: lepas satu area mempertahankan urut.
+        $t3 = Livewire::withQueryParams(['area' => 'jakarta-selatan,tangerang', 'urut' => 'harga'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue']);
+        $t3->call('removeArea', 'tangerang');
+        $this->assertSame('/wedding/venue/jakarta-selatan?urut=harga', $t3->effects['redirect']);
+        // Semua vendor: kategori ikut, area terakhir dilepas → kategori saja.
+        $a = Livewire::withQueryParams(['area' => 'jakarta-selatan,tangerang', 'kategori' => 'venue'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => '']);
+        $a->call('removeArea', 'jakarta-selatan');
+        $this->assertSame('/wedding/vendor?area=tangerang&kategori=venue', $a->effects['redirect']);
+        $a2 = Livewire::withQueryParams(['area' => 'jakarta-selatan', 'kategori' => 'venue'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => '']);
+        $a2->call('removeArea', 'jakarta-selatan');
+        $this->assertSame('/wedding/vendor?kategori=venue', $a2->effects['redirect']);
+        // Pendarat area Jakarta Selatan + ?area=tangerang: lepas tangerang → pendarat Jakarta
+        // Selatan; lepas jakarta-selatan → satu area tersisa = alamat pendarat area itu (sama
+        // dengan setAreas/toggleArea; pendarat Jakarta Selatan dengan ?area=tangerang tetap
+        // menjawab area tangerang di alamatnya sendiri bila dimuat langsung).
+        $l = Livewire::withQueryParams(['area' => 'tangerang'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan']);
+        $l->call('removeArea', 'tangerang');
+        $this->assertSame('/wedding/venue/jakarta-selatan', $l->effects['redirect']);
+        $l2 = Livewire::withQueryParams(['area' => 'tangerang'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan']);
+        $l2->call('removeArea', 'jakarta-selatan');
+        $this->assertSame('/wedding/venue/tangerang', $l2->effects['redirect']);
+        $this->assertSame(['tangerang'], Pages::listing('wedding', 'venue', 'tangerang', [])['areas'], 'pendarat tangerang = satu area');
+
+        // HTML komponen Livewire (re-render setelah aksi): dua chip area terpisah, tanpa chip gabungan.
+        $html = preg_replace('/<!--.*?-->/s', '', Livewire::withQueryParams(['area' => 'jakarta-selatan,tangerang', 'q' => 'garden'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])->html());
+        preg_match('#<div class="achips"[^>]*>(.*?)</div>#s', $html, $m);
+        preg_match_all('#<a class="achip chip-x" href="([^"]+)" wire:navigate>([^<]+?) <i#', $m[1] ?? '', $found, PREG_SET_ORDER);
+        $this->assertCount(2, $found);
+        $this->assertSame(['Jakarta Selatan', 'Tangerang'], array_map(fn ($c) => trim($c[2]), $found));
+        $this->assertStringNotContainsString('Jakarta Selatan &amp; Tangerang', $m[1] ?? '', 'bar chip tidak memuat chip gabungan (h1 & judul tetap "… & …")');
+        $this->assertStringContainsString('Venue pernikahan di Jakarta Selatan &amp; Tangerang', $html);
+        // Chip HP (label chip cepat Area) menyebut area aktif, bukan "2 area".
+        $this->assertMatchesRegularExpression('#class="qchip on"[^>]*>\s*<span>Jaksel \+ Tangerang</span>#', $html);
+        // Tombol Filter HP menghitung chip per area (bukan satu "area"): 2 area + 1 tipe (Outdoor) = 3.
+        $html3 = $this->get('/wedding/venue?area=jakarta-selatan,tangerang&tipe=outdoor')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<button type="button" class="mfilter"[^>]*>Filter · 3</button>#s', $html3);
+        $this->assertSame(2, Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan,tangerang'])['activeCount']);
+        $this->assertSame(1, Pages::listing('wedding', 'venue', null, ['tipe' => 'outdoor'])['activeCount']);
+        $this->assertSame(0, Pages::listing('wedding', 'venue', null, ['q' => 'kebayoran'])['activeCount'], 'q bukan filter: tidak dihitung di tombol Filter');
+        $this->assertSame(0, Pages::listing('wedding', 'venue', null, [])['activeCount']);
     }
 
     public function test_livewire_sheet_area_draft_and_apply(): void

@@ -1,5 +1,8 @@
 // Livewire (dengan Alpine) di-bundle manual lewat Vite.
 import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.esm';
+// Pencarian global didaftarkan saat Alpine mulai (alpine:init) — dengan cara yang sama seperti yang
+// diharapkan Livewire; didaftarkan sebelum Livewire.start juga boleh, ini hanya lebih aman.
+
 
 function read(key, fallback) {
     try {
@@ -613,6 +616,532 @@ window.addEventListener('livewire:navigate', (e) => {
     if (window.__hardNav) return;
     window.__hardNav = true;
     window.location.assign(u.href);
+});
+
+// Pencarian global di header (card #16, P3b): input di nav (desktop), tombol kaca pembesar
+// (HP <1024px, layar penuh dengan panah kembali), panel hasil di bawahnya. Pencocokan ada di
+// server: GET /cari?q=&type= (App\Catalog\GlobalSearch, memakai Search #15). Label hasil dirender
+// dengan x-text / atribut :href/:id dari server (tidak pernah x-html dari data), jadi tidak bisa
+// jadi HTML/script. Pencarian terakhir disimpan di localStorage perangkat ini saja (maks. 5).
+// Pencarian global di header (card #16, P3b): markup panel datang dari partial nav-search (dirender
+// server di <script type="application/json" id="gs-tpl">), dipasang ke .nav-right sebelum Alpine
+// mulai. Halaman tanpa komponen ini (Segera hadir / pengunjung) tidak punya #gs-tpl.
+(function mountGlobalSearch() {
+    const tpl = document.getElementById('gs-tpl');
+    const nav = document.querySelector('.nav-right');
+    if (!tpl || !nav || nav.querySelector('[data-gs]')) return;
+    let html;
+    try { html = JSON.parse(tpl.textContent); } catch (e) { return; }
+    tpl.remove();
+    nav.insertAdjacentHTML('afterbegin', html);
+})();
+
+document.addEventListener('alpine:init', () => {
+Alpine.data('globalSearch', () => ({
+    cfg: {},
+    phone: false,
+    open: false,
+    q: '',
+    type: '',
+    data: null,
+    loading: false,
+    failed: false,
+    hidden: false,
+    active: -1,
+    recent: [],
+    timer: null,
+    seq: 0,
+    icons: {
+        cat: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+        vendor: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10 5.5 5h13L20 10v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 10a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 6 0 2.5 2.5 0 0 0 5 0"/></svg>',
+        bundle: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>',
+    },
+    init() {
+        // Props panel ada di atribut data-cfg elemen root (dihapus setelah dibaca supaya tidak dobel di DOM).
+        const raw = this.$el.getAttribute('data-cfg');
+        if (raw) { try { this.cfg = JSON.parse(raw); } catch (e) { this.cfg = {}; } this.$el.removeAttribute('data-cfg'); }
+        // Atribut tanpa-JS (data-gs="noscript" + onclick pada tombol) dilepas setelah Alpine mengambil alih —
+        // onclick akan membalik tombol kembali ke form GET kalau dibiarkan.
+        this.$el.setAttribute('data-gs', 'on');
+        this.recent = this.loadRecent();
+        // Indeks tab (fokus keyboard) untuk baris sebelum mengetik: pencarian terakhir lalu kata populer.
+        // -1 = tidak ada yang ditandai.
+        this.clearIdx = -1;
+        this.recentIdx = -1;
+        this.termIdx = (this.cfg.popular || []).map((_, i) => i);
+        this._onKey = (e) => this.onDocKey(e);
+        document.addEventListener('keydown', this._onKey);
+        // Perangkap fokus layar penuh HP: elemen yang difokuskan di luar panel (mis. Tab dari input saat
+        // baris hasil berubah) dikembalikan ke elemen pertama di dalam panel.
+        this._onFocusIn = (e) => {
+            if (!this.phone || !this.open || !e.target) return;
+            const t = e.target;
+            const pop = this.$el.querySelector('.gs-pop');
+            if (pop && pop.contains(t)) return;
+            const f = this.focusables();
+            if (!f.length) return;
+            // Fokus di luar panel saat layar penuh HP terbuka → tarik kembali ke input cari.
+            const inp = f.find((x) => x.matches && x.matches('[data-gs-input]'));
+            (inp || f[0]).focus();
+        };
+        // Fokus ke tombol pemicu (mousedown sebelum @click, atau Tab ke tombol) saat layar penuh HP terbuka:
+        // fokus harus berada di input cari, bukan di tombol (yang tersembunyi di balik overlay).
+        this._onTriggerFocus = (e) => {
+            if (!e.target || !e.target.matches || !e.target.matches('[data-gs-open]')) return;
+            if (this.phone && this.open) { const inp = this.activeInput(); if (inp) inp.focus(); return; }
+            // Fokus datang sebelum @click (mousedown): tunda sampai klik membuka layar penuh, lalu pindah ke input.
+            setTimeout(() => {
+                if (!this.phone || !this.open) return;
+                if (document.activeElement === e.target || !this.$el.querySelector('.gs-pop')?.contains(document.activeElement)) {
+                    const inp = this.activeInput();
+                    if (inp) inp.focus();
+                }
+            }, 0);
+        };
+        this.$el.addEventListener('focusin', this._onTriggerFocus);
+        document.addEventListener('focusin', this._onFocusIn, true);
+        // Klik di luar panel desktop menutupnya. Sengaja di-pasang di dokumen (bukan @click.outside Alpine):
+        // klik pada kolom cari (= pemicu panel) tidak dihitung "di luar" sehingga panel tidak tertutup lalu dibuka lagi.
+        this._onDocClick = (e) => {
+            if (!this.open || this.phone || this.desktop === false) return;
+            const t = e.target;
+            if (!t || !t.closest) return;
+            if (t.closest('[data-gs-pop]') || t.closest('[data-gs]') || t.closest('[data-gs-open]')) return;
+            this.closePop();
+        };
+        document.addEventListener('click', this._onDocClick, true);
+        this._mq = window.matchMedia('(min-width: 1024px)');
+        this._mqHandler = () => this.onBreakpoint();
+        if (this._mq.addEventListener) this._mq.addEventListener('change', this._mqHandler);
+    },
+    destroy() {
+        document.removeEventListener('keydown', this._onKey);
+        document.removeEventListener('focusin', this._onFocusIn, true);
+        document.removeEventListener('click', this._onDocClick, true);
+        this.$el.removeEventListener('mousedown', this._onDown, true);
+        this.$el.removeEventListener('focusin', this._onTriggerFocus);
+        document.removeEventListener('mouseup', this._onUp, true);
+        if (this._mq && this._mq.removeEventListener) this._mq.removeEventListener('change', this._mqHandler);
+        clearTimeout(this.timer);
+    },
+    get desktop() {
+        return this._mq ? this._mq.matches : window.innerWidth >= 1024;
+    },
+    get trimmed() {
+        return String(this.q || '').replace(/\s+/g, ' ').trim();
+    },
+    get scopedType() {
+        return this.type || (this.data && this.data.seeAll ? this.data.seeAll.type : '');
+    },
+    get scopedName() {
+        const t = this.scopedType;
+        const hit = this.cfg.types.find((x) => x.slug === t);
+        return hit ? hit.name : (this.data && this.data.seeAll ? this.data.seeAll.name : 'semua acara');
+    },
+
+    /* ---------- buka / tutup ---------- */
+    openPhone(evt) {
+        if (this.open) return;
+        // Tombol pemicu = currentTarget (klik); cadangan untuk pemanggil tanpa event = tombol di DOM.
+        this._ret = (evt && evt.currentTarget && evt.currentTarget.matches && evt.currentTarget.matches('[data-gs-open]') && evt.currentTarget) || document.activeElement || this.$el.querySelector('[data-gs-open]');
+        if (this._ret === document.body || this._ret === document.documentElement) this._ret = this.$el.querySelector('[data-gs-open]');
+        this.phone = true;
+        this.open = true;
+        this.hidden = false;
+        this.failed = false;
+        this.recent = this.loadRecent();
+        document.documentElement.classList.add('gs-open');
+        // Panel (x-show) baru tampil setelah animasi frame berikutnya; fokus ke input HP ditunda sampai
+        // panel benar-benar terlihat (bukan sekadar microtask $nextTick).
+        let tries = 0;
+        const focusInput = () => {
+            // Selalu ambil elemen dari dokumen: $el milik instance ini bisa saja node lepas (instance ganda
+            // bila Livewire/Alpine memindahkan komponen saat init).
+            const root = document.querySelector('[data-gs]') || this.$el;
+            if (!this.phone || !this.open || !root.isConnected) return;
+            const pop = root.querySelector('.gs-pop');
+            const inp = root.querySelector('#gs-qp');
+            if (pop && pop.getClientRects().length > 0 && inp) { inp.focus(); this.syncAria(); return; }
+            if (++tries <= 20) setTimeout(focusInput, 16);
+        };
+        focusInput();
+    },
+    openPop() {
+        if (this.open || this.phone) return;
+        this._ret = this.activeInput();
+        this.open = true;
+        if (this.trimmed !== '') this.run();
+        this.syncAria();
+    },
+    // Fokus masuk ke mana pun di dalam komponen (kolom cari, chip, tombol) membuka panel.
+    onFocusIn(e) {
+        if (this.open || this.phone) {
+            // Fokus masuk ke elemen di dalam komponen saat sedang terbuka (mis. setelah klik tombol di layar
+            // penuh HP): jangan pernah membuka panel desktop di atasnya.
+            return;
+        }
+        const t = e.target;
+        // Kolom cari punya @focus sendiri; tombol kaca pembesar membuka lewat @click (bukan fokus);
+        // segala hal di dalam panel tidak boleh memicu openPop.
+        if (t && t.matches && (t.matches('[data-gs-input]') || t.matches('[data-gs-open]'))) return;
+        if (t && t.closest && t.closest('[data-gs-pop]')) return;
+        this.openPop();
+    },
+    closePop() {
+        if (!this.open) return;
+        this.open = false;
+        this.phone = false;
+        document.documentElement.classList.remove('gs-open');
+        // Panel ditutup (Esc / klik di luar): sorotan panah direset & fokus kembali ke kolom cari desktop.
+        this.active = -1;
+        this.focusActive();
+        const inp = this.activeInput();
+        if (inp && document.activeElement !== inp && this.$el.contains(document.activeElement)) inp.focus();
+    },
+    closePhone() {
+        const ret = this._ret;
+        this.open = false;
+        this.phone = false;
+        document.documentElement.classList.remove('gs-open');
+        this.syncAria();
+        this.$nextTick(() => {
+            if (ret && typeof ret.focus === 'function' && document.contains(ret) && ret.getClientRects().length) ret.focus();
+            else { const b = this.$el.querySelector('[data-gs-open]'); if (b) b.focus(); }
+        });
+    },
+    onBreakpoint() {
+        // Rotasi layar / ubah ukuran: layar penuh HP hanya untuk <1024px.
+        if (this.desktop && this.phone) this.closePhone();
+    },
+    onEsc(e) {
+        if (!this.open) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.phone) { this.closePhone(); return; }
+        this.closePop();
+    },
+    onDocKey(e) {
+        // "/" memfokuskan kolom cari dari mana saja, kecuali saat pengunjung sedang mengetik di input.
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key !== '/') return;
+        // Hanya '/' polos (tanpa Shift); Shift+/ adalah '?' — tetap jadi karakter biasa.
+        if (e.shiftKey) return;
+        const t = e.target;
+        const tag = t && t.tagName ? t.tagName.toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return;
+        const inp = this.activeInput();
+        if (!inp) return;
+        e.preventDefault();
+        if (!this.open) {
+            if (this.phone === false && !this.desktop) this.openPhone();
+            else this.openPop();
+        }
+        inp.focus();
+        inp.select();
+    },
+    activeInput() {
+        return this.$el.querySelector(this.phone ? '#gs-qp' : '#gs-q');
+    },
+    syncAria() {
+        this.$nextTick(() => {
+            this.$el.querySelectorAll('[data-gs-input]').forEach((el) => {
+                if (!el.getClientRects().length) return;
+                el.setAttribute('aria-expanded', this.open ? 'true' : 'false');
+            });
+        });
+    },
+
+    /* ---------- ketik / ambil hasil ---------- */
+    onInput() {
+        if (!this.open) this.open = true;
+        clearTimeout(this.timer);
+        this.failed = false;
+        this.active = -1;
+        if (this.trimmed === '') {
+            this.seq++;
+            this.data = null;
+            this.loading = false;
+            this.hidden = false;
+            this.announce();
+            this.syncAria();
+            return;
+        }
+        this.loading = true;
+        this.timer = setTimeout(() => this.run(), 300);
+    },
+    async run() {
+        const q = this.trimmed;
+        if (q === '') return;
+        const seq = ++this.seq;
+        const url = '/cari?' + new URLSearchParams({ q, type: this.type }).toString();
+        try {
+            const res = await fetch(url, { headers: { Accept: 'application/json' } });
+            if (seq !== this.seq) return;
+            if (!res.ok) throw new Error(String(res.status));
+            const data = await res.json();
+            if (seq !== this.seq || this.trimmed !== q) return;
+            this.data = data;
+            this.hidden = !!data.hidden;
+            this.failed = false;
+            this.loading = false;
+            this.active = -1;
+            this.announce();
+        } catch (e) {
+            if (seq !== this.seq) return;
+            this.failed = true;
+            this.loading = false;
+            this.data = null;
+        }
+        this.syncAria();
+    },
+    setType(slug) {
+        if (this.type === slug) return;
+        this.type = slug;
+        this.active = -1;
+        if (this.trimmed !== '') {
+            clearTimeout(this.timer);
+            this.loading = true;
+            this.run();
+        }
+        const inp = this.activeInput();
+        if (inp) inp.focus();
+    },
+
+    /* ---------- daftar hasil datar (panah atas/bawah + aria-activedescendant) ----------
+       Satu larik berurutan untuk semua baris yang bisa dipilih; id elemennya:
+       - sebelum mengetik: gs-r{0..} (pencarian terakhir), gs-p{0..} (kata populer)
+       - hasil: gs-c{t}-r{i} (kategori & area), gs-v{i} (vendor), gs-b{i} (bundle), gs-all */
+    // Daftar blok datar untuk panah atas/bawah & Tab. Setiap baris punya `index` (urutan pilih) dan
+    // id elemen (aria-activedescendant). Hasil x-for dibangun ulang setiap `data` berubah, jadi
+    // barisnya objek biasa — tidak perlu reaksi Alpine tambahan.
+    get blocks() {
+        const d = this.data;
+        if (!d || d.q === '' || d.hidden) return [];
+        const out = [];
+        let n = 0;
+        const add = (kind, key, title, typeName, rows, extra = {}) => {
+            out.push(Object.assign({ kind, key, title, typeName, rows }, extra));
+        };
+        const index = (rows) => rows.map((r) => { r.index = n++; return r; });
+        // Urutan: Kategori & area (SATU blok, maks. 4 baris dari server — jenis acaranya tertulis
+        // di label baris), lalu Vendor, lalu Bundle. Penyaring jenis acara ada di chip (.gs-chips).
+        const color = ['sky', 'pink', 'lime', 'cream'];
+        d.groups.forEach((g) => {
+            if (!g.rows.length) return;
+            const key = 'grp-' + (g.type || 'all');
+            add('cat', key, 'Kategori & area', '',
+                index(g.rows.map((r, i) => ({ id: 'gs-' + key + '-r' + i, label: r.label, meta: r.meta + ' vendor', count: r.meta, href: r.href, color: color[i % 4] }))),
+                // href = "lihat semua" jenis acara dengan hasil terbanyak (sama seperti tautan Lihat semua di bawah);
+                // "+N lainnya" memakainya untuk membuka daftar lengkap. Tidak ikut `flat` (indeks keyboard).
+                { more: g.more, moreText: g.moreText || '', href: d.seeAll ? d.seeAll.href : '' });
+        });
+        if (d.vendors.length) {
+            add('vendor', 'vendors', 'Vendor', '',
+                index(d.vendors.map((v, i) => ({ id: 'gs-v' + i, label: v.name, meta: v.cat + ' · ' + v.area, href: v.href }))));
+        }
+        if (d.bundles.length) {
+            add('bundle', 'bundles', 'Bundle', '',
+                index(d.bundles.map((b, i) => ({ id: 'gs-b' + i, label: b.name, meta: b.meta, href: b.href }))));
+        }
+        return out;
+    },
+    get flat() {
+        return this.blocks.reduce((a, b) => a.concat(b.rows), []);
+    },
+    get seeAll() {
+        return this.data && this.data.seeAll ? this.data.seeAll : null;
+    },
+    get hasResults() {
+        return this.flat.length > 0;
+    },
+    get totalCount() {
+        return this.flat.length + (this.seeAll ? 1 : 0);
+    },
+    get activeId() {
+        if (this.trimmed === '' || !this.data) {
+            // Sebelum mengetik: baris = pencarian terakhir lalu kata populer; active langsung indeks baris
+            // (-1 = belum ada yang disorot).
+            return this.active < 0 ? null : (this.beforeIds()[this.active] || null);
+        }
+        if (this.active < 0) return null;
+        const items = this.flat;
+        if (this.active < items.length) return items[this.active].id;
+        if (this.active === items.length && this.seeAll) return 'gs-all';
+        return null;
+    },
+    beforeIds() {
+        const ids = this.recent.map((_, i) => 'gs-r' + i);
+        (this.cfg.popular || []).forEach((_, i) => ids.push('gs-p' + i));
+        return ids;
+    },
+    locate(id) {
+        return this.flat.find((x) => x.id === id) || null;
+    },
+
+    /* ---------- keyboard ---------- */
+
+    focusActive() {
+        this.$nextTick(() => {
+            const id = this.activeId;
+            const inp = this.activeInput();
+            // aria-activedescendant hanya untuk daftar hasil (#gs-list); sebelum mengetik cukup sorotan visual.
+            const results = this.trimmed !== '' && !!this.data;
+            if (inp) {
+                if (id && results) inp.setAttribute('aria-activedescendant', id);
+                else inp.removeAttribute('aria-activedescendant');
+            }
+            if (!id) return;
+            const el = document.getElementById(id);
+            if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+        });
+    },
+    onKey(e) {
+        if (e.isComposing) return;
+        const k = e.key;
+        if (k === 'ArrowDown' || k === 'ArrowUp') {
+            e.preventDefault();
+            if (!this.open) this.openPop();
+            const before = this.trimmed === '' || !this.data;
+            const n = before ? this.beforeIds().length : this.totalCount;
+            if (n === 0) return;
+            const cur = this.active;
+            if (cur >= n) this.active = -1; // aktif di Lihat semua (indeks n) → mulai ulang dari -1.
+            const cur2 = this.active;
+            // ↓/↑ berputar: sebelum mengetik, ↑ dari -1 → baris terakhir (kata populer terakhir);
+            // setelah ada hasil, -1 = belum ada sorotan → ↓ ke hasil pertama, ↑ ke Lihat semua (baris terakhir).
+            if (k === 'ArrowDown') this.active = cur2 < 0 ? 0 : (cur2 + 1 >= n ? 0 : cur2 + 1);
+            else if (before) this.active = cur2 < 0 ? n - 1 : (cur2 - 1 < 0 ? n - 1 : cur2 - 1);
+            else this.active = cur2 <= 0 ? n - 1 : cur2 - 1;
+            this.focusActive();
+            return;
+        }
+        if (k === 'Enter') {
+            e.preventDefault();
+            if (this.trimmed === '' || !this.data) {
+                const i = this.active;
+                if (i >= 0 && i < this.recent.length) { this.pickRecent(this.recent[i]); return; }
+                if (i >= this.recent.length && i < this.beforeIds().length) { this.pickRecent(this.cfg.popular[i - this.recent.length]); return; }
+                this.submit();
+                return;
+            }
+            // Enter membuka hasil yang disorot (Lihat semua = baris terakhir) — atau "Lihat semua" kalau belum ada yang disorot.
+            if (this.active === -1 && this.seeAll) { this.go(this.seeAll.href); return; }
+            const it = this.flat[this.active] || null;
+            if (it) { this.pickRow(it); return; }
+            if (this.active >= this.flat.length && this.seeAll && this.activeId === 'gs-all') { this.go(this.seeAll.href); return; }
+            this.submit();
+            return;
+        }
+        if (k === 'Tab' && this.phone) {
+            // Perangkap fokus layar penuh HP: Tab maju berputar dari elemen terakhir ke pertama, Shift+Tab sebaliknya.
+            // Urutan: panah kembali, kolom cari, [×], chip, baris hasil, lihat semua; elemen tersembunyi dilewati.
+            // Tab di dalam kolom cari (atau elemen mana pun di overlay) diarahkan ke elemen berikutnya di daftar
+            // — bukan ke urutan Tab dokumen — supaya fokus tidak pernah keluar walau daftar berubah.
+            const f = this.focusables();
+            if (f.length === 0) return;
+            e.preventDefault();
+            const cur = document.activeElement;
+            const i = f.indexOf(cur);
+            const next = i < 0 ? (e.shiftKey ? f.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + f.length) % f.length;
+            f[next].focus();
+        }
+    },
+    focusables() {
+        // Hanya elemen yang terlihat: x-show/x-cloak menandai display:none; baris hasil dipilih lewat data-index.
+        const out = [];
+        const add = (el) => { if (el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden') out.push(el); };
+        add(this.$el.querySelector('[data-gs-back]'));
+        add(this.activeInput());
+        const x = this.$el.querySelector(this.phone ? '#gs-qp ~ [data-gs-clear]' : '.nsearch-form [data-gs-clear]');
+        if (x && x.getClientRects().length > 0) add(x);
+        if (this.trimmed === '') {
+            this.$el.querySelectorAll('.gs-term, [data-recent]').forEach(add);
+            return out;
+        }
+        const f = this.flat;
+        f.forEach((r, i) => {
+            const el = document.getElementById(r.id);
+            add(el);
+            // di belakang "lihat semua" (setelah baris terakhir) ada di urutan terpisah
+            if (i === f.length - 1) add(document.getElementById('gs-all'));
+        });
+        return out;
+    },
+
+    /* ---------- navigasi / aksi ---------- */
+    submit() {
+        const q = this.trimmed;
+        if (q === '') return;
+        this.go('/' + (this.scopedType || this.cfg.default) + '/vendor?q=' + encodeURIComponent(q).replace(/%20/g, '+'));
+    },
+    onSubmit(e) {
+        e.preventDefault();
+        this.submit();
+    },
+    pickRow(row) {
+        if (row.href) this.go(row.href);
+    },
+    pickRecent(term) {
+        if (!term) return;
+        this.q = term;
+        const inp = this.activeInput();
+        if (inp) { inp.value = term; inp.focus(); }
+        this.active = -1;
+        this.open = true;
+        this.loading = true;
+        this.run();
+    },
+    onSeeAll(e) {
+        if (!this.seeAll || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        this.go(this.seeAll.href);
+    },
+    go(href) {
+        if (this.trimmed !== '') this.remember(this.trimmed);
+        window.location.assign(href);
+    },
+    openPopFromChip() {
+        // Chip jenis acara bisa difokus saat panel tertutup (mis. setelah Esc): buka lagi panelnya.
+        if (this.open) return;
+        this.open = true;
+        if (this.trimmed !== '') this.run();
+        this.syncAria();
+    },
+    clearInput() {
+        const inp = this.activeInput();
+        this.q = '';
+        if (inp) { inp.value = ''; inp.focus(); }
+        this.onInput();
+    },
+
+    /* ---------- pencarian terakhir (perangkat ini) ---------- */
+    loadRecent() {
+        try {
+            const v = JSON.parse(localStorage.getItem('kamalan_search_recent') || '[]');
+            return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim() !== '').slice(0, 5) : [];
+        } catch (e) { return []; }
+    },
+    remember(q) {
+        q = String(q).replace(/\s+/g, ' ').trim().slice(0, this.cfg.max);
+        if (!q) return;
+        const list = [q, ...this.recent.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 5);
+        this.recent = list;
+        try { localStorage.setItem('kamalan_search_recent', JSON.stringify(list)); } catch (e) { /* diblokir browser */ }
+    },
+    clearRecent() {
+        this.recent = [];
+        try { localStorage.removeItem('kamalan_search_recent'); } catch (e) { /* diblokir browser */ }
+        this.active = -1;
+        const inp = this.activeInput();
+        if (inp) inp.focus();
+    },
+    announce() {
+        const el = this.$el.querySelector('[data-gs-live]');
+        if (!el) return;
+        const d = this.data;
+        if (this.trimmed === '' || !d || d.hidden) { el.textContent = ''; return; }
+        el.textContent = this.hasResults ? this.totalCount + ' hasil untuk ' + d.q : 'Tidak ada hasil untuk ' + d.q;
+    },
+}));
 });
 
 Livewire.start();

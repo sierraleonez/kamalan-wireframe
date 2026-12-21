@@ -119,6 +119,7 @@
           <div class="achips" aria-label="Filter aktif">
             @foreach ($p['chips'] as $c)
               @if ($c['key'] === 'area')
+                {{-- Satu chip per area: href = daftar tanpa area ini (area lain, filter, urutan, q tetap). --}}
                 <a class="achip chip-x" href="{{ $c['href'] }}" wire:navigate>{{ $c['label'] }} <i aria-hidden="true">✕</i><span class="sr">hapus</span></a>
               @else
                 <button type="button" class="achip chip-x" wire:click="remove('{{ $c['key'] }}')">{{ $c['label'] }} <i aria-hidden="true">✕</i><span class="sr">hapus</span></button>

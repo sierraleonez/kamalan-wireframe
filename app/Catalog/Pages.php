@@ -361,7 +361,8 @@ final class Pages
         $catName = $pick !== null ? Catalog::category($pick)['name'] : null;
         $h1Noun = $pick !== null ? (Catalog::category($pick)['h1'][$type] ?? $catName) : 'Semua vendor '.$typeNoun;
         $act = Filters::active($defs, $q);
-        $activeCount = count($act);
+        // Hitungan chip aktif (tombol "Filter · N" HP): chip filter + chip per area (satu per area).
+        $activeCount = count($act) - (int) in_array('area', array_column($act, 'key'), true) + count($areas);
         $total = count($results);
         $zero = $total === 0;
         $thin = $total > 0 && $total <= 3 && $activeCount > 0;
@@ -379,13 +380,26 @@ final class Pages
         // Filter tanpa urutan & tanpa area (urutan dipertahankan di tautan kalau ada).
         $keepSort = isset($q['urut']) ? ['urut' => $q['urut']] : [];
 
-        // Chip area (✕ area = daftar tanpa area, tanpa filter & urutan; q tetap bila ada): di
-        // halaman pendarat /{type}/{cat}/{area} kembali ke /{type}/{cat} (bentuk segmen); daftar
-        // ?area=… melepas area = daftar biasa (q terakhir di URL).
+        // Chip filter aktif: SATU chip per area terpilih (PM: dua area tercentang = "Jakarta
+        // Selatan ✕" dan "Tangerang ✕", bukan satu chip gabungan "Jakarta Selatan & Tangerang").
+        // Melepas satu chip = alamat tanpa area itu: area lain, filter lain, urutan & q tetap
+        // (q tetap di akhir lewat Present::path). Area terakhir dilepas = daftar tanpa area: di
+        // halaman pendarat /{type}/{cat}/{area} kembali ke /{type}/{cat} (bentuk segmen), daftar
+        // ?area=… = daftar biasa. Urutan chip mengikuti urutan katalog (sama dengan daftar 'areas').
         $restArea = array_diff_key($q, ['area' => 1, 'urut' => 1]);
+        // Tautan chip area = alamat daftar tanpa area itu, sama dengan href_off area di sidebar
+        // ($areaOptions): satu area tersisa → pendarat area itu (/…/{area}) di halaman kategori,
+        // ?area=… di semua vendor; pendarat area + ?area= tetap di alamat pendaratnya (?area=).
         $chips = [];
-        if ($areas) {
-            $chips[] = ['label' => $where, 'href' => $path(null, $restArea), 'key' => 'area'];
+        foreach ($areas as $slug) {
+            $name = Catalog::area($slug)['name'] ?? $slug;
+            $others = array_values(array_diff($areas, [$slug]));
+            $chips[] = [
+                'key' => 'area',
+                'area' => $slug,
+                'label' => $name,
+                'href' => $others === [] ? $path(null, $restArea) : $path($others, $q),
+            ];
         }
         foreach ($act as $d) {
             if ($d['key'] === 'area') {
@@ -508,7 +522,12 @@ final class Pages
                 $fq2 = array_diff_key($fq, ['area' => 1]);
                 $opts = array_map(fn ($o) => ['id' => $o['id'], 'label' => $o['label'], 'count' => self::countFor($type, $pick, $o['id'], $fq2), 'on' => in_array($o['id'], $areas, true)], $chip['options']);
                 $on = count(array_filter($opts, fn ($o) => $o['on']));
-                $quick[] = ['key' => 'area', 'label' => 'Area', 'short' => 'Area', 'flag' => false, 'multi' => true, 'options' => $opts, 'active' => $on > 0, 'activeLabel' => $on === 1 ? (Catalog::area(array_values(array_filter($areas))[0])['short'] ?? 'Area') : ($on > 1 ? $on.' area' : 'Area')];
+                // Chip cepat Area di bar HP: satu area = nama pendeknya ("Jaksel"); beberapa area
+                // = nama pendek tiap area dipisah " + " ("Jaksel + Tangerang"), bukan "2 area" —
+                // pengunjung langsung melihat area mana yang aktif (chip per area ada di bar
+                // desktop .achips; di HP area dilepas lewat picker chip ini & sheet Filter).
+                $shortNames = array_map(fn ($s) => Catalog::area($s)['short'] ?? $s, array_values(array_filter($areas)));
+                $quick[] = ['key' => 'area', 'label' => 'Area', 'short' => 'Area', 'flag' => false, 'multi' => true, 'options' => $opts, 'active' => $on > 0, 'activeLabel' => $shortNames === [] ? 'Area' : implode(' + ', $shortNames)];
                 continue;
             }
             // Flag dikumpulkan per grup (flags-0, …), jadi cari grup yang punya opsi berkunci ini.
