@@ -480,5 +480,64 @@ class EmptySearchStateTest extends TestCase
         $target = Pages::listing('wedding', 'venue', null, ['q' => $q]);
         $this->assertSame($es['ways'][0]['n'], $target['total']);
         $this->assertCount($es['ways'][0]['n'], $target['results']);
+        // Jalan keluar 2: jumlahnya = total halaman tujuannya (/{type}/vendor?q=…), dihitung
+        // dengan logika daftar (Pages::countFor), bukan GlobalSearch::search. Balasan halaman
+        // tujuannya memuat N kartu dan menyatakan total N.
+        $global = $es['ways'][1];
+        $gt = Pages::listing('wedding', null, null, ['q' => $q]);
+        $this->assertSame($gt['total'], $global['n']);
+        $this->assertSame(Pages::countFor('wedding', null, null, ['q' => $q]), $global['n']);
+        $rt = $this->get($global['href'])->assertOk()->getContent();
+        $this->assertStringContainsString('data-total="'.$global['n'].'"', $rt);
+        $this->assertSame($global['n'], preg_match_all('/class="card(?! skel)/', $rt));
+        $this->assertStringContainsString('<b>'.$global['n'].'</b> vendor', $rt);
+        // q yang juga cocok di kategori lain (lighting: venue, eo, av-produksi): N = total semua
+        // vendor jenis acara ini, termasuk kartu di luar kategori halaman asal.
+        $rq = 'lighting';
+        $re = Pages::listing('wedding', 'eo', 'bogor', ['q' => $rq]);
+        $this->assertTrue($re['zero'], 'tidak ada vendor EO wedding "lighting" di Bogor');
+        $gw = collect($re['emptySearch']['ways'])->firstWhere('key', 'global');
+        $this->assertNotNull($gw);
+        $grt = Pages::listing('wedding', null, null, ['q' => $rq]);
+        $this->assertSame($grt['total'], $gw['n']);
+        $this->assertSame('/wedding/vendor?q=lighting', $gw['href']);
+        $this->assertGreaterThan(Pages::listing('wedding', 'venue', null, ['q' => $rq])['total'], $gw['n'], 'semua vendor memuat kategori lain');
+        $this->assertSame(Pages::countFor('wedding', null, null, ['q' => $rq]), $gw['n']);
+        $rrt = $this->get($gw['href'])->assertOk()->getContent();
+        $this->assertStringStartsWith('text/html', (string) $this->get($gw['href'])->headers->get('content-type'));
+        $this->assertStringContainsString('data-total="'.$gw['n'].'"', $rrt);
+        $this->assertStringContainsString('<b>'.$gw['n'].'</b> vendor', $rrt);
+        // Batch server pertama (12 kartu) = 12; halaman 2 (24 kartu), 3 (36), 4 (48), 5 (semua 58).
+        $this->assertGreaterThan(Pages::BATCH, $gw['n']);
+        $this->assertSame(Pages::BATCH, preg_match_all('/class="card(?! skel)/', $rrt));
+        $lastPage = (int) ceil($gw['n'] / Pages::BATCH);
+        $this->assertSame(5, $lastPage);
+        $last = $this->get($gw['href'].'&halaman='.$lastPage)->assertOk()->getContent();
+        $this->assertSame($gw['n'], preg_match_all('/class="card(?! skel)/', $last));
+        // Halaman asal & jenis acara lain: N selalu total halaman tujuan untuk q itu.
+        foreach ([['wedding', 'eo', 'bogor'], ['wedding', 'eo', 'jakarta-barat'], ['wedding', 'eo', 'tangerang-selatan'], ['corporate', 'eo', 'jakarta-selatan'], ['corporate', 'eo', 'bekasi']] as [$t, $c, $a]) {
+            $pl = Pages::listing($t, $c, $a, ['q' => $rq]);
+            $this->assertTrue($pl['zero'], "$t/$c/$a");
+            $w = collect($pl['emptySearch']['ways'])->firstWhere('key', 'global');
+            $this->assertNotNull($w, "$t/$c/$a");
+            $this->assertSame(Pages::listing($t, null, null, ['q' => $rq])['total'], $w['n'], "$t/$c/$a");
+        }
+    }
+
+    public function test_empty_state_count_does_not_call_global_search(): void
+    {
+        // Alias GlobalSearch tidak di-resolve sama sekali oleh EmptyState/Pages::listing saat
+        // merender keadaan kosong pencarian: hitungan N memakai logika daftar (Search::filter +
+        // Catalog::vendorsOf), bukan GlobalSearch::search (yang dipakai jalur pencarian & bisa
+        // mencatat miss). Alias-nya dihapus dari container; keadaan kosong tetap lengkap.
+        $this->app->offsetUnset('App\Catalog\GlobalSearch');
+        $p = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => 'ballroom kebayoran']);
+        $this->assertTrue($p['zero']);
+        $es = $p['emptySearch'];
+        $this->assertSame(['no-filter', 'global', 'no-query'], array_column($es['ways'], 'key'));
+        $this->assertSame(Pages::countFor('wedding', null, null, ['q' => 'ballroom kebayoran']), $es['ways'][1]['n']);
+        $this->assertSame('/wedding/vendor?q=ballroom%20kebayoran', $es['ways'][1]['href']);
+        $html = $this->get('/wedding/venue/depok?tipe=outdoor&q=ballroom%20kebayoran')->assertOk()->getContent();
+        $this->assertStringContainsString('Cari “ballroom kebayoran” di semua vendor', $this->emptyBlock($html));
     }
 }
