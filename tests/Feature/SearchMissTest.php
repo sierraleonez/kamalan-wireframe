@@ -211,6 +211,32 @@ class SearchMissTest extends TestCase
     }
 
 
+    /* ---------------- PII ---------------- */
+
+    public function test_query_with_at_sign_is_not_logged(): void
+    {
+        $this->get('/wedding/venue?q=budi%40contoh.id')->assertOk();
+        $this->getJson('/cari?q=budi%40contoh.id')->assertOk();
+        SearchMissLog::record('@handle', 'global');
+        $this->assertSame(0, SearchMiss::count());
+
+        // Tanpa '@' tetap dicatat.
+        $this->get('/wedding/venue?q=budicontoh')->assertOk();
+        $this->assertSame(1, SearchMiss::count());
+    }
+
+    public function test_query_with_eight_or_more_digits_is_not_logged(): void
+    {
+        // Nomor telepon (8+ digit) dilewati; 7 digit tetap dicatat.
+        $this->get('/wedding/venue?q=081234567890')->assertOk();
+        $this->getJson('/cari?q=08123456')->assertOk();
+        SearchMissLog::record('08123456', 'global');
+        $this->assertSame(0, SearchMiss::count());
+
+        $this->get('/wedding/venue?q=gedung0812345')->assertOk();
+        $this->assertSame(1, SearchMiss::count());
+    }
+
     /* ---------------- global search: bundle-only bukan miss ---------------- */
 
     public function test_global_search_bundle_only_match_is_not_logged(): void

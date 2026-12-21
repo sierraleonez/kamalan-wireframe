@@ -12,9 +12,10 @@ use Throwable;
  * Log pencarian tanpa hasil (card P3c-1). Dipanggil dari Listing (daftar) dan GlobalSearch
  * (/cari) hanya saat hasilnya 0. Kueri dirapikan: trim, huruf kecil, spasi dirapatkan, maks.
  * MAX_LENGTH karakter. Kueri yang sama (kueri + cakupan) dari sesi yang sama dalam DEDUPE_MINUTES
- * menit tidak dicatat dua kali (penanda di sesi). `filters` dibersihkan: hanya kunci dan nilai
- * opsi yang dikenal. Tidak pernah melempar: kegagalan dilaporkan lewat report() dan pencarian
- * tetap berjalan.
+ * menit tidak dicatat dua kali (penanda di sesi). Kueri yang memuat '@' atau 8+ digit
+ * (kemungkinan e-mail/telepon = PII) dilewati. `filters` dibersihkan: hanya kunci dan nilai opsi
+ * yang dikenal. Tidak pernah melempar: kegagalan dilaporkan lewat report() dan pencarian tetap
+ * berjalan.
  */
 final class SearchMissLog
 {
@@ -50,8 +51,9 @@ final class SearchMissLog
     }
 
     /**
-     * Catat pencarian tanpa hasil. Melewati kueri kosong / < MIN_LENGTH karakter dan duplikat
-     * (kueri + cakupan sama) dari sesi yang sama dalam DEDUPE_MINUTES menit.
+     * Catat pencarian tanpa hasil. Melewati kueri kosong / < MIN_LENGTH karakter, kueri
+     * ber-indikasi PII (@ atau 8+ digit), dan duplikat (kueri + cakupan sama) dari sesi yang sama
+     * dalam DEDUPE_MINUTES menit.
      *
      * @param  array  $filters  filter lain yang aktif (tanpa q), boleh kosong
      */
@@ -60,6 +62,10 @@ final class SearchMissLog
         try {
             $query = self::normalize($q);
             if (mb_strlen($query) < self::MIN_LENGTH) {
+                return;
+            }
+            // Kemungkinan e-mail / nomor telepon: jangan pernah simpan.
+            if (str_contains($query, '@') || preg_match_all('/\d/', $query) >= 8) {
                 return;
             }
             $scope = mb_substr(trim($scope), 0, 120);
