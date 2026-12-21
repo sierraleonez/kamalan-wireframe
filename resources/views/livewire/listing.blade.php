@@ -188,6 +188,48 @@
       @endif
 
       @if ($p['zero'])
+        @if (! empty($p['emptySearch']))
+          @php($es = $p['emptySearch'])
+          {{-- Keadaan kosong pencarian (card P3c-2): ?q= dengan 0 hasil. Tanpa q (filter saja)
+               tetap keadaan kosong lama di bawah (zeroMessage + relaxations tidak berubah).
+               Semua teks memakai {{ }} (q di-escape), tautan <a href> biasa (jalan tanpa JS;
+               wire:navigate hanya mempercepat). --}}
+          <div class="zero zero-search" data-empty-search data-q="{{ $es['q'] }}">
+            <p class="eyebrow">Belum ada hasil</p>
+            <h2 class="display msg-title">Belum ada {{ $es['noun'] }} {{ mb_strtolower($p['typeNoun']) }} untuk <b>'{{ $es['q'] }}'</b></h2>
+            @if ($es['filterLine'])
+              <p class="muted" style="margin:8px 0 0">{{ $es['filterLine'] }}</p>
+            @endif
+            {{-- Slot saran salah ketik "Maksud kamu" (card P3c-3): sisipkan di sini, di bawah judul
+                 & baris filter, sebelum jalan keluar. Belum diimplementasikan di kartu ini. --}}
+            @if ($es['ways'])
+              <ul class="exit" aria-label="Cara lain">
+                @foreach ($es['ways'] as $w)
+                  <li><a class="sugg" data-way="{{ $w['key'] }}" href="{{ $w['href'] }}" wire:navigate><span>{{ $w['label'] }} <span class="n">({{ $w['n'] }})</span></span><span class="n" aria-hidden="true">→ {{ $w['n'] }} hasil</span></a></li>
+                @endforeach
+              </ul>
+            @endif
+            @if ($es['popular'])
+              <div class="pop">
+                <p class="eyebrow">Coba cari</p>
+                <div class="chips" role="group" aria-label="Kata populer">
+                  @foreach ($es['popular'] as $term)
+                    <a class="chip" href="{{ $term['href'] }}" wire:navigate>{{ $term['label'] }}</a>
+                  @endforeach
+                </div>
+              </div>
+            @endif
+            @if ($es['relaxations'])
+              {{-- pelonggaran satu langkah yang sudah ada (Pages::relaxations), tetap di bawah --}}
+              <div class="relax">
+                @foreach ($es['relaxations'] as $r)
+                  <a class="sugg" href="{{ $r['href'] }}" wire:navigate><span>{{ $r['pre'] }}<b>{{ $r['strong'] }}</b></span><span class="n">→ {{ $r['n'] }} hasil</span></a>
+                @endforeach
+              </div>
+            @endif
+          </div>
+        @else
+        {{-- Keadaan kosong tanpa pencarian (filter saja): tidak berubah. --}}
         <div class="zero">
           <p class="eyebrow">Belum ada hasil</p>
           <h2 class="display msg-title">Belum ada {{ $p['zeroMessage']['noun'] }}@if ($p['zeroMessage']['summary']) untuk <b>{{ $p['zeroMessage']['summary'] }}</b>@endif di {{ $p['zeroMessage']['where'] }}.</h2>
@@ -202,6 +244,7 @@
             <p class="muted" style="margin:14px 0 0">Tidak ada pelonggaran satu langkah yang memberi hasil.</p>
           @endif
         </div>
+        @endif
       @else
         {{-- Daftar + muat-otomatis (card #14). Tanpa JS: kartu 1..N×12 dirender server untuk
              ?halaman=N, dan navigasi halaman memakai tautan "Halaman berikutnya/sebelumnya"

@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Catalog\Catalog;
+use App\Catalog\EmptyState;
 use App\Catalog\Filters;
 use App\Catalog\Pages;
 use App\Catalog\Present;
@@ -790,6 +791,34 @@ class Listing extends Component
         $this->redirect($url, navigate: true);
     }
 
+    /**
+     * Keadaan kosong pencarian (card P3c-2) untuk keadaan Livewire sekarang: null bila tidak
+     * mencari (q kosong) atau masih ada hasil. Hitungan jalan keluar lewat Pages::countFor /
+     * GlobalSearch::search (EmptyState) — tidak ada kueri per vendor.
+     */
+    private function emptyState(array $p, ?string $cat): ?array
+    {
+        if ($this->q === '' || $p['total'] > 0) {
+            return null;
+        }
+        $areas = $this->areas();
+        $defs = Filters::defs($this->type, $cat);
+        // Filter yang dikenal kategori ini saja (normalize), area terpisah, lalu q paling akhir:
+        // bentuk yang sama dengan 'query' dari Pages::listing. Urutan tidak ikut (tidak mengubah hitungan).
+        $q = array_diff_key(Filters::normalize($defs, $this->urlQuery()), ['area' => 1]);
+        unset($q['urut']);
+        if ($areas !== []) {
+            $q['area'] = implode(',', $areas);
+        }
+        $q['q'] = $this->q;
+        $prefill = Pages::prefill($this->type, $cat, $areas ?: null, $defs, $q);
+
+        return EmptyState::forListing(
+            $this->type, $cat, $this->isAll(), $areas, $defs, $q, $prefill, (string) $p['catNoun'],
+            $this->asQuery, $p['relaxations'] ?? [],
+        );
+    }
+
     public function render()
     {
         $cat = $this->viewCat();
@@ -800,6 +829,17 @@ class Listing extends Component
         // Halaman = nomor halaman tampil dengan batch klien (halaman N = N × batch kartu);
         // halaman pendarat area tetap tanpa kanonis ber-halaman (Pages::listing).
         $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '', page: $this->page, batch: $this->batch);
+        // Sheet HP di halaman semua vendor: ?kategori= di alamat bisa berbeda dari chip kategori
+        // sheet ($sheetPicked), jadi bila hasilnya 0 dengan pencarian, jalan keluar & prefill
+        // keadaan kosong pencarian dihitung ulang dari keadaan Livewire (EmptyState yang sama).
+        if ($p['zero'] && $this->q !== '') {
+            $sheetEmpty = $this->sheet ? $this->emptyState($p, $cat) : null;
+            if ($sheetEmpty !== null) {
+                $p['emptySearch'] = $sheetEmpty;
+                $p['prefill'] = $sheetEmpty['prefill'];
+            }
+            $p['asal'] = $this->target(self::urlQuery(), $this->isAll() ? 'daftar' : null) ?: $p['asal'];
+        }
         $sheetCount = null;
         $draftQuery = null;
         if ($this->sheet) {

@@ -630,6 +630,16 @@ final class Pages
             ];
         }
 
+        // Keadaan kosong pencarian (card P3c-2): hanya saat ada q & 0 hasil; tanpa q (filter saja)
+        // tetap keadaan kosong lama (zeroMessage + relaxations).
+        $catNoun = $pick === null ? 'vendor' : mb_strtolower($catName);
+        $relaxations = ($zero || $thin) ? self::relaxations($type, $pick, $areas ?: null, $defs, $fq, $total, $q['urut'] ?? null, $asQuery) : [];
+        $emptySearch = $zero ? EmptyState::forListing(
+            $type, $pick, $all, $areas, $defs, $q,
+            self::prefill($type, $pick, $areas ?: null, $defs, $q),
+            $catNoun, $asQuery, $relaxations,
+        ) : null;
+
         return self::base($title, 'listing', $share + [
             'all' => $all,
             'type' => $type,
@@ -642,7 +652,8 @@ final class Pages
             'eyebrow' => count($base).' '.($pick === null ? 'vendor '.mb_strtolower($typeNoun) : mb_strtolower($catName)).' · '.$where,
             'h1' => $h1,
             'intro' => $zero ? null : ($pick === null ? Copy::allIntro($type, $areas ?: null, count($base)) : Copy::listingIntro($type, $pick, $areas ?: null, count($base))),
-            'catNoun' => $pick === null ? 'vendor' : mb_strtolower($catName),
+            'catNoun' => $catNoun,
+            'emptySearch' => $emptySearch,
             'query' => $q,
             'basePath' => $path($areas),
             'areaOptions' => $areaOptions,
@@ -680,7 +691,9 @@ final class Pages
                 'summary' => implode(' · ', array_map(fn ($d) => mb_strtolower(Filters::chipLabel($d, $q)), $act)),
                 'where' => $where,
             ] : null,
-            'relaxations' => ($zero || $thin) ? self::relaxations($type, $pick, $areas ?: null, $defs, $fq, $total, $q['urut'] ?? null, $asQuery) : [],
+            'relaxations' => $relaxations,
+            // Prefill formulir "Biar kami carikan": saat pencarian kosong (emptySearch) q ikut
+            // ditulis di teks "Yang kamu cari" (EmptyState); daftar filter di bawah tetap prefill biasa.
             'prefill' => ($zero || $thin) ? self::prefill($type, $pick, $areas ?: null, $defs, $q) : null,
             'formOptions' => ($zero || $thin) ? self::formOptions() : null,
             'asal' => $path($areas, $q),
@@ -879,7 +892,8 @@ final class Pages
         return array_map(fn ($o) => array_diff_key($o, ['search' => 1]), $top);
     }
 
-    private static function prefill(string $type, ?string $cat, string|array|null $area, array $defs, array $q): array
+    /** Prefill formulir "Biar kami carikan" dari filter aktif (dipakai juga EmptyState / Listing). */
+    public static function prefill(string $type, ?string $cat, string|array|null $area, array $defs, array $q): array
     {
         $areas = Filters::areas($area);
         // Satu area: pilihan area form diisi, daftar filter menyebut area itu. Beberapa area: form
