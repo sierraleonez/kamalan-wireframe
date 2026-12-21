@@ -128,8 +128,10 @@ final class GlobalSearch
 
     /**
      * Hasil pencarian global. $type = slug jenis acara, atau null/'' untuk Semua.
+     * $log = false untuk pencarian internal (mis. Suggest yang menguji kandidat koreksi):
+     * tidak pernah mencatat baris search_misses.
      */
-    public static function search(mixed $query, mixed $type = null, bool $admin = false): array
+    public static function search(mixed $query, mixed $type = null, bool $admin = false, bool $log = true): array
     {
         $q = Search::normalize($query);
         $picked = is_string($type) && self::isType($type) ? $type : null;
@@ -214,12 +216,18 @@ final class GlobalSearch
             'counts' => $counts,
         ]];
 
+        // Bundle dihitung dulu: pencarian yang hanya cocok lewat bundle bukan "tanpa hasil".
+        $bundles = self::bundles($q, $picked);
+        if ($log && $groups === [] && $bundles === []) {
+            \App\Search\SearchMissLog::record($q, 'global', $picked !== null ? ['type' => $picked] : []);
+        }
+
         // Vendor: mulai dari jenis acara yang dipilih, lalu (untuk Semua) jenis acara dengan
         // hasil terbanyak, sisanya menyusul — maksimum VENDOR_LIMIT dengan satu vendor sekali saja.
         $ordered = self::orderVendors($vendors, $types, $picked, $best);
         $out['groups'] = $groups;
         $out['vendors'] = array_slice($ordered, 0, self::VENDOR_LIMIT);
-        $out['bundles'] = self::bundles($q, $picked);
+        $out['bundles'] = $bundles;
         $out['best'] = $best;
         $out['seeAll'] = $best === null ? null : [
             'type' => $best['type'],
@@ -230,6 +238,8 @@ final class GlobalSearch
 
         // Card P3c-3: tanpa hasil → "Ada N hasil di {Type} →" (jenis acara lain yang punya hasil)
         // dan saran ejaan "Maksud kamu: …?". Dengan hasil: keduanya tidak pernah dikirim.
+        // Saran dihitung SETELAH pencatatan miss di atas, dan Suggest memanggil search(…, log: false)
+        // sehingga uji kandidatnya tidak pernah menambah baris search_misses.
         if ($total === 0) {
             $out['elsewhere'] = self::elsewhere($q, $picked);
             $out['suggestion'] = $picked === null ? \App\Search\Suggest::for($q) : \App\Search\Suggest::forChip($q, $picked);
