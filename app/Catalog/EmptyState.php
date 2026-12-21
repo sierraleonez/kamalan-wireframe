@@ -12,14 +12,19 @@ namespace App\Catalog;
  * - "jalan keluar" (maks. 3, urutan tetap), masing-masing hanya tampil bila memberi ≥ 1 hasil,
  *   beserta jumlahnya:
  *   1. Hapus filter, tetap cari 'q' (N)          → filter + area dibuang, q tetap;
- *   2. Cari 'q' di semua vendor (N)              → /cari?q=… (logika GlobalSearch);
+ *   2. Cari 'q' di semua vendor (N)              → /{type}/vendor?q=… (halaman daftar HTML "Lihat
+ *      semua" panel cari global — bukan /cari yang JSON);
  *   3. Hapus pencarian, tetap pakai filter (N)   → q dibuang, filter + area tetap;
- * - kata populer kategori (config/search.php → popular) sbg. chip pencarian;
+ * - kata populer kategori (config/search.php → popular) sbg. chip pencarian, hanya yang memberi ≥ 1
+ *   hasil dengan filter aktif (hitungan Pages::countFor yang sama dengan jalan keluar);
  * - prefill formulir "Biar kami carikan" (q + filter aktif sbg. teks).
  *
- * Hitungan memakai Pages::countFor (logika daftar yang sama, tanpa query per vendor) dan
- * GlobalSearch::search (total = jumlah vendor yang cocok lintas jenis acara). Tanpa q atau
- * bila ada hasil → null (keadaan kosong filter-saja / daftar biasa tidak berubah).
+ * Tanpa q atau bila ada hasil → null (keadaan kosong filter-saja / daftar biasa tidak berubah).
+ * Semua hitungan memakai logika daftar yang sama dengan halaman tujuan: Pages::countFor
+ * (Search::filter(Catalog::vendorsOf($type, $cat, …), q) + Filters::apply) untuk jalan keluar 1 & 3
+ * dan chip populer, count(Search::filter(Catalog::vendorsOf($type, null), q)) untuk jalan keluar 2
+ * (= total halaman /{type}/vendor?q=…). Tidak memanggil GlobalSearch::search: fungsi itu juga
+ * dipakai jalur pencarian (pencatat miss) dan tidak boleh terpanggil dari keadaan kosong.
  */
 final class EmptyState
 {
@@ -69,11 +74,14 @@ final class EmptyState
         $noFilter = ['q' => $search] + $sort;
         $n1 = $count(null, ['q' => $search]);
 
-        // 2. Cari q di semua vendor: logika GlobalSearch (GlobalSearch::search untuk jenis acara
-        //    ini). Hitungan = jumlah vendor cocok di semua kategori jenis acara ini ('Lihat semua'
-        //    / 'best' — sama dengan Search::filter(Catalog::vendorsOf($type, null), q)).
-        $global = GlobalSearch::search($search, $type);
-        $n2 = (int) ($global['seeAll']['count'] ?? $global['best']['count'] ?? 0);
+        // 2. Cari q di semua vendor jenis acara ini: /{type}/vendor?q=… (tanpa kategori/filter,
+        //    semua area). Hitungan = jumlah kartu halaman tujuan itu, dihitung dengan logika
+        //    daftar yang sama (Pages::countFor tanpa kategori = Search::filter(Catalog::vendorsOf
+        //    ($type, null), q)); alamatnya "Lihat semua" panel cari global (GlobalSearch::seeAllHref,
+        //    untuk jenis acara ini = /{type}/vendor?q=…). Tidak lewat GlobalSearch::search supaya
+        //    keadaan kosong tidak memicu logika/pencatatan miss milik jalur pencarian.
+        $n2 = Pages::countFor($type, null, null, ['q' => $search]);
+        $globalHref = GlobalSearch::seeAllHref($type, $search);
 
         // 3. Hapus pencarian, tetap pakai filter + area. Area dicatat terpisah ($keepAreas);
         //    hitungan menyerahkan area sebagai argumen terpisah (seperti Pages::listing), alamat
@@ -114,15 +122,14 @@ final class EmptyState
             ];
         }
         if ($n2 > 0) {
-            // Bentuk /cari?q=…&type=… sama dengan yang dipanggil panel cari global di header
-            // (blade.js: new URLSearchParams({ q, type })). Panel itu sendiri hidup di semua
-            // halaman dengan header situs — termasuk halaman ini (lihat partials/nav-search).
+            // Tautan "Lihat semua" panel cari global: halaman daftar HTML /{type}/vendor?q=…,
+            // BUKAN /cari (itu endpoint JSON panel header). Pengunjung tanpa JS pun sampai ke
+            // daftar dengan kartu.
             $ways[] = [
                 'key' => 'global',
                 'label' => 'Cari “'.$search.'” di semua vendor',
                 'n' => $n2,
-                'href' => '/cari?'.http_build_query(['q' => $search, 'type' => $type], '', '&', PHP_QUERY_RFC3986),
-                'panel' => $global['seeAll']['href'] ?? GlobalSearch::seeAllHref($type, $search),
+                'href' => $globalHref,
             ];
         }
         if ($hasFilters && $n3 > 0) {

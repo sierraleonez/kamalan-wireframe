@@ -64,11 +64,22 @@ class EmptySearchStateTest extends TestCase
         $this->assertSame('Hapus filter, tetap cari “ballroom kebayoran”', $w1['label']);
         $this->assertSame($noFilter, $w1['n']);
         $this->assertSame('/wedding/venue?q=ballroom%20kebayoran', $w1['href']);
-        $global = GlobalSearch::search('ballroom kebayoran', 'wedding');
-        $this->assertSame($global['seeAll']['count'], $w2['n']);
+        // Jalan keluar 2 = "Lihat semua" panel cari global: halaman daftar HTML /{type}/vendor?q=…,
+        // BUKAN /cari (endpoint JSON). Jumlahnya = total kartu di halaman tujuan itu.
         $this->assertSame('Cari “ballroom kebayoran” di semua vendor', $w2['label']);
-        $this->assertSame('/cari?q=ballroom%20kebayoran&type=wedding', $w2['href']);
-        $this->assertSame($global['seeAll']['href'], $w2['panel']);
+        $this->assertSame('/wedding/vendor?q=ballroom%20kebayoran', $w2['href']);
+        $this->assertSame(GlobalSearch::search('ballroom kebayoran', 'wedding')['seeAll']['href'], $w2['href']);
+        $this->assertArrayNotHasKey('panel', $w2);
+        $targetHtml = $this->get($w2['href'])->assertOk();
+        $this->assertStringStartsWith('text/html', (string) $targetHtml->headers->get('content-type'));
+        $targetRt = $targetHtml->getContent();
+        $this->assertSame(Pages::countFor('wedding', null, null, ['q' => 'ballroom kebayoran']), $w2['n']);
+        $this->assertSame(Pages::listing('wedding', null, null, ['q' => 'ballroom kebayoran'])['total'], $w2['n']);
+        // Kartu hasil di halaman tujuan (tanpa skeleton): jumlahnya = N.
+        $this->assertSame($w2['n'], preg_match_all('/class="card(?! skel)/', $targetRt));
+        // /{type}/vendor?q=… dijawab halaman daftar dengan kartu (bukan JSON panel /cari).
+        $this->assertStringContainsString('data-feed', $targetRt);
+        $this->assertStringContainsString('<b>'.$w2['n'].'</b> vendor', $targetRt);
         $this->assertSame('Hapus pencarian, tetap pakai filter', $w3['label']);
         $this->assertSame($keepN, $w3['n']);
         // Area pendarat + filter: bentuk kanonis tautan internal (Present::path: area dulu, q
@@ -112,19 +123,20 @@ class EmptySearchStateTest extends TestCase
         $this->assertStringNotContainsString('Hapus filter, tetap cari “zzznotfound”', $block);
         $this->assertStringNotContainsString('Cari “zzznotfound” di semua vendor', $block);
 
-        // q "katering" cocok dengan vendor catering (kategori lain, jenis acara sama, 13 vendor)
-        // tapi tidak dengan satu pun venue → jalan keluar 1 (tetap cari di Venue: 0) sembunyi,
-        // jalan keluar 2 tampil dengan jumlah GlobalSearch, jalan keluar 3 (filter saja: ada) tetap.
+        // q "katering" cocok dengan vendor catering (kategori lain, jenis acara sama) tapi tidak
+        // dengan satu pun venue → jalan keluar 1 (tetap cari di Venue: 0) sembunyi, jalan keluar 2
+        // tampil (jumlah = total halaman /wedding/vendor?q=katering), jalan keluar 3 (filter
+        // saja: ada) tetap.
         $q = 'katering';
         $this->assertSame(0, Pages::countFor('wedding', 'venue', null, ['q' => $q]));
-        $gs = GlobalSearch::search($q, 'wedding');
-        $this->assertSame(13, $gs['seeAll']['count']);
+        $n2 = Pages::countFor('wedding', null, null, ['q' => $q]);
+        $this->assertGreaterThan(0, $n2);
         $p2 = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => $q]);
         $this->assertTrue($p2['zero']);
         $this->assertSame(['global', 'no-query'], array_column($p2['emptySearch']['ways'], 'key'));
-        $this->assertSame($gs['seeAll']['count'], $p2['emptySearch']['ways'][0]['n']);
-        $this->assertSame('/cari?q=katering&type=wedding', $p2['emptySearch']['ways'][0]['href']);
-        $this->assertSame($gs['seeAll']['href'], $p2['emptySearch']['ways'][0]['panel']);
+        $this->assertSame($n2, $p2['emptySearch']['ways'][0]['n']);
+        $this->assertSame('/wedding/vendor?q=katering', $p2['emptySearch']['ways'][0]['href']);
+        $this->assertSame(Pages::listing('wedding', null, null, ['q' => $q])['total'], $p2['emptySearch']['ways'][0]['n']);
 
         // Tanpa filter sama sekali (q saja, 0 hasil): tidak ada jalan keluar yang bisa ditawarkan.
         $p0 = Pages::listing('wedding', 'venue', null, ['q' => 'zzznotfound']);
@@ -165,7 +177,7 @@ class EmptySearchStateTest extends TestCase
         $this->assertTrue($pa['zero']);
         $this->assertSame('eo', $pa['emptySearch']['noun'], 'judul menamai kategori yang dipilih');
         $this->assertSame(['global', 'no-query'], array_column($pa['emptySearch']['ways'], 'key'));
-        $this->assertSame('/cari?q=katering&type=wedding', $pa['emptySearch']['ways'][0]['href']);
+        $this->assertSame('/wedding/vendor?q=katering', $pa['emptySearch']['ways'][0]['href']);
         $this->assertSame('dengan filter: Depok', $pa['emptySearch']['filterLine']);
         $blockA = $this->emptyBlock($this->get('/wedding/vendor?kategori=eo&area=depok&q=katering')->assertOk()->getContent());
         $this->assertStringContainsString('Belum ada eo pernikahan untuk <b>“katering”</b>', $blockA);
@@ -176,7 +188,7 @@ class EmptySearchStateTest extends TestCase
         $this->assertStringContainsString('Belum ada vendor pernikahan untuk <b>“zzznotfound”</b>', $this->emptyBlock($this->get('/wedding/vendor?area=depok&q=zzznotfound')->assertOk()->getContent()));
         $this->assertSame(['no-filter', 'global', 'no-query'], array_column($es['ways'], 'key'));
         $this->assertSame('/wedding/vendor?kategori=venue&q=ballroom%20kebayoran', $es['ways'][0]['href']);
-        $this->assertSame('/cari?q=ballroom%20kebayoran&type=wedding', $es['ways'][1]['href']);
+        $this->assertSame('/wedding/vendor?q=ballroom%20kebayoran', $es['ways'][1]['href']);
         $this->assertSame('/wedding/vendor?kategori=venue&tipe=outdoor', $es['ways'][2]['href'], 'area ikut dihapus bersama q, seperti chip area di daftar ini');
         $this->assertSame(Pages::countFor('wedding', 'venue', null, ['q' => 'ballroom kebayoran']), $es['ways'][0]['n']);
         $this->assertSame(Pages::countFor('wedding', null, 'jakarta-selatan', ['tipe' => 'outdoor']), $es['ways'][2]['n']);
@@ -347,7 +359,7 @@ class EmptySearchStateTest extends TestCase
         $this->assertGreaterThan(0, Pages::countFor('wedding', 'venue', null, ['q' => $q]));
         $block = $this->emptyBlock($this->get('/wedding/venue/bekasi?q='.rawurlencode($q))->assertOk()->getContent());
         $this->assertStringContainsString('Belum ada venue pernikahan untuk <b>“'.e($q).'”</b>', $block);
-        $this->assertStringContainsString('<a class="sugg" data-way="global" href="/cari?q=ballroom%20%3Cb%3E&amp;type=wedding"', $block);
+        $this->assertStringContainsString('<a class="sugg" data-way="global" href="/wedding/vendor?q=ballroom%20%3Cb%3E"', $block);
         $this->assertStringNotContainsString('<b>x', $block);
 
         // Livewire: tulis q berisi skrip langsung di kotak cari → keadaan kosong ikut ter-escape.
@@ -463,7 +475,7 @@ class EmptySearchStateTest extends TestCase
         $this->assertSame(EmptyState::POPULAR_LIMIT, count($es['popular']));
         $this->assertSame(Pages::countFor('wedding', 'venue', null, ['q' => $q]), $es['ways'][0]['n']);
         $this->assertSame(Pages::countFor('wedding', 'venue', 'depok', ['tipe' => 'outdoor']), $es['ways'][2]['n']);
-        $this->assertSame(GlobalSearch::search($q, 'wedding')['seeAll']['count'], $es['ways'][1]['n']);
+        $this->assertSame(Pages::listing('wedding', null, null, ['q' => $q])['total'], $es['ways'][1]['n']);
         // Jalan keluar 1 membawa hasil: halaman tujuannya tidak kosong dan jumlahnya = totalnya.
         $target = Pages::listing('wedding', 'venue', null, ['q' => $q]);
         $this->assertSame($es['ways'][0]['n'], $target['total']);
