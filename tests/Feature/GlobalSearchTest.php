@@ -553,6 +553,17 @@ class GlobalSearchTest extends TestCase
         $this->assertStringContainsString('data-gs', $tpl);
     }
 
+    public function test_more_text_is_a_see_all_link_not_in_the_keyboard_index(): void
+    {
+        // "+N lainnya" adalah <a> ke href lihat semua (bukan <p> mati); tidak punya role="option"/data-index.
+        $tpl = $this->headerTemplate($this->get('/')->assertOk()->getContent());
+        $this->assertStringContainsString('<a class="gs-more"', $tpl);
+        $this->assertStringNotContainsString('<p class="gs-more"', $tpl);
+        $this->assertStringContainsString(':href="g.href"', $tpl);
+        $this->assertStringContainsString("' · Lihat semua'", $tpl);
+        $this->assertDoesNotMatchRegularExpression('/<a class="gs-more"[^>]*(role="option"|data-index)/', $tpl);
+    }
+
     /** Ambil template panel cari (#gs-tpl) dari HTML halaman dan pastikan berisi markup nsearch. */
     private function headerTemplate(string $html, string $path = '/'): string
     {

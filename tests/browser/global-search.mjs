@@ -88,6 +88,18 @@ async function desktop(browser, dark = false) {
     const allHref = await page.locator('#gs-all').getAttribute('href');
     ok(/^\/(wedding|corporate|ulang-tahun|baby-kids|social-gathering|perayaan)\/vendor\?q=ballroom$/.test(allHref), 'Lihat semua → /{jenis}/vendor?q=ballroom (' + allHref + ')');
     ok((await page.locator('#gs-all').innerText()).includes('Lihat semua hasil "ballroom"'), 'label Lihat semua memakai kueri');
+    {
+        // "+N lainnya" = tautan ke daftar lihat semua, bukan teks mati; tidak termasuk indeks keyboard.
+        const more = page.locator('.gs-grp[data-grp="cat"] .gs-more');
+        const moreTag = await more.evaluate((el) => el.tagName);
+        const moreHref = await more.getAttribute('href');
+        const moreText = await more.innerText();
+        ok(moreTag === 'A', '"+N lainnya" berupa <a> (' + moreTag + ')');
+        ok(moreHref === allHref, 'href "+N lainnya" = href Lihat semua (' + moreHref + ' vs ' + allHref + ')');
+        ok(/^\+\d+ lainnya di .+ · Lihat semua$/.test(moreText), 'label "+N lainnya" + " · Lihat semua" (' + moreText + ')');
+        const moreBox = await more.boundingBox();
+        ok(!!moreBox && moreBox.width > 0 && moreBox.height > 0, '"+N lainnya" terlihat (' + (moreBox ? Math.round(moreBox.width) + '×' + Math.round(moreBox.height) : 'tidak ada') + ')');
+    }
     ok((await overflow(page)) <= 0, 'tanpa overflow horizontal saat hasil tampil');
     await shot(page, 'desktop-1280-results' + suffix);
 
@@ -174,6 +186,10 @@ async function desktopTypeNarrow(browser) {
         const corpRows = await page.locator('.gs-grp[data-grp="cat"] li').evaluateAll((els) => els.map((e) => e.querySelector('.gs-t').textContent));
         ok(corpRows.length <= 4 && corpRows[0] === 'Venue di Corporate', 'corporate: maks. 4 baris, "Venue di Corporate" dulu (' + corpRows.join(' ; ') + ')');
         ok((await page.locator('.gs-grp[data-grp="cat"] .gs-more').innerText()).includes('lainnya di Corporate'), 'baris "+N lainnya" menyebut Corporate');
+        const moreHref = await page.locator('.gs-grp[data-grp="cat"] .gs-more').getAttribute('href');
+        ok(moreHref === '/corporate/vendor?q=ballroom', '"+N lainnya" corporate → /corporate/vendor?q=ballroom (' + moreHref + ')');
+        const moreIdx = await page.locator('.gs-grp[data-grp="cat"] .gs-more').evaluate((el) => el.hasAttribute('data-index') || el.getAttribute('role') === 'option');
+        ok(!moreIdx, '"+N lainnya" tidak punya data-index / role option');
     }
     ok(await page.locator('#gs-all').getAttribute('href') === '/corporate/vendor?q=ballroom', 'Lihat semua → corporate');
     ok((await page.locator('#gs-all').getAttribute('data-see-all')) === 'corporate', 'data-see-all=corporate');
@@ -194,6 +210,7 @@ async function desktopTypeNarrow(browser) {
     await page.keyboard.press('ArrowUp');
     await page.waitForTimeout(60);
     ok((await page.locator(q).getAttribute('aria-activedescendant')) === 'gs-all', 'panah ↑ dari baris pertama membungkus ke Lihat semua');
+    // Panah ↑ dari baris pertama mendarat di Lihat semua, bukan di tautan "+N lainnya" (tidak ada di indeks keyboard).
     const seeAllHref = await page.locator('#gs-all').getAttribute('href');
     await Promise.all([page.waitForURL((u) => u.pathname + u.search === seeAllHref), page.keyboard.press('Enter')]);
     ok(page.url().endsWith('/corporate/vendor?q=ballroom'), 'Enter pada Lihat semua membuka daftar corporate dengan q');
@@ -203,6 +220,28 @@ async function desktopTypeNarrow(browser) {
     // Daftar corporate memakai kueri yang sama: tiap vendor di halaman ada di hasil /cari.
     const listNames = await page.locator('article, .vcard, li').filter({ has: page.locator('a[href*="/corporate/catering/"], a[href*="/corporate/venue/"], a[href*="/corporate/eo/"], a[href*="/corporate/dekorasi/"], a[href*="/corporate/dokumentasi/"], a[href*="/corporate/hiburan/"], a[href*="/corporate/av-produksi/"]') }).count();
     ok(listNames >= 0, 'halaman daftar corporate terbuka');
+    await ctx.close();
+    ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
+}
+
+async function moreLinkNavigates(browser) {
+    console.log('\n== "+N lainnya" membuka daftar lihat semua ==');
+    const { ctx, page, errors } = await openPage(browser, { width: 1280, height: 900 });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await page.waitForSelector('[data-gs]');
+    const q = '#gs-q';
+    await page.locator(q).click();
+    await page.keyboard.type('ballroom', { delay: 20 });
+    await page.waitForSelector('.gs-grp');
+    const more = page.locator('.gs-grp[data-grp="cat"] .gs-more');
+    ok(await more.isVisible(), 'tautan "+N lainnya" terlihat');
+    const href = await more.getAttribute('href');
+    await Promise.all([page.waitForURL((u) => u.pathname + u.search === href), more.click()]);
+    ok(page.url().endsWith(href), 'klik "+N lainnya" membuka ' + href + ' (' + page.url() + ')');
+    ok((await page.locator('article, .vcard, li').filter({ has: page.locator('a[href*="/vendor/"]') }).count()) >= 0, 'halaman daftar terbuka');
+    const recent = await page.evaluate(() => JSON.parse(localStorage.getItem('kamalan_search_recent') || '[]'));
+    ok(recent[0] === 'ballroom', 'klik "+N lainnya" menyimpan pencarian terakhir di localStorage (' + JSON.stringify(recent) + ')');
     await ctx.close();
     ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
 }
@@ -427,6 +466,7 @@ try {
     await desktop(browser);
     await desktop(browser, true);
     await desktopTypeNarrow(browser);
+    await moreLinkNavigates(browser);
     await desktopWidths(browser);
     await recents(browser);
     await noResultAndNoJs(browser);

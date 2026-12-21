@@ -865,7 +865,9 @@ Alpine.data('globalSearch', () => ({
             const key = 'grp-' + (g.type || 'all');
             add('cat', key, 'Kategori & area', '',
                 index(g.rows.map((r, i) => ({ id: 'gs-' + key + '-r' + i, label: r.label, meta: r.meta + ' vendor', count: r.meta, href: r.href, color: color[i % 4] }))),
-                { more: g.more, moreText: g.moreText || '' });
+                // href = "lihat semua" jenis acara dengan hasil terbanyak (sama seperti tautan Lihat semua di bawah);
+                // "+N lainnya" memakainya untuk membuka daftar lengkap. Tidak ikut `flat` (indeks keyboard).
+                { more: g.more, moreText: g.moreText || '', href: d.seeAll ? d.seeAll.href : '' });
         });
         if (d.vendors.length) {
             add('vendor', 'vendors', 'Vendor', '',

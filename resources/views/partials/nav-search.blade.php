@@ -89,7 +89,10 @@
                   </li>
                 </template>
               </ul>
-              <p class="gs-more" x-show="(g.more || 0) > 0 && g.moreText !== ''" x-text="g.moreText"></p>
+              {{-- Tautan (bukan baris pilihan): tidak masuk `flat` / indeks keyboard; klik biasa = navigasi ke daftar semua hasil. --}}
+              <a class="gs-more" x-show="(g.more || 0) > 0 && g.moreText !== '' && g.href" :href="g.href" data-gs-more
+                @click="if (g.href && !$event.metaKey && !$event.ctrlKey && !$event.shiftKey && !$event.altKey && $event.button === 0) { $event.preventDefault(); go(g.href); }"
+                x-text="g.moreText + ' · Lihat semua'"></a>
             </div>
           </template>
           <template x-if="hasResults && seeAll">
