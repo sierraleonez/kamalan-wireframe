@@ -36,7 +36,7 @@ class SiteController extends Controller
         // Halaman pendarat /{type}/{cat}/{area} dengan ?area= lain dijawab di alamatnya sendiri
         // (beberapa area tampil, judul & tulisan tetap milik halaman area itu; tanpa lompatan URL
         // yang bisa berputar). Tautan internal selalu menuju /{type}/{cat}?area=a,b.
-        return $this->page('listing', Pages::listing($type, $cat, $area, $request->query(), asQuery: $area !== null));
+        return $this->page('listing', Pages::listing($type, $cat, $area, $request->query(), asQuery: $area !== null && $request->query->has('area')));
     }
 
     /** /{type}/vendor: semua vendor jenis acara ini; kategori & area lewat query string. */

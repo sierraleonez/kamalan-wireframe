@@ -39,7 +39,7 @@ class MultiAreaFilterTest extends TestCase
         // Semua vendor selalu query; area diurutkan/diedit.
         $this->assertSame('/wedding/vendor?area=jakarta-selatan,depok', P::allVendorsPath('wedding', ['area' => 'depok,jakarta-selatan']));
         $this->assertSame('/wedding/vendor?area=jakarta-selatan', P::allVendorsPath('wedding', ['area' => 'jakarta-selatan']));
-        $this->assertSame('/wedding/vendor?kategori=venue&area=jakarta-selatan,depok', P::allVendorsPath('wedding', ['kategori' => 'venue', 'area' => ['depok', 'jakarta-selatan']]));
+        $this->assertSame('/wedding/vendor?area=jakarta-selatan,depok&kategori=venue', P::allVendorsPath('wedding', ['kategori' => 'venue', 'area' => ['depok', 'jakarta-selatan']]));
         $this->assertSame('/wedding/vendor', P::allVendorsPath('wedding', ['area' => 'nope']));
     }
 
@@ -213,7 +213,7 @@ class MultiAreaFilterTest extends TestCase
             $this->assertSame($expect, $c['count'], $c['value']);
             $sum += $expect;
             $this->assertStringContainsString('area=jakarta-selatan,depok', $c['href']);
-            $this->assertStringContainsString('/wedding/vendor?kategori='.$c['value'], $c['href']);
+            $this->assertStringContainsString('/wedding/vendor?area=jakarta-selatan,depok&kategori='.$c['value'], $c['href']);
         }
         $this->assertSame($all['total'], $sum);
 
@@ -603,6 +603,283 @@ class MultiAreaFilterTest extends TestCase
         $t = Livewire::withQueryParams(['area' => 'jakarta-selatan,depok'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue']);
         $t->assertSee($total.' venue');
         $t->assertSee('Jakarta Selatan &amp; Depok', false);
+    }
+
+    /* ---------------- pendarat biasa vs daftar query (asQuery) ---------------- */
+
+    public function test_plain_landing_renders_area_buttons_and_keeps_landing_ticked(): void
+    {
+        // Pendarat tanpa ?area= = halaman pendarat biasa: sidebar Area berisi tombol toggleArea
+        // (bukan tautan ?area=), dan prop :area Livewire membawa area pendarat supaya mencentang
+        // area lain menambah area pendarat alih-alih menggantinya.
+        $html = $this->get('/wedding/venue/jakarta-selatan')->assertOk()->getContent();
+        $this->assertStringContainsString('wire:click="toggleArea(\'jakarta-selatan\')"', $html);
+        $this->assertStringContainsString("wire:click=\"toggleArea('jakarta-pusat')\"", $html);
+        $this->assertStringNotContainsString('href="/wedding/venue?area=jakarta-pusat"', $html);
+        // Prop :area Livewire di halaman pendarat = area pendarat (bukan null).
+        $this->assertSame('jakarta-selatan', Pages::listing('wedding', 'venue', 'jakarta-selatan', [])['landing']);
+        $this->assertNull(Pages::listing('wedding', 'venue', null, [])['landing']);
+        $this->assertSame('jakarta-selatan', Pages::listing('wedding', 'venue', 'jakarta-selatan', ['area' => 'depok'], asQuery: true)['landing']);
+
+        // Pendarat + ?area= lain: jawaban query di alamat pendarat; tautan sidebar berbentuk query.
+        $q = $this->get('/wedding/venue/jakarta-selatan?area=depok')->assertOk()->getContent();
+        $this->assertStringContainsString('href="/wedding/venue?area=jakarta-selatan,depok"', $q);
+        $this->assertStringContainsString('wire:navigate', $q);
+
+        // Semua vendor & daftar beberapa area: tautan query (bukan tombol).
+        $all = $this->get('/wedding/vendor')->assertOk()->getContent();
+        $this->assertStringContainsString('href="/wedding/vendor?area=jakarta-selatan"', $all);
+        $multi = $this->get('/wedding/venue?area=jakarta-selatan,depok')->assertOk()->getContent();
+        $this->assertStringContainsString('href="/wedding/venue?area=jakarta-selatan"', $multi);
+    }
+
+    public function test_area_query_array_values_give_200_not_500(): void
+    {
+        // ?area[]=x di halaman index kategori, semua vendor, dan pendarat: tidak pernah 500.
+        // Halaman index kategori: nilai array tidak membuat daftar kosong/salah area — hasil sama
+        // dengan Pages::listing dengan nilai mentah yang sama (array diabaikan seperti tak sah).
+        $want = Pages::listing('wedding', 'venue', null, ['area' => ['depok']]);
+        foreach (['area[]=depok', 'area[0]=depok', 'area%5B%5D=depok'] as $qs) {
+            $res = $this->get('/wedding/venue?'.$qs)->assertOk()->getContent();
+            preg_match('#<b>(\d+)</b> venue#', $res, $m);
+            $this->assertSame($want['total'], (int) $m[1], $qs);
+        }
+        // Semua vendor: array diabaikan → semua area vendor (daftar lengkap/penuh), 200.
+        foreach (['area[]=jakarta-selatan', 'area[0]=jakarta-selatan'] as $qs) {
+            $res = $this->get('/wedding/vendor?'.$qs)->assertOk()->getContent();
+            $this->assertSame(1, preg_match('#<b>(\d+)</b> vendor#', $res, $m), $qs);
+            $want = Pages::listing('wedding', null, null, ['area' => ['jakarta-selatan']])['total'];
+            $this->assertSame($want, (int) $m[1], $qs);
+            $this->assertStringContainsString('<link rel="canonical" href="'.url('/wedding/vendor').'">', $res);
+        }
+        // Pendarat + ?area= array: 200 = sama dengan permintaan Pages::listing mentah yang sama
+        // (array diperlakukan seperti Filters::areas: elemennya dipakai, bukan 500).
+        foreach (['area[]=depok', 'area[0]=jakarta-pusat'] as $qs) {
+            $raw = ['area' => [str_contains($qs, 'depok') ? 'depok' : 'jakarta-pusat']];
+            $landing = Pages::listing('wedding', 'venue', 'jakarta-selatan', $raw);
+            $res = $this->get('/wedding/venue/jakarta-selatan?'.$qs)->assertOk()->getContent();
+            $this->assertStringContainsString('<b>'.$landing['total'].'</b> venue', $res, $qs);
+            $this->assertStringContainsString('<link rel="canonical" href="'.url('/wedding/venue/jakarta-selatan').'">', $res, $qs);
+        }
+
+        // Livewire: area array di query string tidak membuat error (tidak TypeError → 200);
+        // Filters::areas membacanya sama seperti Pages::listing (elеmennya dipakai & dinormalkan).
+        $lw = Livewire::withQueryParams(['area' => ['depok']])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan']);
+        $this->assertSame('jakarta-selatan,depok', $lw->get('areaSel'));
+        $lwAll = Livewire::withQueryParams(['area' => ['jakarta-selatan']])->test(Listing::class, ['type' => 'wedding', 'cat' => '']);
+        $this->assertSame('jakarta-selatan', $lwAll->get('areaSel'));
+        $this->assertGreaterThan(0, $lwAll->get('total') ?? 1);
+        // Nilai array dari state (bukan query string) pada setAreas dinormalkan seperti string daftar.
+        $t = Livewire::test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan']);
+        $t->call('setAreas', [['depok'], 'jakarta-selatan']);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan,depok', $t->effects['redirect']);
+    }
+
+    public function test_landing_tick_second_area_and_reload_round_trip(): void
+    {
+        // Halaman pendarat (server): tombol toggleArea → Livewire → redirect ke ?area=a,b (form
+        // query, bukan /{type}/{cat}/{area1}). Setelah reload keduanya tercentang dan aktif.
+        $t = Livewire::test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan'])
+            ->call('toggleArea', 'jakarta-pusat');
+        $url = $t->effects['redirect'];
+        $this->assertSame('/wedding/venue?area=jakarta-selatan,jakarta-pusat', $url);
+
+        $html = $this->get($url)->assertOk()->getContent();
+        $p = Pages::listing('wedding', 'venue', null, ['area' => 'jakarta-selatan,jakarta-pusat']);
+        $this->assertSame(count($this->slugs('wedding', 'venue', ['jakarta-selatan', 'jakarta-pusat'])), $p['total']);
+        $this->assertStringContainsString('<b>'.$p['total'].'</b> venue', $html);
+        $on = array_column(array_filter($p['areaGroup']['options'], fn ($o) => $o['on']), 'id');
+        $this->assertSame(['jakarta-selatan', 'jakarta-pusat'], array_values($on));
+        // Di halaman ?area=a,b area aktif adalah tautan yang melepas area itu (bukan tombol).
+        $onOption = collect($p['areaGroup']['options'])->firstWhere('id', 'jakarta-pusat');
+        $this->assertStringContainsString('href="'.$onOption['href_off'].'"', $html);
+        $this->assertSame('/wedding/venue?area=jakarta-selatan', $onOption['href_off']);
+
+        // Livewire di halaman ?area=a,b: tick area ketiga menambah (bukan mengganti).
+        $m = Livewire::withQueryParams(['area' => 'jakarta-selatan,jakarta-pusat'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue']);
+        $this->assertSame('jakarta-selatan,jakarta-pusat', $m->get('areaSel'));
+        $m->call('toggleArea', 'tangerang');
+        $this->assertSame('/wedding/venue?area=jakarta-selatan,jakarta-pusat,tangerang', $m->effects['redirect']);
+    }
+
+    public function test_zero_count_options_are_disabled_unless_ticked(): void
+    {
+        // Pendarat Jakarta Selatan + q=kebayoran: hanya Jakarta Selatan berjumlah 3, area lain 0.
+        // Tipe: Indoor 1, Outdoor 2; "Harga 30–50 jt" etc.
+        $p = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['q' => 'kebayoran']);
+        $byArea = array_column($p['areaGroup']['options'], 'count', 'id');
+        $this->assertSame(3, $byArea['jakarta-selatan']);
+        $this->assertSame(0, $byArea['depok']);
+        $this->assertSame(0, $byArea['jakarta-pusat']);
+        $this->assertFalse(collect($p['areaGroup']['options'])->firstWhere('id', 'depok')['on']);
+
+        // HTML sidebar: opsi 0 hasil (tidak tercentang) abu-abu & tidak bisa diklik; yang tercentang
+        // dan yang masih > 0 tidak diberi aria-disabled.
+        $html = preg_replace('/<!--.*?-->/s', '', $this->get('/wedding/venue/jakarta-selatan?q=kebayoran')->assertOk()->getContent());
+        $btn = function (string $click) use ($html): string {
+            $this->assertSame(1, preg_match('#<button[^>]*wire:click="'.preg_quote($click, '#').'"[^>]*>#', $html, $m), $click);
+
+            return $m[0];
+        };
+        foreach (["toggleArea('depok')", "toggleArea('jakarta-pusat')", "toggleArea('jakarta-barat')"] as $c) {
+            $tag = $btn($c);
+            $this->assertStringContainsString('is-disabled', $tag, $c);
+            $this->assertStringContainsString('aria-disabled="true"', $tag, $c);
+            $this->assertStringContainsString('tabindex="-1"', $tag, $c);
+        }
+        $on = $btn("toggleArea('jakarta-selatan')");
+        $this->assertMatchesRegularExpression('#class="fopt on"#', $on);
+        $this->assertStringNotContainsString('aria-disabled', $on);
+        // Band filter dengan 0 hasil juga aria-disabled; band yang berjumlah > 0 tidak.
+        foreach ([["harga", "lt30"], ["harga", "80-plus"]] as [$k, $id]) {
+            $tag = $btn("sheetBand('{$k}', '{$id}')");
+            $this->assertStringContainsString('is-disabled', $tag);
+            $this->assertStringContainsString('aria-disabled="true"', $tag);
+            $this->assertStringContainsString('tabindex="-1"', $tag);
+        }
+        $ok = $btn("sheetBand('tipe', 'indoor')");
+        $this->assertStringNotContainsString('is-disabled', $ok);
+        $this->assertStringNotContainsString('aria-disabled', $ok);
+
+        // Picker chip HP (openPick): opsi 0 hasil nonaktif; yang berjumlah > 0 tetap bisa diklik.
+        $pick = preg_replace('/<!--.*?-->/s', '', Livewire::withQueryParams(['q' => 'kebayoran'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan'])
+            ->call('openPick', 'area')->html());
+        $ptag = function (string $click) use ($pick): string {
+            $this->assertSame(1, preg_match('#<button[^>]*wire:click="'.preg_quote($click, '#').'"[^>]*>#', $pick, $m), $click);
+
+            return $m[0];
+        };
+        $dis = $ptag("pickOpt('area', 'depok')");
+        $this->assertStringContainsString('is-disabled', $dis);
+        $this->assertStringContainsString('aria-disabled="true"', $dis);
+        $this->assertStringContainsString('tabindex="-1"', $dis);
+        $active = $ptag("pickOpt('area', 'jakarta-selatan')");
+        $this->assertMatchesRegularExpression('#class="chip on"#', $active);
+        $this->assertStringNotContainsString('aria-disabled', $active);
+        // Area lain berjumlah 0 (tidak tercentang) → nonaktif juga di picker.
+        $other = $ptag("pickOpt('area', 'tangerang')");
+        $this->assertStringContainsString('is-disabled', $other);
+        $this->assertStringContainsString('aria-disabled="true"', $other);
+
+        // Sheet HP (openSheet): area draf mengikuti area terpilih; opsi 0 hasil di luar pilihan nonaktif.
+        $sheetHtml = preg_replace('/<!--.*?-->/s', '', Livewire::withQueryParams(['q' => 'kebayoran'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan'])
+            ->call('openSheet')->html());
+        $stag = function (string $click) use ($sheetHtml): string {
+            $this->assertSame(1, preg_match('#<button[^>]*wire:click="'.preg_quote($click, '#').'"[^>]*>#', $sheetHtml, $m), $click);
+
+            return $m[0];
+        };
+        $sd = $stag("sheetArea('depok')");
+        $this->assertStringContainsString('is-disabled', $sd);
+        $this->assertStringContainsString('aria-disabled="true"', $sd);
+        $sa = $stag("sheetArea('jakarta-selatan')");
+        $this->assertMatchesRegularExpression('#class="chip on"#', $sa);
+        $this->assertStringNotContainsString('aria-disabled', $sa);
+        $sbd = $stag("draftBand('harga', 'lt30')");
+        $this->assertStringContainsString('aria-disabled="true"', $sbd);
+        $so = $stag("draftBand('tipe', 'indoor')");
+        $this->assertStringNotContainsString('aria-disabled', $so);
+
+        // Opsi yang tercentang TETAPI berjumlah 0 (pilihan dari URL yang sekarang kosong) tidak
+        // dinonaktifkan: pengguna harus bisa melepasnya. depok ikut tercentang dengan q yang
+        // tidak cocok di depok → depok 0 tapi tetap on.
+        $p2 = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['area' => 'depok', 'q' => 'kebayoran']);
+        $this->assertSame('jakarta-selatan,depok', $p2['area']);
+        $depok = collect($p2['areaGroup']['options'])->firstWhere('id', 'depok');
+        $this->assertTrue($depok['on']);
+        $this->assertSame(0, $depok['count']);
+        // Melepas depok dari daftar query = ?area=jakarta-selatan saja (+ q terakhir).
+        $this->assertSame('/wedding/venue?area=jakarta-selatan&q=kebayoran', $depok['href_off']);
+        $lw = Livewire::withQueryParams(['q' => 'kebayoran'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan']);
+        $lw->call('toggleArea', 'depok');
+        $this->assertSame('/wedding/venue?area=jakarta-selatan,depok&q=kebayoran', $lw->effects['redirect']);
+        $m = preg_replace('/<!--.*?-->/s', '', Livewire::withQueryParams(['area' => 'jakarta-selatan,depok', 'q' => 'kebayoran'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])->html());
+        // Depok tercentang & berjumlah 0 → tautan aktif, bukan is-disabled/aria-disabled.
+        $this->assertSame(1, preg_match('#<a[^>]*href="/wedding/venue\?area=jakarta-selatan&(?:amp;)?q=kebayoran"[^>]*>#', $m, $ma));
+        $this->assertMatchesRegularExpression('#class="fopt on"#', $ma[0]);
+        $this->assertStringNotContainsString('aria-disabled', $ma[0]);
+        // Jakarta Pusat 0 dan tidak tercentang → tautan nonaktif (bukan bisa diklik).
+        $this->assertSame(1, preg_match('#<a[^>]*href="[^"]*jakarta-pusat[^"]*"[^>]*>#', $m, $mb));
+        $this->assertStringContainsString('is-disabled', $mb[0]);
+        $this->assertStringContainsString('aria-disabled="true"', $mb[0]);
+        $this->assertStringContainsString('tabindex="-1"', $mb[0]);
+        // Picker HP: depok (on, 0) tetap bisa diklik; jakarta-pusat (0, off) nonaktif.
+        $mp = preg_replace('/<!--.*?-->/s', '', Livewire::withQueryParams(['area' => 'jakarta-selatan,depok', 'q' => 'kebayoran'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])->call('openPick', 'area')->html());
+        $this->assertSame(1, preg_match('#<button[^>]*wire:click="pickOpt\(\'area\', \'depok\'\)"[^>]*>#', $mp, $mc));
+        $this->assertMatchesRegularExpression('#class="chip on"#', $mc[0]);
+        $this->assertStringNotContainsString('aria-disabled', $mc[0]);
+        $this->assertSame(1, preg_match('#<button[^>]*wire:click="pickOpt\(\'area\', \'jakarta-pusat\'\)"[^>]*>#', $mp, $md));
+        $this->assertStringContainsString('is-disabled', $md[0]);
+        $this->assertStringContainsString('aria-disabled="true"', $md[0]);
+    }
+
+    public function test_sidebar_and_quick_counts_follow_search_query(): void
+    {
+        // Hitungan per opsi area & filter di sidebar, chip cepat HP, dan draf sheet dihitung
+        // dengan q yang sedang aktif — sama dengan Pages::countFor(..., q), bukan hitungan penuh.
+        $p = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['q' => 'kebayoran']);
+        $this->assertSame(3, $p['total']);
+        foreach ($p['areaGroup']['options'] as $o) {
+            $this->assertSame(Pages::countFor('wedding', 'venue', $o['id'], ['q' => 'kebayoran']), $o['count'], $o['id']);
+        }
+        $byArea = array_column($p['areaGroup']['options'], 'count', 'id');
+        $this->assertSame(3, $byArea['jakarta-selatan']);
+        $this->assertSame(0, $byArea['depok']);
+        // Tanpa q: Jakarta Selatan 8 venue, Depok 0; dengan q hitungan berubah.
+        $noQ = array_column(Pages::listing('wedding', 'venue', 'jakarta-selatan', [])['areaGroup']['options'], 'count', 'id');
+        $this->assertSame(Pages::countFor('wedding', 'venue', 'jakarta-selatan', []), $noQ['jakarta-selatan']);
+        $this->assertGreaterThan($byArea['jakarta-selatan'], $noQ['jakarta-selatan']);
+
+        $tipe = collect($p['groups'])->firstWhere('key', 'tipe');
+        foreach ($tipe['options'] as $o) {
+            $this->assertSame(Pages::countFor('wedding', 'venue', 'jakarta-selatan', ['q' => 'kebayoran', 'tipe' => $o['id']]), $o['count'], $o['id']);
+        }
+        $byTipe = array_column($tipe['options'], 'count', 'id');
+        $this->assertSame(1, $byTipe['indoor']);
+        $this->assertSame(2, $byTipe['outdoor']);
+
+        // q="ballroom": Indoor 2 (di Jakarta Selatan), Outdoor 0 (padahal tanpa q Outdoor ada) —
+        // hitungan memang disaring q, bukan hitungan penuh.
+        $ball = Pages::listing('wedding', 'venue', 'jakarta-selatan', ['q' => 'ballroom']);
+        $ballTipe = array_column(collect($ball['groups'])->firstWhere('key', 'tipe')['options'], 'count', 'id');
+        $this->assertSame(2, $ballTipe['indoor']);
+        $this->assertSame(0, $ballTipe['outdoor']);
+        $this->assertGreaterThan(0, Pages::countFor('wedding', 'venue', 'jakarta-selatan', ['tipe' => 'outdoor']));
+        $this->assertSame(0, Pages::countFor('wedding', 'venue', 'jakarta-selatan', ['q' => 'ballroom', 'tipe' => 'outdoor']));
+        foreach (collect($ball['groups'])->firstWhere('key', 'tipe')['options'] as $o) {
+            $this->assertSame(Pages::countFor('wedding', 'venue', 'jakarta-selatan', ['q' => 'ballroom', 'tipe' => $o['id']]), $o['count'], $o['id']);
+        }
+
+        // Chip cepat HP (area): hitungan mengikuti q (hanya area dengan hasil > 0).
+        $quickArea = collect($ball['quick'])->firstWhere('key', 'area');
+        $qk = array_column($quickArea['options'], 'count', 'id');
+        $this->assertSame(2, $qk['jakarta-selatan']);
+        $this->assertSame(3, $qk['depok']);
+        $this->assertGreaterThan(0, Pages::countFor('wedding', 'venue', 'depok', []));
+        foreach ($quickArea['options'] as $o) {
+            $this->assertSame(Pages::countFor('wedding', 'venue', $o['id'], ['q' => 'ballroom']), $o['count'], $o['id']);
+        }
+
+        // Livewire (q dari kotak cari): daftar & draf sheet ikut q; apply membawa q.
+        $lw = Livewire::withQueryParams(['q' => 'ballroom'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan'])
+            ->assertSee('<b>2</b> venue', false)
+            ->call('openSheet')
+            ->assertSee('Tampilkan 2 hasil')
+            ->call('draftBand', 'tipe', 'indoor')
+            ->assertSee('Tampilkan 2 hasil')
+            ->call('draftBand', 'tipe', 'outdoor')
+            ->assertSee('0 hasil — tetap tampilkan')
+            ->call('applySheet')
+            ->assertRedirect('/wedding/venue/jakarta-selatan?tipe=outdoor&q=ballroom');
+
+        // Halaman semua vendor: countFor kategori & area juga mengikuti q.
+        $all = Pages::listing('wedding', null, null, ['q' => 'rooftop']);
+        $this->assertGreaterThan(0, $all['total']);
+        $cat = collect($all['catOptions'])->firstWhere('value', 'venue');
+        $this->assertSame(Pages::countFor('wedding', 'venue', null, ['q' => 'rooftop']), $cat['count']);
+        foreach ($all['areaGroup']['options'] as $o) {
+            $this->assertSame(Pages::countFor('wedding', null, $o['id'], ['q' => 'rooftop']), $o['count'], $o['id']);
+        }
     }
 
 }

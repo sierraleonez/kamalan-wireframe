@@ -52,14 +52,22 @@ final class Catalog
             return self::$data = self::build();
         }
 
-        if (! is_file($cache)) {
-            $tmp = $cache.'.'.getmypid().'.tmp';
-            file_put_contents($tmp, '<?php return '.var_export(self::build(), true).';');
-            rename($tmp, $cache);
-            self::invalidate($cache);
+        if (is_file($cache)) {
+            $data = require $cache;
+            // Cache lama (dibangun sebelum kunci 'search' ada, mis. sebelum P3a ter-deploy) tidak
+            // punya teks pencarian: semua kueri akan cocok dengan nol vendor. Anggap basi, bangun ulang.
+            if (is_array($data) && array_key_exists('search', $data)) {
+                return self::$data = $data;
+            }
         }
 
-        return self::$data = require $cache;
+        $built = self::build();
+        $tmp = $cache.'.'.getmypid().'.tmp';
+        file_put_contents($tmp, '<?php return '.var_export($built, true).';');
+        rename($tmp, $cache);
+        self::invalidate($cache);
+
+        return self::$data = $built;
     }
 
     /** Buang cache; permintaan berikutnya membangun ulang dari database. */
@@ -255,6 +263,18 @@ final class Catalog
             $refs[$v->ref] = ['v', $v->slug];
         }
 
+        // Teks pencarian per vendor (Search): hanya baris di $vendors — himpunan yang sama dengan
+        // daftar publik — jadi vendor yang tidak tampil di daftar publik tidak pernah punya entri
+        // dan tidak pernah cocok. Tidak ikut diekspor ke view/OG; hanya dibaca Search::filter().
+        $searchFor = [
+            'categories' => array_map(fn ($c) => $c['name'], $cats),
+            'areas' => array_map(fn ($a) => ['name' => $a['name'], 'short' => $a['short']], $areas),
+        ];
+        $search = [];
+        foreach ($vendors as $slug => $v) {
+            $search[$slug] = Search::text($v, $searchFor);
+        }
+
         $members = DB::table('bundle_members')->orderBy('sort')->get()->groupBy('bundle_id');
         $bundles = [];
         foreach (DB::table('bundles')->orderBy('sort')->orderBy('id')->get() as $b) {
@@ -336,10 +356,22 @@ final class Catalog
             'types' => $types,
             'categories' => $cats,
             'vendors' => $vendors,
+            'search' => $search,
             'bundles' => $bundles,
             'collections' => $collections,
             'refs' => $refs,
         ];
+    }
+
+    /**
+     * Teks pencarian per slug vendor, dibangun untuk semua vendor yang tampil di daftar publik.
+     * Kosong (bukan error) kalau katalog lama belum memilikinya; vendor tanpa entri tidak cocok.
+     *
+     * @return array<string,string>
+     */
+    public static function searchText(): array
+    {
+        return self::data()['search'] ?? [];
     }
 
     /** Slug yang dipilih admin untuk bagian beranda ('vendors', 'bundles', 'collections'); [] = otomatis. */

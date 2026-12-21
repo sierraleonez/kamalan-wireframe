@@ -6,18 +6,22 @@ use App\Catalog\Catalog;
 use App\Catalog\Filters;
 use App\Catalog\Pages;
 use App\Catalog\Present;
+use App\Catalog\Search;
 use Livewire\Attributes\Locked;
-use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * Listing kategori. Filter tersimpan di query string lewat #[Url],
- * jadi setiap keadaan, termasuk hasil kosong, tetap bisa dibagikan.
+ * Listing kategori. Filter tersimpan di query string lewat #[Url] (App\Livewire\Url: nilai
+ * query non-string diabaikan, bukan TypeError), jadi setiap keadaan, termasuk hasil kosong,
+ * tetap bisa dibagikan.
  *
  * Area ikut alamat: satu area di /{type}/{cat}/{area} (halaman pendarat), beberapa area
  * di /{type}/{cat}?area=a,b; di halaman semua vendor semua area di ?area=. Karena alamat
  * bisa berubah bentuk (bukan sekadar query), perubahan area/kategori di halaman biasa
  * dinavigasi (navigate: true) — sama seperti halaman semua vendor.
+ *
+ * Pencarian (?q=) bukan filter: tidak masuk draf sheet, tidak jadi chip filter aktif, dan
+ * tidak mengubah hitungan filter yang aktif — tapi selalu ikut di setiap navigasi.
  */
 class Listing extends Component
 {
@@ -40,6 +44,14 @@ class Listing extends Component
      * ?areaSel=, bukan ?area=.)
      */
     public string $areaSel = '';
+
+    /**
+     * Halaman pendarat /{type}/{cat}/{area} yang sedang menjawab ?area= lain (daftar query):
+     * bentuk alamat & tautan internal memakai query (Present::listingPath asQuery), bukan segmen
+     * area. Tanpa ?area= di permintaan tetap halaman pendarat biasa (centang area = toggleArea).
+     */
+    #[Locked]
+    public bool $asQuery = false;
 
     /** Kategori yang dipilih di halaman semua vendor ('' = Semua). Dibaca dari ?kategori= dan ditulis balik. */
     #[Url(as: 'kategori', except: '')]
@@ -81,6 +93,20 @@ class Listing extends Component
     #[Url(except: '')]
     public string $urut = '';
 
+    /**
+     * Pencarian di dalam daftar (?q=), sama di semua halaman daftar termasuk /{type}/vendor.
+     * Dibaca lewat #[Url] supaya q masuk state Livewire (tidak dobel dengan query alamat:
+     * urlQuery() hanya dipakai untuk navigasi halaman semua vendor dan filter biasa).
+     */
+    #[Url(except: '')]
+    public string $q = '';
+
+    /**
+     * Isi kotak cari yang sedang diketik (wire:model.live.debounce.300ms). Bukan filter dan bukan
+     * sumber kebenaran: setiap perubahan diteruskan ke $q, satu-satunya nilai pencarian.
+     */
+    public string $searchQ = '';
+
     public int $shown = Pages::PER_PAGE;
 
     /** Sheet filter HP: draf yang belum diterapkan. */
@@ -118,13 +144,19 @@ class Listing extends Component
         if ($areas !== [] && ! ($this->isAll() && $this->sheet)) {
             $q['area'] = implode(',', $areas);
         }
+        // Pencarian bukan filter, tapi ikut di query halaman (daftar, hitungan, tautan). Paling
+        // akhir supaya urutan URL Present::path(): area dulu, q terakhir.
+        if ($this->q !== '') {
+            $q['q'] = $this->q;
+        }
 
         return $q;
     }
 
     /**
      * Filter aktif dengan nama properti (cateringBebas=1, …): sama dengan kunci yang ditulis
-     * #[Url] di halaman biasa, jadi navigasi Livewire berperilaku sama.
+     * #[Url] di halaman biasa, jadi navigasi Livewire berperilaku sama. Pencarian (q) selalu ikut
+     * di setiap navigasi, paling akhir; area & kategori ditambahkan target().
      */
     private function urlQuery(): array
     {
@@ -136,6 +168,9 @@ class Listing extends Component
         }
         if ($this->urut !== '') {
             $q['urut'] = $this->urut;
+        }
+        if ($this->q !== '') {
+            $q['q'] = $this->q;
         }
 
         return $q;
@@ -170,8 +205,11 @@ class Listing extends Component
     }
 
     /**
-     * Alamat lengkap untuk keadaan filter $q (nama properti/alias + area + urut), normalkan area:
-     * satu area di halaman kategori = /{type}/{cat}/{area}; beberapa area = /{type}/{cat}?area=a,b.
+     * Alamat lengkap untuk keadaan filter $q (nama properti/alias + area + urut + q), normalkan
+     * area: satu area di halaman kategori = /{type}/{cat}/{area}; beberapa area =
+     * /{type}/{cat}?area=a,b. Pencarian ($q['q']) selalu ikut (Present::path menaruhnya terakhir).
+     * Kunci query memakai nama properti/alias (kategori, area, tipe, catering-bebas, …): sama
+     * dengan #[Url] di halaman biasa, jadi navigasi Livewire tidak berubah-ubah antara keduanya.
      */
     private function target(array $q, ?string $anchor = null): string
     {
@@ -204,10 +242,16 @@ class Listing extends Component
             $areas = Filters::areas($path, ...array_values($fromQuery));
         }
         $this->areaSel = implode(',', $areas);
+        // Pendarat dengan ?area= di permintaan → daftar query (tautan internal berbentuk query).
+        $this->asQuery = ! $this->isAll() && $path !== [] && $fromQuery !== [];
         if ($this->isAll()) {
             $k = request()->query('kategori');
             $this->kategori = is_string($k) && Catalog::hasCategory($this->type, $k) ? $k : '';
         }
+        // Pencarian dari URL (termasuk referer permintaan Livewire) dirapikan dengan aturan yang
+        // sama dengan Pages::listing. Nilai pertama dari #[Url] menang saat mount.
+        $this->q = Pages::searchQuery(['q' => $this->q !== '' ? $this->q : request()->query('q')]);
+        $this->searchQ = $this->q;
     }
 
     public function updated(string $name): void
@@ -216,6 +260,22 @@ class Listing extends Component
             // ?area= berubah lewat properti: tulis ulang alamat (bukan sekadar replace ?areaSel=).
             $this->shown = Pages::PER_PAGE;
             $this->navigate();
+
+            return;
+        }
+        // Kotak cari: isi yang diketik diteruskan ke $q (satu-satunya nilai pencarian), lalu $q
+        // yang dirapikan / dinavigasi lewat cabang 'q' di bawah.
+        if ($name === 'searchQ') {
+            // Isi kotak (wire:model.live.debounce.300ms) → $q, lalu perlakukan seperti perubahan q
+            // (rapikan, navigasi bila alamat berbentuk lain). Assignment langsung tidak memicu
+            // updated('q') lagi.
+            $this->q = $this->searchQ;
+            $this->handleQChanged();
+
+            return;
+        }
+        if ($name === 'q') {
+            $this->handleQChanged();
 
             return;
         }
@@ -255,7 +315,31 @@ class Listing extends Component
         }
     }
 
-    /** Navigasi ke alamat listing dengan filter aktif ($q menimpa: nama properti/alias → nilai). */
+    /**
+     * Perubahan pencarian ($this->q sudah berisi nilai baru): rapikan; di halaman semua vendor
+     * (satu alamat query string) dinavigasi; di halaman kategori q hidup lewat #[Url] kecuali
+     * alamatnya berbentuk lain (?area=a,b / pendarat + ?area=lain) yang perlu ditulis ulang.
+     */
+    private function handleQChanged(): void
+    {
+        $this->shown = Pages::PER_PAGE;
+        $this->q = Pages::searchQuery(['q' => $this->q]);
+        if ($this->isAll()) {
+            $this->navigate();
+
+            return;
+        }
+        $this->syncSearchBox();
+        if ($this->needsQAddress()) {
+            $this->navigate();
+        }
+    }
+
+    /**
+     * Navigasi ke alamat listing dengan filter aktif ($q menimpa: nama properti/alias → nilai).
+     * urlQuery() (dari properti) yang dipakai, bukan JSON request, jadi q/area/filter selalu
+     * sesuai state terbaru.
+     */
     private function navigate(array $q = [], ?string $anchor = null): void
     {
         $this->redirect($this->target(array_filter($q + $this->urlQuery(), fn ($v) => $v !== null && $v !== ''), $anchor), navigate: true);
@@ -306,7 +390,22 @@ class Listing extends Component
         }
         $areas = $this->areas();
 
-        return count($areas) > 1 || ($this->area !== null && $areas !== [] && $areas !== [$this->area]);
+        // Beberapa area (?area=a,b) & daftar area di halaman index: bentuk alamatnya query. Satu
+        // area di pendarat & filter biasa cukup hidup lewat #[Url] — kecuali saat ada pencarian:
+        // perubahan filter/urutan ditulis ulang ke alamat kanonis (Present::path: area, filter,
+        // urut, q terakhir) supaya q tidak bergeser ke depan (?q=…&tipe=…).
+        return count($areas) > 1 || ($this->area === null && $areas !== []) || $this->q !== '';
+    }
+
+    /** Perubahan pencarian (mengetik q): alamat hanya ditulis ulang bila bentuknya bukan query biasa. */
+    private function needsQAddress(): bool
+    {
+        if ($this->isAll()) {
+            return true;
+        }
+        $areas = $this->areas();
+
+        return count($areas) > 1 || ($this->area === null && $areas !== []);
     }
 
     /** Ganti area terpilih (daftar slug); dipakai sidebar, sheet, dan picker chip HP. */
@@ -322,12 +421,14 @@ class Listing extends Component
 
             return;
         }
-        // Halaman kategori: satu area = halaman pendaratnya; beberapa area = query di /{type}/{cat};
-        // alamat yang sudah benar bentuknya cukup hidup lewat #[Url] (tanpa navigasi).
+        // Halaman kategori: satu area = halaman pendaratnya; beberapa area = query di /{type}/{cat}.
+        // Alamat yang sudah benar bentuknya (satu area di path, atau tanpa area) cukup hidup lewat
+        // #[Url] (tanpa navigasi); ?area=… yang bukan bentuk kanonis (mis. satu area di daftar
+        // index atau pendarat area lain) ditulis ulang ke alamat pendarat area itu.
         $wantAll = count($want) === 1 ? $want[0] : implode(',', $want);
         $current = $this->areas();
         $currentAll = count($current) === 1 ? $current[0] : implode(',', $current);
-        if ($wantAll === $currentAll) {
+        if ($wantAll === $currentAll && ! $this->needsAddress()) {
             return;
         }
         $this->areaSel = $wantAll;
@@ -343,6 +444,40 @@ class Listing extends Component
         $areas = $this->areas();
         $areas = in_array($slug, $areas, true) ? array_diff($areas, [$slug]) : [...$areas, $slug];
         $this->setAreas($areas);
+    }
+
+    /** Hapus pencarian (✕ di "Hasil untuk '…'"): daftar kembali tanpa q. */
+    public function clearSearch(): void
+    {
+        $this->shown = Pages::PER_PAGE;
+        $this->q = '';
+        if ($this->isAll()) {
+            // Semua vendor: satu alamat (query string) — target() membawa kategori, area terpilih
+            // ($areaSel), filter, dan urutan; q sudah kosong jadi tidak ditulis.
+            $this->redirect($this->target($this->urlQuery()), navigate: true);
+
+            return;
+        }
+        // Halaman biasa: q hidup lewat #[Url] (App\Livewire\Url), jadi cukup dikosongkan — kecuali
+        // alamatnya sedang berbentuk lain (?area=a,b / pendarat ?area=lain): tulis ulang alamatnya.
+        $this->syncSearchBox();
+        if ($this->needsQAddress()) {
+            $this->navigate();
+        }
+    }
+
+    /** Enter di kotak cari: tanpa JS, form GET biasa yang mengirim ?q=; dengan JS, sama dengan q. */
+    public function submitSearch(): void
+    {
+        $this->q = $this->searchQ;
+        $this->handleQChanged();
+    }
+
+    /** Samakan isi kotak cari dengan $q (setelah q dirapikan/dihapus/berubah dari navigasi). */
+    private function syncSearchBox(): void
+    {
+        $this->searchQ = $this->q;
+        $this->dispatch('q-updated', q: $this->q);
     }
 
     public function more(): void
@@ -435,7 +570,9 @@ class Listing extends Component
 
     public function openSheet(): void
     {
-        $this->draft = $this->query();
+        // Draf hanya filter: q bukan filter (tidak masuk draf; applySheet membawa q terpisah),
+        // area terpilih dari $areaSel (termasuk beberapa area di ?area=a,b).
+        $this->draft = array_diff_key($this->query(), ['urut' => 1, 'q' => 1]);
         $this->draftArea = implode(',', $this->areas());
         $this->sheetPicked = '';
         $this->pick = '';
@@ -521,6 +658,11 @@ class Listing extends Component
         if ($this->urut !== '') {
             $q['urut'] = $this->urut;
         }
+        // Pencarian bukan bagian draf filter (q tidak ada di $this->draft), tapi dibawa terpisah
+        // apa adanya; Present::path menaruhnya paling akhir di alamat.
+        if ($this->q !== '') {
+            $q['q'] = $this->q;
+        }
         $this->sheet = false;
         $cur = $this->areas();
         $areas = Filters::areas($this->draftArea);
@@ -545,14 +687,15 @@ class Listing extends Component
         $picked = $this->isAll() ? (($this->sheet && $this->sheetPicked !== '' ? $this->sheetPicked : $this->kategori) ?: null) : $cat;
         // Halaman pendarat /{type}/{cat}/{area}: setiap ?area= dijawab di alamat pendarat itu
         // (tanpa lompatan); area dari path dipasang sendiri oleh mount() ke $raw['area'].
-        $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->area !== null, sheetPicked: $this->sheet ? $this->sheetPicked : '');
+        $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '');
         $sheetCount = null;
         $draftQuery = null;
         if ($this->sheet) {
             $draftAreas = Filters::areas($this->draftArea);
             $dq = Filters::normalize(Filters::defs($this->type, $cat), $this->draft);
             $draftQuery = $dq + ($draftAreas ? ['area' => implode(',', $draftAreas)] : []);
-            $sheetCount = Pages::countFor($this->type, $cat, $draftAreas ?: null, $dq);
+            // Hitungan draf sheet mengikuti pencarian aktif (q bukan filter, tapi menyaring daftar).
+            $sheetCount = Pages::countFor($this->type, $cat, $draftAreas ?: null, $dq + ($this->q !== '' ? ['q' => $this->q] : []));
         }
 
         return view('livewire.listing', ['p' => $p, 'props' => self::PROPS, 'sheetCount' => $sheetCount, 'draftQuery' => $draftQuery]);

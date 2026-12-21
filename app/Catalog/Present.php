@@ -203,10 +203,34 @@ final class Present
         } elseif ($areas !== []) {
             $q = ['area' => implode(',', $areas)] + $q;
         }
-        $q = array_filter($q, fn ($v) => $v !== null && $v !== '');
-        $qs = self::query($q);
 
-        return '/'.$type.'/'.$cat.($seg ? '/'.$seg : '').($qs !== '' ? '?'.$qs : '');
+        return self::path('/'.$type.'/'.$cat.($seg ? '/'.$seg : ''), $q);
+    }
+
+    /**
+     * Alamat dengan query string. Nilai kosong/null dibuang. Area (daftar koma ?area=a,b) selalu
+     * ditulis lebih dulu, pencarian (q) selalu paling akhir supaya tautan stabil
+     * (mis. ?area=a,b&tipe=indoor&q=…).
+     */
+    private static function path(string $base, array $q): string
+    {
+        $q = array_filter($q, fn ($v) => $v !== null && $v !== '');
+        $ordered = [];
+        if (isset($q['area'])) {
+            $ordered['area'] = $q['area'];
+            unset($q['area']);
+        }
+        if (isset($q['q'])) {
+            $search = $q['q'];
+            unset($q['q']);
+            $ordered += $q;
+            $ordered['q'] = $search;
+        } else {
+            $ordered += $q;
+        }
+        $qs = self::query($ordered);
+
+        return $base.($qs !== '' ? '?'.$qs : '');
     }
 
     /** Query string RFC 3986, tapi koma pada daftar area (?area=a,b) dibiarkan supaya URL rapi. */
@@ -236,10 +260,9 @@ final class Present
                 unset($q['area']);
             }
         }
-        $q = array_filter($q, fn ($v) => $v !== null && $v !== '');
-        $qs = self::query($q);
+        $path = self::path('/'.$type.'/vendor', $q);
 
-        return '/'.$type.'/vendor'.($qs !== '' ? '?'.$qs : '').($anchor && $qs !== '' ? '#'.$anchor : '');
+        return $path.(str_contains($path, '?') && $anchor ? '#'.$anchor : '');
     }
 
     /* ---------- WhatsApp ---------- */

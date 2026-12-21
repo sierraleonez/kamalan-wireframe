@@ -6,6 +6,12 @@
     <p class="eyebrow">{{ $p['eyebrow'] }}</p>
     <h1 class="display">{{ $p['h1'] }}</h1>
     <p class="lead" style="max-width:56ch">{{ $p['lead'] }}</p>
+    {{-- Pencarian di hero: form GET biasa ke /{type}/vendor?q=… (jalan tanpa JS). --}}
+    <form class="hsearch" method="GET" action="{{ $p['search']['action'] }}" role="search">
+      <label class="sr" for="hero-q">{{ $p['search']['label'] }}</label>
+      <input id="hero-q" type="search" name="q" value="" maxlength="{{ \App\Catalog\Search::MAX_LENGTH }}" placeholder="{{ $p['search']['placeholder'] }}" autocomplete="off" enterkeyhint="search">
+      <button type="submit" class="btn btn-navy">Cari</button>
+    </form>
   </div>
 </div>
 
