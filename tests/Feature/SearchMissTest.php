@@ -405,6 +405,43 @@ class SearchMissTest extends TestCase
         $this->assertSame(['zzz top', 'zzz newest', 'zzz middle', 'zzz older', 'zzz oldest'], $names);
     }
 
+    public function test_admin_table_column_sorting_overrides_default_order(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        // aaa: 3 hit, terakhir 30 menit lalu; ccc: 1 hit, 1 jam lalu; bbb: 1 hit, 20 hari lalu.
+        $this->miss('aaa', 'global', now()->subMinutes(60));
+        $this->miss('aaa', 'global', now()->subMinutes(45));
+        $this->miss('aaa', 'global', now()->subMinutes(30));
+        $this->miss('ccc', 'global', now()->subHour());
+        $this->miss('bbb', 'global', now()->subDays(20));
+
+        $this->actingAs($this->admin());
+        $component = Livewire::test(ManageSearchMisses::class);
+
+        // Akses atribut langsung: nama accessor `query` terbayang oleh metode Eloquent Builder::query().
+        $queries = fn ($c) => collect($c->instance()->getTableRecords()->getCollection())
+            ->map(fn ($r) => $r->getAttributes()['query'])->values()->all();
+
+        // Bawaan: hits_count desc → last_seen_at desc → aaa, ccc, bbb.
+        $this->assertSame(['aaa', 'ccc', 'bbb'], $queries($component));
+
+        // Urut kolom "Jumlah" menaik: 1-hit dulu (ccc sebelum bbb), aaa terakhir.
+        $component->call('sortTable', 'hits_count', 'asc');
+        $this->assertSame(['ccc', 'bbb', 'aaa'], $queries($component));
+
+        // Urut "Terakhir terlihat" menaik: paling lama dulu → bbb, ccc, aaa.
+        $component->call('sortTable', 'last_seen_at', 'asc');
+        $this->assertSame(['bbb', 'ccc', 'aaa'], $queries($component));
+
+        // Menurun: terbaru dulu → aaa (30 menit lalu), lalu ccc (1 jam), lalu bbb (20 hari).
+        $component->call('sortTable', 'last_seen_at', 'desc');
+        $this->assertSame(['aaa', 'ccc', 'bbb'], $queries($component));
+
+        // Urut kolom dihapus (toggle desc → null): kembali ke bawaan hits_count desc → last_seen_at desc.
+        $component->call('sortTable', 'last_seen_at');
+        $this->assertSame(['aaa', 'ccc', 'bbb'], $queries($component));
+    }
+
     public function test_admin_page_shows_filter_marker_only_when_filters_present(): void
     {
         $this->travelTo(now()->startOfMinute());

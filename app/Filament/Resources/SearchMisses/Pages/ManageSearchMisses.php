@@ -80,12 +80,7 @@ class ManageSearchMisses extends Page implements HasTable
             // Ada baris (dalam rentang) yang membawa filter non-null → penanda "+filter".
             ->selectRaw('MAX(CASE WHEN filters IS NOT NULL THEN 1 ELSE 0 END) as has_filters')
             ->where('created_at', '>=', $since)
-            ->groupBy('query', 'scope')
-            // Urut bawaan: jumlah menurun, lalu terakhir terlihat menurun. Filament menambahkan
-            // orderBy('hits_count', 'desc') (defaultSort) di belakang, jadi urutan lengkapnya
-            // hits_count desc → last_seen_at desc → id desc (id dari hasDefaultKeySort).
-            ->orderByDesc('hits_count')
-            ->orderByDesc('last_seen_at');
+            ->groupBy('query', 'scope');
     }
 
     /** Kunci baris ringkasan: id = MIN(id) grup (unik per query+scope). */
@@ -98,7 +93,10 @@ class ManageSearchMisses extends Page implements HasTable
     {
         return $table
             ->query(fn (): Builder => $this->groupedQuery())
-            ->defaultSort('hits_count', 'desc')
+            // Urut bawaan sebagai closure Builder: Filament menerapkan urut kolom pilihan admin
+            // lebih dulu, lalu closure ini menambahkan tie-break hits_count desc → last_seen_at desc.
+            // Parameter WAJIB bernama $query: Filament menyuntikkan kueri berdasarkan nama parameter.
+            ->defaultSort(fn (Builder $query, string $direction) => $query->orderByDesc('hits_count')->orderByDesc('last_seen_at'))
             ->columns([
                 // Penanda "+filter" (teks biasa) saat ada baris dalam rentang dengan filter non-null.
                 TextColumn::make('query')->label('Pencarian')->searchable()->wrap()
