@@ -12,6 +12,51 @@ final class Pages
 {
     public const PER_PAGE = 9;
 
+    /** Ukuran satu halaman/ batch daftar (card #14): 9 di HP (<1024px), 12 di desktop. */
+    public const BATCH_PHONE = 9;
+
+    public const BATCH_DESKTOP = 12;
+
+    /** Ukuran yang dipakai server untuk ?halaman=N & tautan rel=next/prev tanpa JS (batas atas). */
+    public const BATCH = self::BATCH_DESKTOP;
+
+    /**
+     * Ukuran batch yang boleh dipakai: hanya 9 (HP) atau 12 (desktop). Nilai lain dari klien
+     * dipaksa ke 12, dan tidak pernah melebihi 12.
+     */
+    public static function batchSize(mixed $size): int
+    {
+        return $size === self::BATCH_PHONE ? self::BATCH_PHONE : self::BATCH_DESKTOP;
+    }
+
+    /**
+     * Nomor halaman daftar (?halaman=N) yang sah dari query mentah, atau null kalau tidak ada /
+     * tidak sah (array halaman[]=x, 0, negatif, huruf, atau di luar 1..$last): nilai seperti itu
+     * berarti halaman 1, bukan 500. Nomor yang melewati halaman terakhir dijepit ke $last
+     * (halaman terakhir tetap merender kartu 1..total, tidak pernah kosong/500).
+     */
+    public static function pageParam(mixed $raw, int $last = 1): ?int
+    {
+        $last = max(1, $last);
+        if (! is_string($raw) && ! is_int($raw)) {
+            return null;
+        }
+        $s = trim((string) $raw);
+        if ($s === '' || ! ctype_digit($s)) {
+            return null;
+        }
+        $s = ltrim($s, '0');
+        if ($s === '') {
+            return null;
+        }
+        if (strlen($s) > 6) {
+            return $last === 1 ? null : $last;
+        }
+        $n = min($last, (int) $s);
+
+        return $n <= 1 ? null : $n;
+    }
+
     /** Kategori di beranda, urutan sama dengan desain. */
     public const HOME_CATS = ['venue', 'catering', 'eo', 'hiburan', 'dekorasi', 'beauty', 'dokumentasi', 'souvenir'];
 
@@ -277,7 +322,7 @@ final class Pages
      * query di /{type}/{cat}?area=a,b (kecuali melewati $asQuery = true — halaman pendarat yang
      * sedang menampilkan beberapa area tetap menjawab di alamatnya sendiri).
      */
-    public static function listing(string $type, ?string $cat, string|array|null $area, array $raw, int $shown = self::PER_PAGE, ?string $pick = null, bool $asQuery = false, string $sheetPicked = ''): array
+    public static function listing(string $type, ?string $cat, string|array|null $area, array $raw, int $shown = self::PER_PAGE, ?string $pick = null, bool $asQuery = false, string $sheetPicked = '', ?int $page = null, ?int $batch = null): array
     {
         $all = $cat === null;
         if ($all) {
@@ -420,6 +465,19 @@ final class Pages
         if ($areas) {
             $crumb[] = [$where];
         }
+        // Paging server (card #14): ?halaman=N (tanpa JS / tautan rel=next-prev) atau muat-otomatis.
+        // Satu halaman server SELALU memuat $batch kartu (9 di HP, 12 di desktop; 12 untuk
+        // ?halaman=N tanpa JS, lihat SiteController::listingProps): halaman N = N × $batch kartu
+        // pertama, halaman 1 = 1 × $batch. Tanpa $page, halaman = jumlah kartu tampil dibulatkan
+        // ke atas ke kelipatan $batch (hasMore/next ($page+1) benar untuk semua kombinasi).
+        $batch = $batch === null ? self::PER_PAGE : self::batchSize($batch);
+        $lastPage = max(1, (int) ceil($total / $batch));
+        if ($page !== null) {
+            $page = max(1, min($page, $lastPage));
+        } else {
+            $page = max(1, min($lastPage, $shown > 0 ? (int) ceil($shown / $batch) : 1));
+        }
+        $shown = max(0, min($total, $page * $batch));
         $slice = array_slice($results, 0, $shown);
         $h1 = match (true) {
             // Kategori: tanpa area = nama kategorinya sendiri; dengan area: "… di {Area}".
@@ -443,28 +501,57 @@ final class Pages
         // sama seperti halaman detail. Kategori yang sah (?kategori=venue) punya halaman sendiri
         // /{type}/{cat}: kanonik & ringkasannya milik halaman kategori itu, bukan /{type}/vendor.
         // Halaman kategori: kanonik selalu /{type}/{cat} (tanpa area/filter), termasuk daftar ?area=a,b.
+        // Halaman lanjutan (?halaman=N): kanonik menunjuk dirinya sendiri dengan halaman itu
+        // (/?…&halaman=N) — halaman 1 tetap alamat daftar tanpa halaman. Dipilih self-referencing
+        // karena tiap halaman berisi kartu berbeda yang layak diindeks, dan rel prev/next
+        // (di bawah) memberi tahu mesin pencari urutannya.
+        $shareUrl = fn (string $path) => $page > 1 ? $path.(str_contains($path, '?') ? '&' : '?').'halaman='.$page : $path;
+        // Halaman pendarat area (/{type}/{cat}/{area}) adalah halaman kanonisnya sendiri: ?area=
+        // (daftar query) & ?halaman=N dijawab di alamat pendarat tanpa membuat kanonis ber-halaman
+        // (sama seperti kanonisnya selama ini tanpa ?area=). Daftar lain: kanonis halaman N = diri
+        // sendiri dengan ?halaman=N (self-referencing).
+        $paged = $page > 1 && $landing === null;
+        $canonUrl = $paged ? $shareUrl : fn (string $u) => $u;
         $share = match (true) {
             ! $all && $landing !== null => self::share(
-                P::listingPath($type, $cat, $landing),
+                $canonUrl(P::listingPath($type, $cat, $landing)),
                 $h1,
                 'Daftar '.(count($base) ? count($base).' ' : '').mb_strtolower($catName).' '.mb_strtolower($typeNoun).' di '.$where,
             ),
             ! $all => self::share(
-                P::listingPath($type, $cat),
+                $shareUrl(P::listingPath($type, $cat)),
                 $h1,
                 'Daftar '.(count($base) ? count($base).' ' : '').mb_strtolower($catName).' '.mb_strtolower($typeNoun).' di '.$where,
             ),
             $pick !== null => self::share(
-                P::listingPath($type, $pick),
+                $shareUrl(P::listingPath($type, $pick)),
                 $h1,
                 'Daftar '.(count($base) ? count($base).' ' : '').mb_strtolower($catName).' '.mb_strtolower($typeNoun).' di '.$where,
             ),
             default => self::share(
-                P::allVendorsPath($type),
+                $shareUrl(P::allVendorsPath($type)),
                 $h1,
                 'Daftar '.(count($base) ? count($base).' ' : '').'vendor '.mb_strtolower($typeNoun).' di '.$where.' — venue, catering, dekorasi, dokumentasi, hingga hiburan.',
             ),
         };
+
+        // Tautan paging crawlable (tanpa JS): ?halaman=N di alamat daftar ini sendiri (area &
+        // filter & q dipertahankan; q terakhir lewat Present::path). Halaman 1 = tanpa halaman.
+        // Alamat halaman N di daftar ini. Halaman pendarat /{type}/{cat}/{area}: filter, urutan &
+        // q (area sudah di segmen path). /{type}/{cat} & semua vendor: area (+ filter lain) ikut
+        // di query lewat $q (area sudah dimasukkan ke $q untuk dua bentuk itu).
+        $pageQuery = $landing !== null ? array_diff_key($q, ['area' => 1]) : $q;
+        $pageUrl = fn (int $n) => $path($areas, $pageQuery + ['halaman' => $n > 1 ? $n : null]);
+        $pager = [
+            'page' => $page,
+            'last' => $lastPage,
+            'batch' => $batch,
+            'hasMore' => $shown < $total,
+            'prev' => $page > 1 ? $pageUrl($page - 1) : null,
+            'next' => $page < $lastPage ? $pageUrl($page + 1) : null,
+            'first' => $pageUrl(1),
+            'lastHref' => $pageUrl($lastPage),
+        ];
 
         // Opsi area di sidebar/sheet: jumlah vendor dengan area itu + filter lain yang sedang aktif
         // (tanpa area), jadi mencentang area lain langsung terlihat hasilnya.
@@ -581,6 +668,10 @@ final class Pages
             'sorts' => array_map(fn ($k, $l) => ['value' => $k, 'label' => $l], array_keys(Filters::SORTS), Filters::SORTS),
             'total' => $total,
             'shown' => min($shown, $total),
+            'page' => $page,
+            'lastPage' => $lastPage,
+            'batch' => $batch,
+            'pager' => $pager,
             'results' => array_map(fn ($v, $i) => P::vendorCard($v, $type, $i === 0 && $promo !== null && $v['slug'] === $promo['slug'] && $v['cat'] === $promo['cat']), $slice, array_keys($slice)),
             'zero' => $zero,
             'thin' => $thin,

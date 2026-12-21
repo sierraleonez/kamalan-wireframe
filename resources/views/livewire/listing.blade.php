@@ -1,4 +1,6 @@
-<div class="lv" x-data x-effect="document.documentElement.classList.toggle('sheet-open', $wire.sheet); document.documentElement.classList.toggle('pick-open', $wire.pick !== '')"
+<div class="lv" x-data="listingFeed" x-init="boot($wire.__instance || $wire)"
+  data-feed-root data-page="{{ $p['pager']['page'] }}" data-pageserver="{{ $p['lastPage'] }}" data-total="{{ $p['total'] }}" data-noun="{{ $p['catNoun'] }}" data-last="{{ $p['lastPage'] }}" data-shown="{{ $p['shown'] }}"
+  x-effect="document.documentElement.classList.toggle('sheet-open', $wire.sheet); document.documentElement.classList.toggle('pick-open', $wire.pick !== '')"
   @keydown.escape.window="if ($wire.pick !== '') $wire.closePick(); else if ($wire.sheet) $wire.closeSheet()">
   <x-crumb :items="$p['crumb']" />
   @if ($p['banner'])
@@ -54,12 +56,12 @@
           <div class="fg">
             <span class="fg-t"><span>Area</span></span>
             <div class="fg-opts">
+              {{-- Daftar multi-area / semua vendor: area aktif dilepas lewat tautan yang sama dengan
+                   tautan server (Present::path: area, filter, urut, q terakhir); area lain
+                   mengganti pilihan (pindah ke pendarat area itu). --}}
               @foreach ($p['areaGroup']['options'] as $a)
                 @php($dis = $a['count'] === 0 && ! $a['on'])
                 @if ($multiArea)
-                  {{-- Daftar multi-area / semua vendor: area aktif dilepas lewat tautan yang sama dengan
-                       tautan server (Present::path: area, filter, urut, q terakhir); area lain
-                       mengganti pilihan (pindah ke pendarat area itu). --}}
                   @php($ahref = $a['on'] ? $a['href_off'] : $a['href_on'])
                   <a class="fopt{{ $a['on'] ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" href="{{ $ahref }}" wire:navigate @if ($dis) aria-disabled="true" tabindex="-1" @endif><span>{{ $a['label'] }}</span><small>{{ $a['count'] }}</small></a>
                 @else
@@ -196,12 +198,46 @@
           @endif
         </div>
       @else
-        <div class="lresults">
+        {{-- Daftar + muat-otomatis (card #14). Tanpa JS: kartu 1..N×12 dirender server untuk
+             ?halaman=N, dan navigasi halaman memakai tautan "Halaman berikutnya/sebelumnya"
+             (?halaman=N) di bawah daftar. Dengan JS: tautan itu diganti muat-otomatis saat kartu
+             terakhir mendekati viewport (IntersectionObserver), dengan skeleton + pengumuman. --}}
+        <div class="lresults" data-feed>
           <x-row :items="$p['results']" save :cat="$p['all']" />
         </div>
-        @if ($p['total'] > $p['shown'])
-          <button type="button" class="btn btn-line more-btn more" wire:click="more">Muat lebih banyak · {{ $p['shown'] }} dari {{ $p['total'] }}</button>
-        @endif
+        <div class="feed-more" data-feed-more data-sisa="{{ max(0, $p['total'] - $p['shown']) }}" data-next="{{ max(0, min($p['batch'], $p['total'] - $p['shown'])) }}">
+          {{-- penanda untuk IntersectionObserver: mendekati viewport → muat batch berikutnya --}}
+          <div class="feed-sentinel" data-feed-sentinel aria-hidden="true"></div>
+          {{-- status muat-otomatis (live region): "Memuat … berikutnya…" saat memuat --}}
+          <p class="feed-status" data-feed-status role="status" aria-live="polite"></p>
+          {{-- skeleton kartu abu-abu: 1 kartu di HP, satu baris 3 kartu di desktop (hanya saat memuat) --}}
+          <div class="feed-skel row" data-feed-skel hidden>
+            @for ($i = 0; $i < 3; $i++)
+              <div class="card skel" aria-hidden="true">
+                <div class="skel-thumb"></div>
+                <div class="body"><span class="skel-line w40"></span><span class="skel-line w80"></span><span class="skel-line w60"></span><span class="skel-line w30"></span></div>
+                <span class="skel-pill"></span>
+              </div>
+            @endfor
+          </div>
+        </div>
+        {{-- Navigasi halaman crawlable (tanpa JS): ?halaman=N memuat halaman itu utuh di server.
+             Dengan JS (html.feed-js) tautan ini disembunyikan; muat-otomatis menggantikannya. --}}
+        <nav class="pager" data-pager aria-label="Halaman daftar" data-next-page="{{ $p['pager']['hasMore'] ? $p['pager']['page'] + 1 : 0 }}">
+          @if ($p['pager']['prev'])
+            <a class="btn btn-line pager-prev" href="{{ $p['pager']['prev'] }}" rel="prev">← Halaman sebelumnya</a>
+          @endif
+          @if ($p['pager']['next'])
+            <a class="btn btn-line pager-next" href="{{ $p['pager']['next'] }}" rel="next">Halaman berikutnya →</a>
+          @endif
+        </nav>
+        {{-- akhir daftar (muat-otomatis, tampil setelah JS): "Sudah semua N {noun}. Belum ketemu?
+             Biar kami carikan" → formulir permintaan yang sudah ada (bandHref). --}}
+        <div class="feed-end" data-feed-end hidden>
+          <p class="feed-end-t">Sudah semua <b data-feed-total>{{ $p['total'] }}</b> {{ $p['catNoun'] }}. <span>Belum ketemu? <a href="{{ $p['bandHref'] }}">Biar kami carikan</a></span></p>
+          <a class="btn btn-orange feed-end-cta" href="{{ $p['bandHref'] }}" wire:navigate>Biar kami carikan →</a>
+        </div>
+        <button type="button" class="to-top" data-to-top aria-label="Kembali ke atas daftar">↑ Ke atas</button>
         @if ($p['thin'])
           <div class="zero thin">
             <p class="eyebrow">Hasilnya tipis</p>

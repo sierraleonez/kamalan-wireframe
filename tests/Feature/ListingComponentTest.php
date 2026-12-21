@@ -32,9 +32,16 @@ class ListingComponentTest extends TestCase
 
     public function test_load_more(): void
     {
+        // Muat-otomatis (card #14): tanpa ?halaman server merender batch server penuh (12 kartu);
+        // muat berikutnya = halaman 2 × 12 (semua 16 kartu area ini). Tombol "Muat lebih banyak"
+        // diganti observer + tautan pager ?halaman=N untuk tanpa JS.
         Livewire::test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan'])
-            ->assertSee('9 dari 16')
+            ->assertSee('16</b> venue', false)
+            ->assertSee('data-shown="12"', false)
+            ->assertSee('Halaman berikutnya', false)
             ->call('more')
-            ->assertDontSee('dari 16');
+            ->assertSee('data-shown="16"', false)
+            ->assertSee('Sudah semua', false)
+            ->assertDontSee('Halaman berikutnya', false);
     }
 }

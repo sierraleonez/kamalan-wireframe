@@ -109,6 +109,23 @@ class Listing extends Component
 
     public int $shown = Pages::PER_PAGE;
 
+    /**
+     * Halaman daftar yang ditampilkan (card #14), 1..lastPage; halaman N = N × batch kartu.
+     * Muat-otomatis memakai halaman berikutnya (batch klien 9 HP / 12 desktop); tanpa JS
+     * ?halaman=N dirender utuh di server (batch 12). Sengaja TIDAK memakai #[Url]: jumlah
+     * batch yang tampil tidak ditulis ke alamat oleh Livewire (tidak ada push/replaceState
+     * per batch — batas Safari 100/30 detik); posisi kembali disimpan komponen di
+     * sessionStorage + history.state.
+     */
+    public int $page = 1;
+
+    /**
+     * Ukuran batch dari klien (9 HP, 12 desktop). Nilai lain dipaksa server ke 12 lewat
+     * Pages::batchSize; tidak pernah dipercaya begitu saja.
+     */
+    #[Locked]
+    public int $batch = Pages::BATCH_PHONE;
+
     /** Sheet filter HP: draf yang belum diterapkan. */
     public bool $sheet = false;
 
@@ -252,13 +269,63 @@ class Listing extends Component
         // sama dengan Pages::listing. Nilai pertama dari #[Url] menang saat mount.
         $this->q = Pages::searchQuery(['q' => $this->q !== '' ? $this->q : request()->query('q')]);
         $this->searchQ = $this->q;
+        // Tanpa JS: ?halaman=N dirender utuh oleh server (SiteController::listingProps, kartu
+        // 1..N×12). Hidrasi Livewire (snapshot pada respons pertama) memakai halaman yang sama
+        // dengan yang dirender, supaya update Livewire pertama (filter/urut) menghitung paging
+        // dari keadaan yang benar. Halaman & batch dari klien tidak pernah dipercaya begitu saja:
+        // Pages::batchSize memaksa 9/12 dan nomor halaman dibatasi 1..last.
+        $last = max(1, (int) ceil($this->total() / Pages::BATCH));
+        $this->batch = Pages::BATCH;
+        $this->page = Pages::pageParam(request()->query('halaman'), $last) ?? 1;
+        $this->shown = min($this->total(), $this->page * $this->batch);
+    }
+
+    /** Total hasil untuk keadaan filter/urutan/pencarian sekarang. */
+    private function total(): int
+    {
+        return Pages::countFor($this->type, $this->viewCat(), $this->areaSel !== '' ? $this->areas() : null, $this->query());
+    }
+
+    /**
+     * Ganti ukuran batch (9 HP / 12 desktop) dari klien; nilai lain dipaksa 12 (Pages::batchSize)
+     * dan jumlah kartu tampil dihitung ulang = halaman * batch (berhenti di total).
+     */
+    public function setBatch(int $size): void
+    {
+        $batch = Pages::batchSize($size);
+        if ($batch === $this->batch) {
+            return;
+        }
+        $this->batch = $batch;
+        $this->shown = min($this->total(), $this->page * $batch);
+    }
+
+    /**
+     * Pindah ke halaman ke-n (1-based) dengan batch klien (9/12; nilai lain dipaksa 12). Kartu
+     * tampil = n × batch, berhenti di total. Dipakai komponen untuk memulihkan jumlah kartu
+     * saat Back/Forward (termasuk ?halaman=N tanpa JS setelah hidrasi) dan lompat halaman.
+     */
+    public function gotoPage(int $n, int $batch = Pages::BATCH): void
+    {
+        $this->batch = Pages::batchSize($batch);
+        $total = $this->total();
+        $last = max(1, (int) ceil($total / $this->batch));
+        $this->page = max(1, min($n, $last));
+        $this->shown = min($total, $this->page * $this->batch);
+    }
+
+    /** Reset paging ke halaman/batch pertama (dipanggil setiap filter, urutan, area, atau pencarian berubah). */
+    private function resetPaging(): void
+    {
+        $this->page = 1;
+        $this->shown = $this->batch;
     }
 
     public function updated(string $name): void
     {
         if ($name === 'areaSel' && $this->needsAddress()) {
             // ?area= berubah lewat properti: tulis ulang alamat (bukan sekadar replace ?areaSel=).
-            $this->shown = Pages::PER_PAGE;
+            $this->resetPaging();
             $this->navigate();
 
             return;
@@ -286,18 +353,18 @@ class Listing extends Component
             // Kategori bisa sudah aktif lewat ?kategori=; pilih ulang di <select> (nilai sama)
             // tetap berarti pindah ke daftar kategori itu.
             if ($this->isAll()) {
-                $this->shown = Pages::PER_PAGE;
+                $this->resetPaging();
                 $this->navigate([], 'daftar');
 
                 return;
             }
-            $this->shown = Pages::PER_PAGE;
+            $this->resetPaging();
             $this->navigate();
 
             return;
         }
         if ($name === 'urut') {
-            $this->shown = Pages::PER_PAGE;
+            $this->resetPaging();
             if ($this->urut === 'editor') {
                 $this->urut = '';
             }
@@ -308,7 +375,7 @@ class Listing extends Component
             return;
         }
         if (in_array($name, self::PROPS, true)) {
-            $this->shown = Pages::PER_PAGE;
+            $this->resetPaging();
             if ($this->needsAddress()) {
                 $this->navigate();
             }
@@ -322,7 +389,7 @@ class Listing extends Component
      */
     private function handleQChanged(): void
     {
-        $this->shown = Pages::PER_PAGE;
+        $this->resetPaging();
         $this->q = Pages::searchQuery(['q' => $this->q]);
         if ($this->isAll()) {
             $this->navigate();
@@ -352,7 +419,7 @@ class Listing extends Component
         }
         $prop = self::PROPS[$key];
         $val = $this->{$prop} === '1' ? '' : '1';
-        $this->shown = Pages::PER_PAGE;
+        $this->resetPaging();
         $this->{$prop} = $val;
         if ($this->needsAddress()) {
             // Alamat berubah bentuk/bukan query biasa: navigasi ulang ke alamat yang benar.
@@ -370,7 +437,7 @@ class Listing extends Component
         if (! isset(self::PROPS[$key])) {
             return;
         }
-        $this->shown = Pages::PER_PAGE;
+        $this->resetPaging();
         $this->{self::PROPS[$key]} = '';
         if ($this->needsAddress()) {
             $this->navigate();
@@ -425,11 +492,11 @@ class Listing extends Component
     /** Ganti area terpilih (daftar slug); dipakai sidebar, sheet, dan picker chip HP. */
     public function setAreas(array $areas): void
     {
-        $this->shown = Pages::PER_PAGE;
+        $this->resetPaging();
         $want = Filters::areas($areas);
         if ($this->isAll()) {
             $this->areaSel = implode(',', $want);
-            $this->shown = Pages::PER_PAGE;
+            $this->resetPaging();
             // Width-limit: target() membaca area dari $this->areaSel (sudah diisi di atas).
             $this->redirect($this->target($this->urlQuery()), navigate: true);
 
@@ -463,7 +530,7 @@ class Listing extends Component
     /** Hapus pencarian (✕ di "Hasil untuk '…'"): daftar kembali tanpa q. */
     public function clearSearch(): void
     {
-        $this->shown = Pages::PER_PAGE;
+        $this->resetPaging();
         $this->q = '';
         if ($this->isAll()) {
             // Semua vendor: satu alamat (query string) — target() membawa kategori, area terpilih
@@ -494,9 +561,24 @@ class Listing extends Component
         $this->dispatch('q-updated', q: $this->q);
     }
 
-    public function more(): void
+    /**
+     * Muat batch berikutnya (muat-otomatis / tombol rel=next tanpa JS). $size dari klien (9 HP /
+     * 12 desktop) dipaksa ke salah satu nilai itu; tidak pernah > 12. Di halaman terakhir,
+     * jumlah yang tampil berhenti di total.
+     */
+    public function more(?int $size = null): void
     {
-        $this->shown += Pages::PER_PAGE;
+        if ($size !== null) {
+            $this->batch = Pages::batchSize($size);
+        }
+        $total = $this->total();
+        if ($this->page * $this->batch >= $total) {
+            $this->shown = $total;
+
+            return;
+        }
+        $this->page++;
+        $this->shown = min($total, $this->page * $this->batch);
     }
 
     /* ---------------- chip cepat HP (picker) ---------------- */
@@ -531,7 +613,7 @@ class Listing extends Component
             return;
         }
         $prop = self::PROPS[$key];
-        $this->shown = Pages::PER_PAGE;
+        $this->resetPaging();
         $this->pick = '';
         $def = collect(Filters::defs($this->type, $this->viewCat()))->firstWhere('key', $key);
         if (($def['kind'] ?? null) === 'flag') {
@@ -565,7 +647,7 @@ class Listing extends Component
         $prop = self::PROPS[$key];
         $def = collect(Filters::defs($this->type, $this->viewCat()))->firstWhere('key', $key);
         $val = $def['kind'] === 'flag' ? ($this->{$prop} === '1' ? '' : '1') : ($this->{$prop} === $id ? '' : $id);
-        $this->shown = Pages::PER_PAGE;
+        $this->resetPaging();
         if ($this->isAll()) {
             $this->pick = '';
             $this->navigate([$prop => $val]);
@@ -701,7 +783,9 @@ class Listing extends Component
         $picked = $this->isAll() ? (($this->sheet && $this->sheetPicked !== '' ? $this->sheetPicked : $this->kategori) ?: null) : $cat;
         // Halaman pendarat /{type}/{cat}/{area}: setiap ?area= dijawab di alamat pendarat itu
         // (tanpa lompatan); area dari path dipasang sendiri oleh mount() ke $raw['area'].
-        $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '');
+        // Halaman = nomor halaman tampil dengan batch klien (halaman N = N × batch kartu);
+        // halaman pendarat area tetap tanpa kanonis ber-halaman (Pages::listing).
+        $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '', page: $this->page, batch: $this->batch);
         $sheetCount = null;
         $draftQuery = null;
         if ($this->sheet) {

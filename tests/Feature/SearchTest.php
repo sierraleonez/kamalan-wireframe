@@ -379,13 +379,15 @@ class SearchTest extends TestCase
         // "a" cocok dengan banyak vendor (nama/kategori/area memuat huruf a).
         $total = Pages::listing('wedding', 'venue', null, ['q' => 'a'])['total'];
         $this->assertGreaterThan(9, $total);
+        // Batch server = 12 (card #14): 12 kartu lalu halaman 2 × 12 = 24 kartu; q tetap.
         $lw = Livewire::withQueryParams(['q' => 'a'])
             ->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])
             ->assertSee("Hasil untuk 'a'", false)
-            ->assertSee('9 dari '.$total)
+            ->assertSee('data-shown="12"', false)
+            ->assertSee('data-total="'.$total.'"', false)
             ->call('more')
-            ->assertSee('18 dari '.$total);
-        $this->assertSame(18, $lw->get('shown'));
+            ->assertSee('data-shown="'.min(24, $total).'"', false);
+        $this->assertSame(min(24, $total), $lw->get('shown'));
         $this->assertSame('a', $lw->get('q'));
     }
 

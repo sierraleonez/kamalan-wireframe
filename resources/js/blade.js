@@ -1,5 +1,6 @@
 // Livewire (dengan Alpine) di-bundle manual lewat Vite.
 import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.esm';
+import { registerListingFeed } from './listing-feed';
 // Pencarian global didaftarkan saat Alpine mulai (alpine:init) — dengan cara yang sama seperti yang
 // diharapkan Livewire; didaftarkan sebelum Livewire.start juga boleh, ini hanya lebih aman.
 
@@ -610,6 +611,10 @@ function mountGlobalSearch() {
 }
 mountGlobalSearch();
 document.addEventListener('livewire:navigated', mountGlobalSearch);
+
+// Daftar tanpa batas (card #14): komponen listingFeed + hook dokumen, didaftarkan sebelum
+// Livewire.start() yang memicu alpine:init dan menginisialisasi pohon pertama.
+registerListingFeed(Alpine);
 
 document.addEventListener('alpine:init', () => {
 Alpine.data('globalSearch', () => ({

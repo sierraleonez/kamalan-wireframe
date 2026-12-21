@@ -36,13 +36,34 @@ class SiteController extends Controller
         // Halaman pendarat /{type}/{cat}/{area} dengan ?area= lain dijawab di alamatnya sendiri
         // (beberapa area tampil, judul & tulisan tetap milik halaman area itu; tanpa lompatan URL
         // yang bisa berputar). Tautan internal selalu menuju /{type}/{cat}?area=a,b.
-        return $this->page('listing', Pages::listing($type, $cat, $area, $request->query(), asQuery: $area !== null && $request->query->has('area')));
+        return $this->page('listing', $this->listingProps($type, $cat, $area, $request->query(), asQuery: $area !== null && $request->query->has('area')));
     }
 
     /** /{type}/vendor: semua vendor jenis acara ini; kategori & area lewat query string. */
     public function allVendors(Request $request, string $type): Response
     {
-        return $this->page('listing', Pages::listing($type, null, null, $request->query()));
+        return $this->page('listing', $this->listingProps($type, null, null, $request->query()));
+    }
+
+    /**
+     * Props daftar + ?halaman=N (card #14): halaman N dihitung dengan ukuran batch server
+     * (Pages::BATCH, 12) dan ditampilkan utuh di server tanpa JS (kartu 1..N*12, tautan
+     * "Halaman berikutnya/sebelumnya"). Nilai tidak sah (0, negatif, huruf, di luar halaman
+     * terakhir, array halaman[]=x) = halaman 1, tidak pernah 500.
+     */
+    private function listingProps(string $type, ?string $cat, ?string $area, \Symfony\Component\HttpFoundation\InputBag|array $query, bool $asQuery = false): array
+    {
+        $raw = $query instanceof \Symfony\Component\HttpFoundation\InputBag ? $query->all() : $query;
+        // Daftar tanpa ?halaman: halaman 1 = 1 batch server (12) — sama dengan Pages::listing
+        // tanpa argumen paging. ?halaman=N (2..last) = N × 12 kartu; N melewati halaman terakhir
+        // dijepit ke halaman terakhir; nilai rusak (0, negatif, huruf, array) = halaman 1.
+        $first = Pages::listing($type, $cat, $area, $raw, Pages::BATCH, asQuery: $asQuery, page: 1, batch: Pages::BATCH);
+        $page = Pages::pageParam($raw['halaman'] ?? null, $first['lastPage']) ?? 1;
+        if ($page === 1) {
+            return $first;
+        }
+
+        return Pages::listing($type, $cat, $area, $raw, Pages::BATCH, asQuery: $asQuery, page: $page, batch: Pages::BATCH);
     }
 
     /** /{type}/{cat}/{slug}: slug area menang atas slug vendor. */

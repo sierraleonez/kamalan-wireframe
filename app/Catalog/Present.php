@@ -209,8 +209,8 @@ final class Present
 
     /**
      * Alamat dengan query string. Nilai kosong/null dibuang. Area (daftar koma ?area=a,b) selalu
-     * ditulis lebih dulu, pencarian (q) selalu paling akhir supaya tautan stabil
-     * (mis. ?area=a,b&tipe=indoor&q=…).
+     * ditulis lebih dulu, halaman daftar (?halaman=N) setelah filter/urut, pencarian (q) selalu
+     * paling akhir supaya tautan stabil (mis. ?area=a,b&tipe=indoor&halaman=2&q=…).
      */
     private static function path(string $base, array $q): string
     {
@@ -220,7 +220,22 @@ final class Present
             $ordered['area'] = $q['area'];
             unset($q['area']);
         }
-        if (isset($q['q'])) {
+        // Halaman daftar (?halaman=N, card #14): setelah area & filter/urut, sebelum pencarian
+        // (q tetap paling akhir supaya tautan stabil: ?area=a,b&tipe=indoor&halaman=2&q=…).
+        if (isset($q['halaman'])) {
+            $halaman = $q['halaman'];
+            unset($q['halaman']);
+            if (isset($q['q'])) {
+                $search = $q['q'];
+                unset($q['q']);
+                $ordered += $q;
+                $ordered['halaman'] = $halaman;
+                $ordered['q'] = $search;
+            } else {
+                $ordered += $q;
+                $ordered['halaman'] = $halaman;
+            }
+        } elseif (isset($q['q'])) {
             $search = $q['q'];
             unset($q['q']);
             $ordered += $q;
@@ -349,6 +364,7 @@ final class Present
     {
         return [
             'key' => self::savedKey('v', $type, $v['slug']),
+            'slug' => $v['slug'],
             'name' => $v['name'],
             'href' => self::vendorPath($v, $type),
             'tone' => self::tone($v['slug']),
@@ -376,6 +392,7 @@ final class Present
 
         return [
             'key' => self::savedKey('b', $b['type'], $b['slug']),
+            'slug' => 'bundle-'.$b['type'].'-'.$b['slug'],
             'name' => $b['title'],
             'href' => self::bundlePath($b),
             'tone' => self::tone($b['slug']),

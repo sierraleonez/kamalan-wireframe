@@ -112,7 +112,8 @@ class AllVendorsTest extends TestCase
                 foreach ($own['filters'] as $f) {
                     $res->assertSee(e($f['label']), false);
                 }
-                // Vendor tidak sampai semua tampil di halaman pertama; lebih banyak tersedia kalau daftarnya panjang.
+                // Halaman pertama memuat sampai semua vendor bila daftarnya pendek, atau PER_PAGE (9,
+                // bawaan Pages::listing tanpa argumen paging — sama untuk kedua daftar).
                 $this->assertSame($own['total'] > 9 ? 9 : $own['total'], $picked['shown']);
             }
         }
@@ -329,12 +330,16 @@ class AllVendorsTest extends TestCase
 
     public function test_load_more_on_all_vendors(): void
     {
+        // Batch server = 12 (card #14): halaman pertama 12 kartu; lebih() = halaman 2 × 12 = 24.
         $lw = Livewire::test(Listing::class, ['type' => 'wedding', 'cat' => ''])
-            ->assertSee('9 dari 239')
-            ->assertSee('Muat lebih banyak')
+            ->assertSee('239</b> vendor', false)
+            ->assertSee('data-shown="12"', false)
+            ->assertSee('Halaman berikutnya', false)
             ->call('more')
-            ->assertSee('18 dari 239');
-        $this->assertSame(18, $lw->get('shown'));
+            ->assertSee('data-shown="24"', false)
+            ->assertSee('Halaman berikutnya', false);
+        $this->assertSame(24, $lw->get('shown'));
+        $this->assertSame(2, $lw->get('page'));
     }
 
     public function test_vendor_slug_and_unknown_category(): void
