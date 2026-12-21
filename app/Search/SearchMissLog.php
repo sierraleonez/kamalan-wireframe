@@ -6,16 +6,18 @@ use App\Catalog\Catalog;
 use App\Catalog\Filters;
 use App\Livewire\Listing;
 use App\Models\SearchMiss;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 /**
  * Log pencarian tanpa hasil (card P3c-1). Dipanggil dari Listing (daftar) dan GlobalSearch
  * (/cari) hanya saat hasilnya 0. Kueri dirapikan: trim, huruf kecil, spasi dirapatkan, maks.
  * MAX_LENGTH karakter. Kueri yang sama (kueri + cakupan) dari sesi yang sama dalam DEDUPE_MINUTES
- * menit tidak dicatat dua kali (penanda di sesi). Kueri yang memuat '@' atau 8+ digit
- * (kemungkinan e-mail/telepon = PII) dilewati. `filters` dibersihkan: hanya kunci dan nilai opsi
- * yang dikenal. Tidak pernah melempar: kegagalan dilaporkan lewat report() dan pencarian tetap
- * berjalan.
+ * menit tidak dicatat dua kali (penanda di sesi). Hanya pencari sungguhan (request sudah membawa
+ * cookie sesi) yang dicatat, dan total maksimal RATE_LIMIT sisipan per menit. Kueri yang memuat
+ * '@' atau 8+ digit (kemungkinan e-mail/telepon = PII) dilewati. `filters` dibersihkan: hanya
+ * kunci dan nilai opsi yang dikenal. Tidak pernah melempar: kegagalan dilaporkan lewat report()
+ * dan pencarian tetap berjalan.
  */
 final class SearchMissLog
 {
@@ -25,6 +27,9 @@ final class SearchMissLog
 
     public const DEDUPE_MINUTES = 10;
 
+    /** Batas total sisipan per menit (semua pengunjung), lewat cache. */
+    public const RATE_LIMIT = 60;
+
     /**
      * Panjang maksimum satu nilai filter yang disimpan, dipotong mentah (nilai apa pun yang
      * tersimpan). Kunci `area` berisi slug dipisah koma ("a,b") ikut aturan yang sama.
@@ -33,6 +38,8 @@ final class SearchMissLog
 
     /** Sesi yang dipakai untuk dedupe (web biasa). */
     private const SESSION_KEY = 'search_misses';
+
+    private const RATE_KEY = 'search_misses:rate:';
 
     /**
      * Rapikan kueri: buang karakter kontrol, trim, huruf kecil, spasi berlebih jadi satu,
@@ -52,8 +59,9 @@ final class SearchMissLog
 
     /**
      * Catat pencarian tanpa hasil. Melewati kueri kosong / < MIN_LENGTH karakter, kueri
-     * ber-indikasi PII (@ atau 8+ digit), dan duplikat (kueri + cakupan sama) dari sesi yang sama
-     * dalam DEDUPE_MINUTES menit.
+     * ber-indikasi PII (@ atau 8+ digit), request tanpa cookie sesi (bot), duplikat (kueri +
+     * cakupan sama) dari sesi yang sama dalam DEDUPE_MINUTES menit, dan saat batas global
+     * RATE_LIMIT sisipan per menit sudah tercapai.
      *
      * @param  array  $filters  filter lain yang aktif (tanpa q), boleh kosong
      */
@@ -68,6 +76,10 @@ final class SearchMissLog
             if (str_contains($query, '@') || preg_match_all('/\d/', $query) >= 8) {
                 return;
             }
+            // Hanya pengunjung dengan sesi berjalan (sudah membawa cookie sesi); bot tanpa cookie dilewati.
+            if (! request()->cookies->has((string) config('session.cookie'))) {
+                return;
+            }
             $scope = mb_substr(trim($scope), 0, 120);
             $key = $query."\0".$scope;
 
@@ -78,6 +90,14 @@ final class SearchMissLog
             // Buang penanda yang sudah lewat jendela dedupe supaya sesi tidak membesar.
             $seen = array_filter($seen, fn ($t) => is_int($t) && $t > $now - $window);
             if (isset($seen[$key])) {
+                return;
+            }
+
+            // Batas global per menit: kunci cache per menit, atomik lewat Cache::add (set ke 0
+            // kalau belum ada) lalu increment; tidak ada lock. Kalau sudah mencapai batas, lewati.
+            $bucket = self::RATE_KEY.now()->format('YmdHi');
+            Cache::add($bucket, 0, now()->addMinutes(2));
+            if (Cache::increment($bucket) > self::RATE_LIMIT) {
                 return;
             }
 

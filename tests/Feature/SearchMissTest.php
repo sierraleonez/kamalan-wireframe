@@ -20,6 +20,39 @@ class SearchMissTest extends TestCase
         return User::factory()->create(['is_admin' => true]);
     }
 
+    /**
+     * Request pengunjung yang sudah membawa cookie sesi (guard bot: tanpa cookie sesi → tidak
+     * dicatat). Cookie dikirim sebagai cookie permintaan biasa (tidak terenkripsi) seperti
+     * yang dilakukan middleware EncryptCookies.
+     */
+    private function visit(string $uri, bool $json = false): \Illuminate\Testing\TestResponse
+    {
+        $cookie = [(string) config('session.cookie') => 'test-session-id'];
+
+        // Cookie dikirim langsung (tidak lewat enkripsi tes) — sama seperti cookie permintaan asli.
+        return $this->call('GET', $uri, [], $cookie, [], $json ? ['HTTP_ACCEPT' => 'application/json'] : []);
+    }
+
+    /** Formulir Livewire dengan query string (cookie sesi ikut dikirim). */
+    private function livewire(array $params, array $props): \Livewire\Features\SupportTesting\Testable
+    {
+        $cookie = [(string) config('session.cookie') => 'test-session-id'];
+
+        return Livewire::withCookies($cookie)->withQueryParams($params)->test(Listing::class, $props);
+    }
+
+    /** Panggilan langsung SearchMissLog::record dari dalam tes: request membawa cookie sesi. */
+    private function log(string $q, string $scope, array $filters = []): void
+    {
+        $this->call('GET', '/', [], [(string) config('session.cookie') => 'test-session-id']);
+        SearchMissLog::record($q, $scope, $filters);
+    }
+
+    private function withoutSessionCookie(): void
+    {
+        request()->cookies->remove((string) config('session.cookie'));
+    }
+
     private function miss(string $query, string $scope, \DateTimeInterface $at): SearchMiss
     {
         $m = new SearchMiss(['query' => $query, 'scope' => $scope]);
@@ -33,7 +66,7 @@ class SearchMissTest extends TestCase
 
     public function test_listing_search_with_zero_results_is_logged(): void
     {
-        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->visit('/wedding/venue?q=zzzznotfound')->assertOk();
         $row = SearchMiss::sole();
         $this->assertSame('zzzznotfound', $row->query);
         $this->assertSame('wedding/venue', $row->scope);
@@ -42,7 +75,7 @@ class SearchMissTest extends TestCase
 
     public function test_listing_search_with_results_is_not_logged(): void
     {
-        $res = $this->get('/wedding/venue?q=ballroom')->assertOk();
+        $res = $this->visit('/wedding/venue?q=ballroom')->assertOk();
         $this->assertSame(0, SearchMiss::count());
         $this->assertContains(200, [$res->getStatusCode()]);
     }
@@ -50,8 +83,7 @@ class SearchMissTest extends TestCase
     public function test_listing_all_vendors_scope_and_filters(): void
     {
         // Halaman semua vendor dengan filter kategori; ?area= juga ikut ke filters.
-        Livewire::withQueryParams(['kategori' => 'venue', 'q' => 'zzzznotfound', 'area' => 'depok'])
-            ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
+        $this->livewire(['kategori' => 'venue', 'q' => 'zzzznotfound', 'area' => 'depok'], ['type' => 'wedding', 'cat' => ''])
             ->assertOk();
         $row = SearchMiss::sole();
         $this->assertSame('wedding/vendor', $row->scope);
@@ -60,7 +92,7 @@ class SearchMissTest extends TestCase
 
     public function test_global_search_with_zero_groups_is_logged(): void
     {
-        $this->getJson('/cari?q=zzzznotfound')->assertOk();
+        $this->visit('/cari?q=zzzznotfound', json: true)->assertOk();
         $row = SearchMiss::sole();
         $this->assertSame('zzzznotfound', $row->query);
         $this->assertSame('global', $row->scope);
@@ -68,47 +100,47 @@ class SearchMissTest extends TestCase
 
     public function test_global_search_with_results_is_not_logged(): void
     {
-        $this->getJson('/cari?q=jakarta%20selatan')->assertOk();
+        $this->visit('/cari?q=jakarta%20selatan', json: true)->assertOk();
         $this->assertSame(0, SearchMiss::count());
     }
 
     public function test_same_session_rerender_does_not_log_twice(): void
     {
-        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
-        $this->get('/wedding/venue?q=ZZZZNotFound')->assertOk(); // kueri sama setelah dirapikan
+        $this->visit('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->visit('/wedding/venue?q=ZZZZNotFound')->assertOk(); // kueri sama setelah dirapikan
         $this->assertSame(1, SearchMiss::count());
 
-        // Sesi lain (cookie baru) tetap dicatat sekali.
+        // Sesi lain (cookie lain) tetap dicatat sekali.
         $this->flushSession();
-        $this->withUnencryptedCookie('laravel_session', '')->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->call('GET', '/wedding/venue?q=zzzznotfound', [], [(string) config('session.cookie') => 'other-session-id'])->assertOk();
         $this->assertSame(2, SearchMiss::count());
     }
 
     public function test_dedupe_expires_after_ten_minutes(): void
     {
-        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->visit('/wedding/venue?q=zzzznotfound')->assertOk();
         $this->assertSame(1, SearchMiss::count());
         $this->travel(11)->minutes();
-        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->visit('/wedding/venue?q=zzzznotfound')->assertOk();
         $this->assertSame(2, SearchMiss::count());
     }
 
     public function test_different_scope_is_not_deduplicated(): void
     {
-        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
-        $this->get('/wedding/catering?q=zzzznotfound')->assertOk();
+        $this->visit('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->visit('/wedding/catering?q=zzzznotfound')->assertOk();
         $this->assertSame(2, SearchMiss::count());
     }
 
     public function test_short_and_empty_queries_are_skipped(): void
     {
-        SearchMissLog::record('', 'global');
-        SearchMissLog::record('   ', 'global');
-        SearchMissLog::record('a', 'global');
-        SearchMissLog::record(' a ', 'global');
+        $this->log('', 'global');
+        $this->log('   ', 'global');
+        $this->log('a', 'global');
+        $this->log(' a ', 'global');
         $this->assertSame(0, SearchMiss::count());
 
-        SearchMissLog::record('ab', 'global');
+        $this->log('ab', 'global');
         $this->assertSame(1, SearchMiss::count());
     }
 
@@ -120,10 +152,10 @@ class SearchMissTest extends TestCase
         $this->assertSame(100, mb_strlen($norm));
         $this->assertSame(str_repeat('é', 100), $norm);
 
-        SearchMissLog::record("  GEDUNG   Pernikahan ", 'global');
+        $this->log("  GEDUNG   Pernikahan ", 'global');
         $this->assertSame('gedung pernikahan', SearchMiss::sole()->query);
 
-        SearchMissLog::record(str_repeat('x', 250), 'global');
+        $this->log(str_repeat('x', 250), 'global');
         $this->assertSame(100, mb_strlen(SearchMiss::query()->latest('id')->first()->query));
     }
 
@@ -139,13 +171,13 @@ class SearchMissTest extends TestCase
     public function test_record_never_throws(): void
     {
         Schema::drop('search_misses');
-        SearchMissLog::record('zzzznotfound', 'global'); // tidak boleh melempar
+        $this->log('zzzznotfound', 'global'); // tidak boleh melempar
         $this->assertTrue(true);
     }
 
     public function test_filters_are_stored_as_json(): void
     {
-        SearchMissLog::record('zzzznotfound', 'wedding/venue', ['area' => 'jakarta-selatan', 'harga' => '', 'terverifikasi' => '1']);
+        $this->log('zzzznotfound', 'wedding/venue', ['area' => 'jakarta-selatan', 'harga' => '', 'terverifikasi' => '1']);
         $row = SearchMiss::sole();
         $this->assertSame(['area' => 'jakarta-selatan', 'terverifikasi' => '1'], $row->filters);
         $this->assertDatabaseHas('search_misses', ['query' => 'zzzznotfound']);
@@ -195,45 +227,80 @@ class SearchMissTest extends TestCase
         $this->assertSame('jakarta-selatan,jakarta-pusat,jakarta-ba', $long['area']);
 
         // Kosong setelah dibersihkan → null di DB.
-        SearchMissLog::record('zzzznotfound', 'wedding/venue', ['email' => 'x@example.com', 'harga' => 'bogus']);
+        $this->log('zzzznotfound', 'wedding/venue', ['email' => 'x@example.com', 'harga' => 'bogus']);
         $this->assertNull(SearchMiss::sole()->filters);
     }
 
     public function test_listing_stores_sanitised_filters_only(): void
     {
         // Query string penuh sampah: hanya filter yang dikenal & sah yang tersimpan.
-        Livewire::withQueryParams(['kategori' => 'venue', 'q' => 'zzzznotfound', 'area' => 'depok', 'harga' => 'lt30', 'kapasitas' => 'bogus', 'email' => 'a@b.c', 'urut' => 'harga'])
-            ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
-            ->assertOk();
+        $this->livewire(
+            ['kategori' => 'venue', 'q' => 'zzzznotfound', 'area' => 'depok', 'harga' => 'lt30', 'kapasitas' => 'bogus', 'email' => 'a@b.c', 'urut' => 'harga'],
+            ['type' => 'wedding', 'cat' => '']
+        )->assertOk();
         $row = SearchMiss::sole();
         // 'harga' => 'lt30' sah (band harga venue); 'kapasitas' => 'bogus' & 'email' & 'urut' dibuang.
         $this->assertSame(['area' => 'depok', 'harga' => 'lt30'], $row->filters);
     }
 
+    /* ---------------- guard: cookie sesi, batas per menit, PII ---------------- */
 
-    /* ---------------- PII ---------------- */
+    public function test_without_session_cookie_is_not_logged(): void
+    {
+        // Request tanpa cookie sesi (bot / crawler) tidak dicatat, baik halaman daftar maupun /cari.
+        $this->get('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->getJson('/cari?q=zzzznotfound')->assertOk();
+        $this->assertSame(0, SearchMiss::count());
+
+        // SearchMissLog::record langsung tanpa cookie sesi juga dilewati.
+        $this->withoutSessionCookie();
+        SearchMissLog::record('zzzznotfound', 'global');
+        $this->assertSame(0, SearchMiss::count());
+
+        // Dengan cookie sesi, dicatat.
+        $this->visit('/wedding/venue?q=zzzznotfound')->assertOk();
+        $this->assertSame(1, SearchMiss::count());
+    }
+
+    public function test_global_cap_reached_is_not_logged(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $cookie = [(string) config('session.cookie') => 'test-session-id'];
+        $logged = 0;
+        // 70 kueri berbeda dari sesi berbeda (tanpa dedupe): hanya 60 yang tercatat per menit.
+        for ($i = 0; $i < 70; $i++) {
+            $this->call('GET', '/wedding/venue?q=zzzznotfound'.$i, [], $cookie)->assertOk();
+        }
+        $this->assertSame(60, SearchMiss::count());
+        $this->assertDatabaseMissing('search_misses', ['query' => 'zzzznotfound69']);
+
+        // Menit berikutnya (kunci cache baru) pencatatan jalan lagi.
+        $this->travel(1)->minutes();
+        $this->call('GET', '/wedding/venue?q=zzzznotfoundagain', [], $cookie)->assertOk();
+        $this->assertSame(61, SearchMiss::count());
+    }
 
     public function test_query_with_at_sign_is_not_logged(): void
     {
-        $this->get('/wedding/venue?q=budi%40contoh.id')->assertOk();
-        $this->getJson('/cari?q=budi%40contoh.id')->assertOk();
-        SearchMissLog::record('@handle', 'global');
+        $this->visit('/wedding/venue?q=budi%40contoh.id')->assertOk();
+        $this->visit('/cari?q=budi%40contoh.id', json: true)->assertOk();
+        $this->log('@handle', 'global');
         $this->assertSame(0, SearchMiss::count());
 
         // Tanpa '@' tetap dicatat.
-        $this->get('/wedding/venue?q=budicontoh')->assertOk();
+        $this->visit('/wedding/venue?q=budicontoh')->assertOk();
         $this->assertSame(1, SearchMiss::count());
     }
 
     public function test_query_with_eight_or_more_digits_is_not_logged(): void
     {
         // Nomor telepon (8+ digit) dilewati; 7 digit tetap dicatat.
-        $this->get('/wedding/venue?q=081234567890')->assertOk();
-        $this->getJson('/cari?q=08123456')->assertOk();
-        SearchMissLog::record('08123456', 'global');
+        $this->visit('/wedding/venue?q=081234567890')->assertOk();
+        $this->visit('/cari?q=08123456', json: true)->assertOk();
+        $this->log('08123456', 'global');
         $this->assertSame(0, SearchMiss::count());
 
-        $this->get('/wedding/venue?q=gedung0812345')->assertOk();
+        $this->visit('/wedding/venue?q=gedung0812345')->assertOk();
         $this->assertSame(1, SearchMiss::count());
     }
 
@@ -242,13 +309,13 @@ class SearchMissTest extends TestCase
     public function test_global_search_bundle_only_match_is_not_logged(): void
     {
         // "intimate" tidak cocok ke vendor mana pun, tetapi cocok ke bundle Paket Intimate Wedding.
-        $d = $this->getJson('/cari?q=intimate')->assertOk()->json();
+        $d = $this->visit('/cari?q=intimate', json: true)->assertOk()->json();
         $this->assertSame([], $d['groups']);
         $this->assertNotEmpty($d['bundles']);
         $this->assertSame(0, SearchMiss::count());
 
         // Kueri yang benar-benar tanpa hasil (vendor & bundle) tetap dicatat.
-        $this->getJson('/cari?q=zzzznotfound')->assertOk();
+        $this->visit('/cari?q=zzzznotfound', json: true)->assertOk();
         $this->assertSame(1, SearchMiss::count());
     }
 

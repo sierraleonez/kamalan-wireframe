@@ -801,6 +801,7 @@ class Listing extends Component
         // halaman pendarat area tetap tanpa kanonis ber-halaman (Pages::listing).
         $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '', page: $this->page, batch: $this->batch);
         if ($this->q !== '' && ($p['total'] ?? 0) === 0) {
+            // SearchMissLog::record membersihkan filters (hanya kunci & id opsi yang dikenal).
             \App\Search\SearchMissLog::record($this->q, $this->type.'/'.($this->isAll() ? 'vendor' : $this->cat), array_diff_key($raw, ['q' => 1]));
         }
         $sheetCount = null;
