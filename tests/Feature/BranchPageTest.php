@@ -66,7 +66,8 @@ class BranchPageTest extends TestCase
                 $cat = $want[$i];
                 $this->assertSame('/'.$type.'/'.$cat, $tab['href'], $type.'/'.$cat);
                 $this->assertSame(Catalog::category($cat)['name'], $tab['label'], $type.'/'.$cat);
-                $this->assertSame('Semua '.mb_strtolower(Catalog::category($cat)['name']).' →', $tab['more'], $type.'/'.$cat);
+                // Nama kategori apa adanya, tanpa diubah ke huruf kecil ("Semua EO →", "Semua AV / produksi →").
+                $this->assertSame('Semua '.Catalog::category($cat)['name'].' →', $tab['more'], $type.'/'.$cat);
             }
         }
     }
@@ -149,7 +150,7 @@ class BranchPageTest extends TestCase
             $this->assertSame('/'.$type.'/vendor', $tabs[0]['href']);
             foreach (array_slice($tabs, 1) as $tab) {
                 $this->assertSame('/'.$type.'/'.$tab['key'], $tab['href'], $type.' '.$tab['key']);
-                $this->assertSame('Semua '.mb_strtolower($tab['label']).' →', $tab['more'], $type.' '.$tab['key']);
+                $this->assertSame('Semua '.$tab['label'].' →', $tab['more'], $type.' '.$tab['key']);
             }
         }
         // Tab kategori corporate: Catering → /corporate/catering (bukan venue) dan AV / produksi.
@@ -157,6 +158,43 @@ class BranchPageTest extends TestCase
         $this->assertSame('/corporate/catering', $corporate[2]['href']);
         $this->assertSame('/corporate/av-produksi', $corporate[4]['href']);
         $this->assertSame('AV / produksi', $corporate[4]['label']);
+        $this->assertSame('Semua AV / produksi →', $corporate[4]['more']);
+    }
+
+    public function test_category_tab_link_keeps_the_category_display_name_as_is(): void
+    {
+        // EO dan AV / produksi punya singkatan/kapital yang tidak boleh diubah ke huruf kecil.
+        $wedding = Pages::branch('wedding')['vendorTabs'];
+        $this->assertSame('Semua vendor '.Catalog::type('wedding')['noun'].' →', $wedding[0]['more']);
+        $eo = collect($wedding)->firstWhere('key', 'eo');
+        $this->assertSame('EO', $eo['label']);
+        $this->assertSame('Semua EO →', $eo['more']);
+
+        $corporate = Pages::branch('corporate')['vendorTabs'];
+        $this->assertSame('Semua vendor '.Catalog::type('corporate')['noun'].' →', $corporate[0]['more']);
+        $av = collect($corporate)->firstWhere('key', 'av-produksi');
+        $this->assertSame('AV / produksi', $av['label']);
+        $this->assertSame('Semua AV / produksi →', $av['more']);
+        $this->assertSame('Semua EO →', collect($corporate)->firstWhere('key', 'eo')['more']);
+
+        // Teks awal server (no-JS) adalah tautan tab "Semua"; teks tiap tab dikirim ke Alpine
+        // lewat tabVendor(JSON.parse('…')) apa adanya (JSON di dalam string JS, di-escape @js).
+        // Buka lapis string JS-nya dulu seperti browser, lalu baca entri "more" apa adanya.
+        foreach (['wedding' => ['Semua EO →'], 'corporate' => ['Semua AV / produksi →', 'Semua EO →']] as $type => $wants) {
+            $html = $this->get('/'.$type)->assertOk()->getContent();
+            $this->assertStringContainsString('>Semua vendor '.Catalog::type($type)['noun'].' →</a>', $html, $type);
+            $this->assertStringContainsString('tabVendor(JSON.parse(', $html, $type);
+            preg_match("/tabVendor\(JSON\.parse\('(.*?)'\)/s", $html, $m);
+            $json = json_decode('"'.$m[1].'"');
+            $tabs = json_decode($json, true);
+            $this->assertIsArray($tabs, $type);
+            $more = array_column($tabs, 'more', 'key');
+            foreach ($wants as $want) {
+                $this->assertContains($want, $more, $type);
+            }
+            $this->assertNotContains('Semua eo →', $more, $type);
+            $this->assertNotContains('Semua av / produksi →', $more, $type);
+        }
     }
 
     public function test_category_with_zero_vendors_never_gets_a_tab(): void

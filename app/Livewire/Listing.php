@@ -7,12 +7,12 @@ use App\Catalog\Filters;
 use App\Catalog\Pages;
 use App\Catalog\Present;
 use Livewire\Attributes\Locked;
-use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * Listing kategori. Filter tersimpan di query string lewat #[Url],
- * jadi setiap keadaan, termasuk hasil kosong, tetap bisa dibagikan.
+ * Listing kategori. Filter tersimpan di query string lewat #[Url] (App\Livewire\Url: nilai
+ * query non-string diabaikan, bukan TypeError), jadi setiap keadaan, termasuk hasil kosong,
+ * tetap bisa dibagikan.
  */
 class Listing extends Component
 {
