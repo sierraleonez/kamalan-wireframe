@@ -2,6 +2,9 @@
 
 namespace App\Search;
 
+use App\Catalog\Catalog;
+use App\Catalog\Filters;
+use App\Livewire\Listing;
 use App\Models\SearchMiss;
 use Throwable;
 
@@ -9,8 +12,9 @@ use Throwable;
  * Log pencarian tanpa hasil (card P3c-1). Dipanggil dari Listing (daftar) dan GlobalSearch
  * (/cari) hanya saat hasilnya 0. Kueri dirapikan: trim, huruf kecil, spasi dirapatkan, maks.
  * MAX_LENGTH karakter. Kueri yang sama (kueri + cakupan) dari sesi yang sama dalam DEDUPE_MINUTES
- * menit tidak dicatat dua kali (penanda di sesi). Tidak pernah melempar: kegagalan dilaporkan
- * lewat report() dan pencarian tetap berjalan.
+ * menit tidak dicatat dua kali (penanda di sesi). `filters` dibersihkan: hanya kunci dan nilai
+ * opsi yang dikenal. Tidak pernah melempar: kegagalan dilaporkan lewat report() dan pencarian
+ * tetap berjalan.
  */
 final class SearchMissLog
 {
@@ -19,6 +23,12 @@ final class SearchMissLog
     public const MIN_LENGTH = 2;
 
     public const DEDUPE_MINUTES = 10;
+
+    /**
+     * Panjang maksimum satu nilai filter yang disimpan, dipotong mentah (nilai apa pun yang
+     * tersimpan). Kunci `area` berisi slug dipisah koma ("a,b") ikut aturan yang sama.
+     */
+    public const FILTER_VALUE_MAX = 40;
 
     /** Sesi yang dipakai untuk dedupe (web biasa). */
     private const SESSION_KEY = 'search_misses';
@@ -53,7 +63,6 @@ final class SearchMissLog
                 return;
             }
             $scope = mb_substr(trim($scope), 0, 120);
-            $filters = array_filter($filters, fn ($v) => $v !== null && $v !== '');
             $key = $query."\0".$scope;
 
             $session = self::session();
@@ -66,7 +75,8 @@ final class SearchMissLog
                 return;
             }
 
-            $miss = new SearchMiss(['query' => $query, 'scope' => $scope, 'filters' => $filters === [] ? null : $filters]);
+            $clean = self::sanitizeFilters($filters, $scope);
+            $miss = new SearchMiss(['query' => $query, 'scope' => $scope, 'filters' => $clean === [] ? null : $clean]);
             $miss->created_at = now();
             $miss->save();
 
@@ -77,6 +87,101 @@ final class SearchMissLog
         } catch (Throwable $e) {
             report($e);
         }
+    }
+
+    /**
+     * Filter yang dikenal (semua jenis acara × kategori, plus allDefs): kunci → jenis ('flag' | 'band').
+     *
+     * @return array<string, array{kind: string, options?: array}>
+     */
+    private static function filterDefs(): array
+    {
+        $defs = [];
+        $cats = [null, ...array_keys((array) (Catalog::data()['categories'] ?? []))];
+        foreach (array_keys(Catalog::types()) as $t) {
+            foreach ($cats as $c) {
+                foreach (Filters::defs((string) $t, $c) as $d) {
+                    $defs[$d['key']] ??= $d;
+                }
+            }
+        }
+
+        return $defs;
+    }
+
+    /**
+     * Bersihkan `filters` sebelum disimpan: hanya kunci filter yang dikenal (Listing::PROPS +
+     * `area`; `type` hanya untuk cakupan global), nilai harus id opsi yang sah (Filters::defs /
+     * Filters::areas / Catalog::types), nilai teks dipotong FILTER_VALUE_MAX, kunci diurutkan
+     * (ksort) supaya JSON stabil. Kunci tak dikenal / nilai tak sah dibuang.
+     *
+     * @return array<string, string>
+     */
+    public static function sanitizeFilters(array $filters, string $scope): array
+    {
+        $isGlobal = $scope === 'global';
+        $allowed = array_fill_keys(array_keys(Listing::PROPS), true) + ['area' => true];
+        if ($isGlobal) {
+            $allowed['type'] = true;
+        }
+        $defs = self::filterDefs();
+
+        $out = [];
+        foreach ($filters as $k => $v) {
+            if (! is_string($k) || ! isset($allowed[$k])) {
+                continue;
+            }
+            if (is_int($v)) {
+                $v = (string) $v;
+            }
+            if (! is_string($v)) {
+                continue;
+            }
+            $v = trim($v);
+            if ($v === '') {
+                continue;
+            }
+            $val = self::validValue($k, $v, $defs);
+            if ($val === null) {
+                continue;
+            }
+            if (mb_strlen($val) > self::FILTER_VALUE_MAX) {
+                $val = mb_substr($val, 0, self::FILTER_VALUE_MAX);
+            }
+            $out[$k] = $val;
+        }
+        ksort($out);
+
+        return $out;
+    }
+
+    /** Nilai filter yang sah untuk kunci $k, atau null kalau tidak dikenal. */
+    private static function validValue(string $k, string $v, array $defs): ?string
+    {
+        if ($k === 'type') {
+            return Catalog::type($v) !== null ? $v : null;
+        }
+        if ($k === 'area') {
+            // Area dikenal (daftar "a,b" dipecah; hanya yang dikenal, urut katalog).
+            $areas = Filters::areas($v);
+
+            return $areas === [] ? null : implode(',', $areas);
+        }
+        // Flag: hanya "1" (dan kunci itu memang flag yang dikenal).
+        if ($v === '1') {
+            return ($defs[$k]['kind'] ?? null) === 'flag' ? '1' : null;
+        }
+        // Band: id opsi harus ada di daftar opsi band kunci itu.
+        $d = $defs[$k] ?? null;
+        if (($d['kind'] ?? null) === 'band') {
+            foreach ($d['options'] ?? [] as $o) {
+                if (($o['id'] ?? null) === $v) {
+                    return $v;
+                }
+            }
+        }
+
+        return null;
     }
 
     /** Sesi web untuk dedupe; null di luar request web (mis. CLI) atau kalau sesi belum siap. */

@@ -145,11 +145,71 @@ class SearchMissTest extends TestCase
 
     public function test_filters_are_stored_as_json(): void
     {
-        SearchMissLog::record('zzzznotfound', 'wedding/venue', ['area' => 'jakarta-selatan', 'harga' => '', 'halal' => '1']);
+        SearchMissLog::record('zzzznotfound', 'wedding/venue', ['area' => 'jakarta-selatan', 'harga' => '', 'terverifikasi' => '1']);
         $row = SearchMiss::sole();
-        $this->assertSame(['area' => 'jakarta-selatan', 'halal' => '1'], $row->filters);
+        $this->assertSame(['area' => 'jakarta-selatan', 'terverifikasi' => '1'], $row->filters);
         $this->assertDatabaseHas('search_misses', ['query' => 'zzzznotfound']);
     }
+
+    public function test_filters_keep_only_known_keys_and_valid_option_ids(): void
+    {
+        // Kunci tak dikenal (email, q, urut, kategori), nilai ngawur, tipe salah, dan band di luar
+        // daftar opsi semuanya dibuang; kunci yang sah di-ksort (urutan JSON stabil).
+        $clean = SearchMissLog::sanitizeFilters([
+            'tipe' => 'indoor',            // band sah (venue)
+            'harga' => 'bogus-band',       // nilai tak sah
+            'kapasitas' => 'lt150',        // band sah
+            'halal' => 'ya',               // flag hanya "1"
+            'terverifikasi' => '1',        // flag sah
+            'kategori' => 'venue',         // bukan kunci filter
+            'email' => 'x@example.com',    // bukan kunci filter, di luar daftar
+            'urut' => 'harga',
+            'area' => 'depok,narnia,jakarta-selatan', // hanya area dikenal, urut katalog
+        ], 'wedding/venue');
+
+        $this->assertSame([
+            'area' => 'jakarta-selatan,depok',
+            'kapasitas' => 'lt150',
+            'terverifikasi' => '1',
+            'tipe' => 'indoor',
+        ], $clean);
+        $this->assertSame(array_keys($clean), array_values(array_unique(array_keys($clean))));
+        $keys = array_keys($clean);
+        $sorted = $keys;
+        sort($sorted);
+        $this->assertSame($sorted, $keys, 'kunci di-ksort');
+
+        // Flag tanpa kunci dikenal / nilai band untuk kunci flag → dibuang.
+        $this->assertSame([], SearchMissLog::sanitizeFilters(['halal' => 'lt30'], 'wedding/catering'));
+
+        // Global: `type` (jenis acara dikenal) boleh; kunci Listing lain tetap sah.
+        $this->assertSame(
+            ['area' => 'depok', 'harga' => 'lt30', 'type' => 'wedding'],
+            SearchMissLog::sanitizeFilters(['type' => 'wedding', 'area' => 'depok', 'harga' => 'lt30', 'q' => 'x'], 'global')
+        );
+        $this->assertSame([], SearchMissLog::sanitizeFilters(['type' => 'nope'], 'global'));
+
+        // Nilai string panjang dipotong 40 karakter (nilai sah = gabungan area yang dikenal).
+        $long = SearchMissLog::sanitizeFilters(['area' => 'jakarta-selatan,jakarta-pusat,jakarta-barat,jakarta-timur'], 'wedding/venue');
+        $this->assertSame(40, mb_strlen($long['area']));
+        $this->assertSame('jakarta-selatan,jakarta-pusat,jakarta-ba', $long['area']);
+
+        // Kosong setelah dibersihkan → null di DB.
+        SearchMissLog::record('zzzznotfound', 'wedding/venue', ['email' => 'x@example.com', 'harga' => 'bogus']);
+        $this->assertNull(SearchMiss::sole()->filters);
+    }
+
+    public function test_listing_stores_sanitised_filters_only(): void
+    {
+        // Query string penuh sampah: hanya filter yang dikenal & sah yang tersimpan.
+        Livewire::withQueryParams(['kategori' => 'venue', 'q' => 'zzzznotfound', 'area' => 'depok', 'harga' => 'lt30', 'kapasitas' => 'bogus', 'email' => 'a@b.c', 'urut' => 'harga'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
+            ->assertOk();
+        $row = SearchMiss::sole();
+        // 'harga' => 'lt30' sah (band harga venue); 'kapasitas' => 'bogus' & 'email' & 'urut' dibuang.
+        $this->assertSame(['area' => 'depok', 'harga' => 'lt30'], $row->filters);
+    }
+
 
     /* ---------------- admin ---------------- */
 
