@@ -65,7 +65,7 @@ const run = async (browser) => {
         ok(st.ways.length === 3 && st.ways[0].key === 'no-filter' && st.ways[1].key === 'global' && st.ways[2].key === 'no-query', `${tag} jalan keluar: ${st.ways.map((w) => w.key).join(',')} | in=${st.ways.map((w) => w.inBox).join(',')} vis=${st.ways.map((w) => w.visible).join(',')}`);
         ok(st.ways.every((w) => w.visible), `${tag} semua jalan keluar terlihat (${JSON.stringify(st.ways.map((w) => [w.key, w.visible]))})`);
         ok(/\(\d+\)/.test(st.ways[0].text) && /\(\d+\)/.test(st.ways[1].text), `${tag} jumlah di jalan keluar: ${st.ways.map((w) => w.text).join(' | ')}`);
-        ok(st.chips.length === 6 && st.chips.every((c) => /q=/.test(c.href)), `${tag} 6 chip populer`);
+        ok(st.chips.length >= 1 && st.chips.length <= 6 && st.chips.every((c) => /q=/.test(c.href)), `${tag} chip populer (yang cocok dengan filter aktif, maks. 6): ${st.chips.map((c) => c.text).join(', ')}`);
         ok(st.cari && st.cari.includes(`Mencari: “${Q}”`) && st.cari.includes('outdoor') && st.cari.includes('Depok'), `${tag} prefill formulir: ${st.cari}`);
         ok(st.cards === 0, `${tag} tanpa kartu hasil`);
         ok(!(await page.locator('.zero:not(.zero-search)').count()), `${tag} keadaan kosong lama tidak tampil`);
@@ -89,10 +89,13 @@ const run = async (browser) => {
         await page.waitForSelector('[data-empty-search]', { timeout: 8000 });
         st = await state(page);
         ok(st.ways.length === 1 && st.ways[0].key === 'no-query', `${tag} q tak dikenal: hanya jalan keluar 3 (${st.ways.map((w) => w.key).join(',')})`);
-        const chip = st.chips.find((c) => c.text === 'Rooftop');
-        ok(!!chip && /q=Rooftop/.test(chip.href), `${tag} chip populer Rooftop ada: ${chip?.href}`);
-        await page.locator('[data-empty-search] .pop a.chip', { hasText: 'Rooftop' }).click();
-        await page.waitForURL((u) => u.searchParams.get('q') === 'Rooftop' && u.searchParams.get('tipe') === 'outdoor', { timeout: 8000 });
+        // Chip hanya yang memberi ≥ 1 hasil dengan filter aktif (tipe=outdoor): urutan config
+        // venue [Ballroom, Rooftop, Indoor, Outdoor, Kebun, Pendopo] → Ballroom (0, outdoor)
+        // disembunyikan, Rooftop ada (rooftop yang outdoor). Semua chip membawa filter & q-nya.
+        ok(st.chips.length >= 1 && st.chips.length <= 6 && st.chips.every((c) => /tipe=outdoor/.test(c.href) && /q=/.test(c.href)) && !st.chips.some((c) => c.text === 'Ballroom'), `${tag} chip populer mengikuti filter aktif (Ballroom 0 → sembunyi): ${st.chips.map((c) => c.text).join(', ')}`);
+        const chip = st.chips[0];
+        await page.locator('[data-empty-search] .pop a.chip').first().click();
+        await page.waitForURL((u) => u.searchParams.get('q') === chip.text && u.searchParams.get('tipe') === 'outdoor', { timeout: 8000 });
         await page.waitForFunction(() => !document.querySelector('[data-empty-search]') && document.querySelectorAll('.lresults .row > .card').length > 0, null, { timeout: 8000 });
         st = await state(page);
         ok(!st.box && st.cards > 0, `${tag} chip populer: ${st.cards} hasil, keadaan kosong hilang`);
@@ -111,7 +114,40 @@ const run = async (browser) => {
         ok(!(await page.locator('[data-empty-search]').count()), `${tag} filter saja: bukan keadaan kosong pencarian`);
         ok((await page.locator('.zero .relax a.sugg').count()) > 0, `${tag} filter saja: pelonggaran lama tetap ada`);
 
-        // 6. Livewire: ketik q di kotak cari daftar mengubah daftar jadi keadaan kosong pencarian.
+        // 6. Tanpa filter: jalan keluar "Lihat semua {noun} (N)" (q saja yang menyaring) dan
+        //    jalan keluar global mengarah ke daftar HTML /{type}/vendor?q=… (bukan /cari).
+        await page.goto(`${BASE}/wedding/vendor?q=zzznotfound`, { waitUntil: 'load' });
+        await page.waitForSelector('[data-empty-search]', { timeout: 8000 });
+        st = await state(page);
+        ok(st.ways.length === 1 && st.ways[0].key === 'all' && /\(\d+\)/.test(st.ways[0].text) && st.ways[0].text.startsWith('Lihat semua vendor'), `${tag} tanpa filter: jalan keluar "Lihat semua" (${st.ways.map((w) => w.key + ': ' + w.text).join(' | ')})`);
+        ok(st.ways[0].href === '/wedding/vendor', `${tag} tanpa filter: href jalan keluar "Lihat semua" = ${st.ways[0].href}`);
+        await page.locator('[data-empty-search] a[data-way="all"]').click();
+        await page.waitForURL((u) => u.pathname === '/wedding/vendor' && !u.searchParams.has('q'), { timeout: 8000 });
+        await page.waitForFunction(() => !document.querySelector('[data-empty-search]') && document.querySelectorAll('.lresults .row > .card').length > 0, null, { timeout: 8000 });
+        st = await state(page);
+        ok(!st.box && st.cards > 0, `${tag} jalan keluar "Lihat semua": ${st.cards} kartu hasil tampil`);
+
+        // Klik jalan keluar global: harus mendarat di daftar HTML /{type}/vendor?q=… dengan kartu
+        // (dokumen HTML, bukan panel /cari). Evaluasi q yang benar-benar cocok dengan indeks.
+        const globalQ = 'ballroom kebayoran';
+        await page.goto(`${BASE}/wedding/venue/depok?tipe=outdoor&q=${encodeURIComponent(globalQ)}`, { waitUntil: 'load' });
+        await page.waitForSelector('[data-empty-search]', { timeout: 8000 });
+        st = await state(page);
+        const globalWay = st.ways.find((w) => w.key === 'global');
+        ok(!!globalWay && globalWay.href === '/wedding/vendor?q=' + encodeURIComponent(globalQ), `${tag} jalan keluar global href: ${globalWay?.href}`);
+        await page.locator('[data-empty-search] a[data-way="global"]').click();
+        await page.waitForURL((u) => u.pathname === '/wedding/vendor' && u.searchParams.get('q') === globalQ, { timeout: 8000 });
+        await page.waitForFunction(() => document.querySelectorAll('.lresults .row > .card').length > 0, null, { timeout: 8000 });
+        const landing = await page.evaluate(() => ({
+            type: document.contentType,
+            hasEmpty: !!document.querySelector('[data-empty-search]'),
+            total: document.querySelector('[data-total]')?.getAttribute('data-total') ?? null,
+            cards: document.querySelectorAll('.lresults .row > .card').length,
+            way: document.querySelector('[data-empty-search] a[data-way="global"]')?.getAttribute('href') ?? null,
+        }));
+        ok(landing.type.startsWith('text/html') && !landing.hasEmpty && landing.cards > 0, `${tag} jalan keluar global: daftar HTML ${page.url()} — ${landing.type}, ${landing.cards} kartu, total ${landing.total}`);
+
+        // 7. Livewire: ketik q di kotak cari daftar mengubah daftar jadi keadaan kosong pencarian.
         await page.goto(`${BASE}/wedding/venue/depok?tipe=outdoor`, { waitUntil: 'load' });
         await page.waitForSelector('.lresults .row > .card', { timeout: 8000 });
         // Kotak cari daftar (desktop #d-search / HP #m-search): salah satu terlihat.
