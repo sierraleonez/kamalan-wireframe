@@ -427,14 +427,16 @@ final class Catalog
     /**
      * Vendor untuk jenis acara × kategori × (area). $cat = null: semua kategori jenis acara ini,
      * dengan urutan kategori seperti di halaman jenis acara (urutan editorial dijaga di dalamnya).
+     * $area boleh satu slug, daftar slug (beberapa area sekaligus), atau null = semua area.
      */
-    public static function vendorsOf(string $type, ?string $cat, ?string $area = null): array
+    public static function vendorsOf(string $type, ?string $cat, string|array|null $area = null): array
     {
         $cats = $cat === null ? (self::type($type)['cats'] ?? []) : [$cat];
+        $areas = $area === null ? null : (array) $area;
         $out = [];
         foreach ($cats as $c) {
             foreach (self::data()['vendors'] as $v) {
-                if ($v['cat'] === $c && in_array($type, $v['types'], true) && ($area === null || $v['area'] === $area)) {
+                if ($v['cat'] === $c && in_array($type, $v['types'], true) && ($areas === null || in_array($v['area'], $areas, true))) {
                     $out[] = $v;
                 }
             }

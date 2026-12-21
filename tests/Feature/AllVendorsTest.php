@@ -153,7 +153,8 @@ class AllVendorsTest extends TestCase
         $fbar = $this->fbar($raw);
         $this->assertStringNotContainsString('<span>Harga', $fbar);
         $this->assertStringNotContainsString('<span>Kapasitas', $fbar);
-        $this->assertStringContainsString('>Hanya terverifikasi</button>', $fbar);
+        // Tombol flag: label lalu <small> jumlah; (Livewire menaruh komentar BLOCK di antara elemen).
+        $this->assertMatchesRegularExpression('#<button[^>]*><span>Hanya terverifikasi</span></button><small[^>]*>\d+</small>#', $fbar);
     }
 
     private function fbar(string $html): string

@@ -547,7 +547,35 @@ Alpine.data('gallery', (items) => ({
 Livewire.hook('commit', ({ component, commit }) => {
     if (component.name !== 'listing') return;
     Object.keys(commit.updates || {}).forEach((k) => track('filter', { key: k, page: location.pathname }));
-    (commit.calls || []).forEach((c) => (c.method === 'toggle' || c.method === 'remove') && track('filter', { key: String(c.params?.[0] || ''), page: location.pathname }));
+    (commit.calls || []).forEach((c) => ['toggle', 'remove', 'toggleArea', 'pickOpt', 'sheetBand', 'applySheet'].includes(c.method) && track('filter', { key: String(c.params?.[0] || c.method), page: location.pathname }));
 });
+
+// Bar listing HP: baris jumlah + urutan (di bawah chip cepat) bersembunyi saat halaman digulir
+// ke bawah dan muncul lagi saat digulir ke atas. Header situs ikut hilang (tidak sticky di
+// halaman listing), jadi hanya bar cari + chip yang menempel.
+(() => {
+    let last = Math.max(0, window.scrollY || 0);
+    let ticking = false;
+    const apply = () => {
+        ticking = false;
+        const mline = document.querySelector('.lv .mline');
+        if (!mline) {
+            last = Math.max(0, window.scrollY || 0);
+            return;
+        }
+        const y = Math.max(0, window.scrollY || 0);
+        const dy = y - last;
+        // Loncatan satu layar (scrollTo, tombol End) tetap dianggap menggulir: pakai arah
+        // walaupun |dy| besar, bukan hanya > 4px.
+        if (dy > 4 && y > 64) mline.classList.add('hide');
+        else if (dy < -4 || y < 64) mline.classList.remove('hide');
+        if (Math.abs(dy) > 0) last = y;
+    };
+    window.addEventListener('scroll', () => {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(apply);
+    }, { passive: true });
+})();
 
 Livewire.start();
