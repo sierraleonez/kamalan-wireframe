@@ -643,6 +643,11 @@ Alpine.data('globalSearch', () => ({
         // Atribut tanpa-JS (data-gs="noscript" + onclick pada tombol) dilepas setelah Alpine mengambil alih —
         // onclick akan membalik tombol kembali ke form GET kalau dibiarkan.
         this.$el.setAttribute('data-gs', 'on');
+        // Chip jenis acara dari alamat (mis. tautan "Ada N hasil di {Type} →" → /?type=corporate): pilih chipnya.
+        try {
+            const t = new URLSearchParams(window.location.search).get('type') || '';
+            if (t && (this.cfg.types || []).some((x) => x.slug === t)) this.type = t;
+        } catch (e) { /* URL aneh */ }
         this.recent = this.loadRecent();
         // Indeks tab (fokus keyboard) untuk baris sebelum mengetik: pencarian terakhir lalu kata populer.
         // -1 = tidak ada yang ditandai.
@@ -933,6 +938,29 @@ Alpine.data('globalSearch', () => ({
     get hasResults() {
         return this.flat.length > 0;
     },
+    // Saran ejaan dari server (hanya kueri tanpa hasil); string kosong = tidak ada.
+    get suggestion() {
+        return this.data && typeof this.data.suggestion === 'string' ? this.data.suggestion : '';
+    },
+    // "Ada N hasil di {Type} →" dari server (hanya kueri tanpa hasil): {type, name, count, href} | null.
+    get elsewhere() {
+        return this.data && this.data.elsewhere ? this.data.elsewhere : null;
+    },
+    get elsewhereText() {
+        const e = this.elsewhere;
+        return e ? 'Ada ' + e.count + ' hasil di ' + e.name + ' →' : '';
+    },
+    get elsewhereHref() {
+        const e = this.elsewhere;
+        return e ? '/cari?' + new URLSearchParams({ q: this.trimmed, type: e.type }).toString() : '/cari';
+    },
+    // Jenis acara untuk grid ubin di status kosong: chip aktif, atau jenis acara default (Wedding).
+    get gridType() {
+        return this.type || this.cfg.default || '';
+    },
+    get demandHref() {
+        return (this.cfg.demand || '/kasih-tau-kami?cari=') + encodeURIComponent(this.trimmed);
+    },
     get totalCount() {
         return this.flat.length + (this.seeAll ? 1 : 0);
     },
@@ -1044,6 +1072,8 @@ Alpine.data('globalSearch', () => ({
             // di belakang "lihat semua" (setelah baris terakhir) ada di urutan terpisah
             if (i === f.length - 1) add(document.getElementById('gs-all'));
         });
+        // Status kosong: saran, "Ada N hasil", semua jenis acara, ubin kategori, CTA (yang terlihat saja).
+        this.$el.querySelectorAll('[data-gs-suggest-link], [data-gs-elsewhere], [data-gs-alltypes], [data-gs-cats] .cat, [data-gs-demand] a').forEach(add);
         return out;
     },
 
@@ -1059,6 +1089,37 @@ Alpine.data('globalSearch', () => ({
     },
     pickRow(row) {
         if (row.href) this.go(row.href);
+    },
+    // "Maksud kamu: <b>saran</b>?": jalankan pencarian untuk kueri koreksi di panel (chip tetap).
+    applySuggestion() {
+        const sug = this.suggestion;
+        if (!sug) return;
+        this.q = sug;
+        const inp = this.activeInput();
+        if (inp) { inp.value = sug; inp.focus(); }
+        this.active = -1;
+        this.open = true;
+        this.loading = true;
+        this.run();
+    },
+    // "Ada N hasil di {Type} →": pindah chip ke jenis acara itu lalu cari ulang di panel yang sama
+    // (klik dengan modifier = buka tautan /cari?q=…&type=… di tab baru seperti biasa).
+    onElsewhere(e) {
+        const el = this.elsewhere;
+        if (!el || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        this.setType(el.type);
+    },
+    // Tautan hasil kosong: ubin kategori & CTA "Biar kami carikan" — navigasi biasa, disimpan sebagai pencarian terakhir.
+    onCat(e, href) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        this.go(href);
+    },
+    onDemand(e) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        this.go(this.demandHref);
     },
     pickRecent(term) {
         if (!term) return;

@@ -1345,6 +1345,10 @@ final class Pages
         if ($pre['kategori'] && ($c = Catalog::category($pre['kategori']))) {
             $pre['cari'] = ($c['h1'][$pre['jenis']] ?? $c['name']).'.';
         }
+        // Card P3c-3: "Biar kami carikan" dari pencarian global mengisi "Yang kamu cari" dengan q.
+        if (is_string($query['cari'] ?? null) && ($cari = Search::normalize($query['cari'])) !== '') {
+            $pre['cari'] = $cari;
+        }
 
         return self::base('Kasih tau kami', 'form', ['prefill' => $pre, 'options' => self::formOptions()]);
     }
@@ -1371,6 +1375,99 @@ final class Pages
     public static function notFound(): array
     {
         return self::base('Tidak ditemukan', 'notfound', ['cats' => self::catRow(null), 'bandHref' => '/kasih-tau-kami']);
+    }
+
+    /**
+     * Halaman hasil pencarian global /cari?q=…&type=… (card P3c-3). $data = keluaran
+     * GlobalSearch::search; $query = query string kueri ini (q, type) untuk tautan saran.
+     */
+    public static function cari(array $data, array $query): array
+    {
+        $q = (string) ($data['q'] ?? '');
+        $type = is_string($data['type'] ?? null) ? $data['type'] : null;
+        $types = [];
+        foreach (Catalog::types() as $slug => $t) {
+            $types[] = ['slug' => $slug, 'name' => $t['name'], 'href' => '/cari?'.http_build_query(['q' => $q, 'type' => $slug])];
+        }
+        $suggestion = is_string($data['suggestion'] ?? null) ? $data['suggestion'] : null;
+        $elsewhere = is_array($data['elsewhere'] ?? null) ? $data['elsewhere'] : null;
+        $counts = $data['groups'][0]['counts'] ?? [];
+        $hasResults = ! empty($data['groups']) || ! empty($data['vendors']) || ! empty($data['bundles']);
+
+        $groups = [];
+        foreach ($data['groups'] ?? [] as $g) {
+            $groups[] = [
+                'title' => 'Kategori & area',
+                'rows' => array_map(fn ($r) => [
+                    'label' => $r['label'],
+                    'meta' => $r['meta'].' vendor',
+                    'href' => $r['href'],
+                ], $g['rows']),
+                'more' => ($g['more'] ?? 0) > 0 ? ['label' => $g['moreText'].' · Lihat semua', 'href' => $data['seeAll']['href'] ?? null] : null,
+            ];
+        }
+        if (! empty($data['vendors'])) {
+            $groups[] = [
+                'title' => 'Vendor',
+                'rows' => array_map(fn ($v) => [
+                    'label' => $v['name'],
+                    'meta' => $v['cat'].' · '.$v['area'],
+                    'href' => $v['href'],
+                ], $data['vendors']),
+                'more' => null,
+            ];
+        }
+        if (! empty($data['bundles'])) {
+            $groups[] = [
+                'title' => 'Bundle',
+                'rows' => array_map(fn ($b) => [
+                    'label' => $b['name'],
+                    'meta' => $b['meta'],
+                    'href' => $b['href'],
+                ], $data['bundles']),
+                'more' => null,
+            ];
+        }
+
+        // Ubin kategori jenis acara yang sedang dipilih (default Wedding); tanpa chip = Wedding.
+        $gridType = $type ?? GlobalSearch::DEFAULT_TYPE;
+        if (Catalog::type($gridType) === null) {
+            $gridType = array_key_first(Catalog::types()) ?? GlobalSearch::DEFAULT_TYPE;
+        }
+        // Tautan saran: ke chip yang sama kalau koreksi punya hasil di sana; kalau tidak (chip
+        // jenis acara tanpa hasil, saran cocok di jenis acara lain) ke Semua supaya hasilnya ada.
+        $suggestType = $type;
+        if ($suggestion !== null && $type !== null && \App\Catalog\GlobalSearch::search($suggestion, $type)['seeAll'] === null) {
+            $suggestType = null;
+        }
+        $typeOptions = [];
+        if ($suggestType !== null) {
+            $typeOptions['type'] = $suggestType;
+        }
+
+        return self::base($q === '' ? 'Cari vendor acara' : 'Hasil untuk "'.$q.'"', 'cari', [
+            'q' => $q,
+            'type' => $type,
+            'typeName' => $type !== null ? (Catalog::type($type)['name'] ?? $type) : null,
+            'types' => $types,
+            'hidden' => (bool) ($data['hidden'] ?? false),
+            'hasResults' => $hasResults,
+            'groups' => $groups,
+            'seeAll' => $data['seeAll'] ?? null,
+            'counts' => $counts,
+            'total' => array_sum($counts),
+            'suggestion' => $suggestion,
+            'suggestionHref' => $suggestion !== null ? '/cari?'.http_build_query(['q' => $suggestion] + $typeOptions) : null,
+            'elsewhere' => $elsewhere !== null ? [
+                'count' => $elsewhere['count'],
+                'name' => $elsewhere['name'],
+                'href' => '/cari?'.http_build_query(['q' => $q, 'type' => $elsewhere['type']]),
+            ] : null,
+            'gridHref' => '/'.$gridType,
+            'gridTypeName' => Catalog::type($gridType)['name'] ?? $gridType,
+            'cats' => self::catRow($gridType),
+            'demandHref' => '/kasih-tau-kami?'.http_build_query(['cari' => $q]),
+        ]);
     }
 
     /* ---------------- bersama ---------------- */

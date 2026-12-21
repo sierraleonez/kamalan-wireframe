@@ -346,6 +346,22 @@ final class Catalog
             fn ($id) => $slugs[$id] ?? null, json_decode($settings['home.'.$key] ?? '[]', true) ?: [])));
         $home = ['vendors' => $pick('vendors', $slugOf), 'bundles' => $pick('bundles', $bundleSlug), 'collections' => $pick('collections', $collectionSlug)];
 
+        // Kamus saran ejaan (card P3c-3, App\Search\Suggest): nama vendor yang tampil di daftar
+        // publik (punya minimal satu jenis acara), nama kategori, dan nama area. Dibangun di sini
+        // supaya ikut dibangun ulang tiap kali cache katalog dibangun ulang.
+        $dictionary = [];
+        foreach ($vendors as $v) {
+            if ($v['types'] !== []) {
+                $dictionary[] = $v['name'];
+            }
+        }
+        foreach ($cats as $c) {
+            $dictionary[] = $c['name'];
+        }
+        foreach ($areas as $a) {
+            $dictionary[] = $a['name'];
+        }
+
         return [
             'images' => $images,
             'home' => $home,
@@ -357,10 +373,21 @@ final class Catalog
             'categories' => $cats,
             'vendors' => $vendors,
             'search' => $search,
+            'suggest' => array_values(array_unique(array_filter($dictionary, fn ($s) => trim((string) $s) !== ''))),
             'bundles' => $bundles,
             'collections' => $collections,
             'refs' => $refs,
         ];
+    }
+
+    /**
+     * Kamus saran ejaan: nama vendor publik, nama kategori, nama area.
+     *
+     * @return list<string>
+     */
+    public static function suggestDictionary(): array
+    {
+        return self::data()['suggest'] ?? [];
     }
 
     /**

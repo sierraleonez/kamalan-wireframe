@@ -72,7 +72,13 @@
 
       {{-- Hasil (berkelompok) dari GET /cari: label lewat x-text (tidak pernah HTML dari server). --}}
       <div class="gs-results" data-gs-results x-show="trimmed !== ''">
-        <div class="gs-list" role="listbox" id="gs-list" aria-label="Hasil pencarian">
+        {{-- Saran ejaan (card P3c-3): di atas hasil, dari server (kueri tanpa hasil). Klik = cari kueri koreksi. --}}
+        <p class="gs-suggest" data-gs-suggest x-show="suggestion !== ''" x-cloak>
+          Maksud kamu: <b><button type="button" class="gs-link gs-suggest-link" data-gs-suggest-link @click="applySuggestion()" x-text="suggestion"></button></b>?
+        </p>
+        {{-- "Ada N hasil di {Type} →": jenis acara lain yang punya hasil. Klik = pindah chip + cari ulang. --}}
+        <a class="gs-elsewhere" data-gs-elsewhere x-show="elsewhere !== null" x-cloak :href="elsewhereHref" @click="onElsewhere($event)" x-text="elsewhereText"></a>
+        <div class="gs-list" role="listbox" id="gs-list" aria-label="Hasil pencarian" x-show="hasResults" :hidden="!hasResults">
           <template x-for="g in blocks" :key="g.key">
             <div class="gs-grp" role="group" :data-grp="g.kind" :aria-labelledby="'gs-h-' + g.key">
               <div class="gs-k" :id="'gs-h-' + g.key"><span x-text="g.title"></span></div>
@@ -103,10 +109,39 @@
             </a>
           </template>
         </div>
-        <p class="gs-empty" data-gs-empty x-show="failed === false && hidden === false && loading === false && !hasResults" x-cloak>
-          <span x-text="'Tidak ada hasil untuk &quot;' + trimmed + '&quot;.'"></span>
-          <button type="button" class="gs-link" x-show="type !== ''" @click="setType('')" x-cloak>Cari di semua jenis acara</button>
-        </p>
+        {{-- Status kosong (card P3c-3): tanpa hasil di chip ini. q selalu lewat x-text (bukan x-html). --}}
+        <div class="gs-empty-wrap" data-gs-empty x-show="failed === false && hidden === false && loading === false && !hasResults && trimmed !== ''" x-cloak>
+          <p class="gs-empty-h" data-gs-empty-h x-text="'Tidak ada hasil untuk &quot;' + trimmed + '&quot;'"></p>
+          <button type="button" class="gs-link" data-gs-alltypes x-show="type !== ''" @click="setType('')" x-cloak>Cari di semua jenis acara</button>
+          <ul class="cari-tips gs-tips" data-gs-tips>
+            <li>Periksa ejaan kata kuncinya.</li>
+            <li>Coba kata yang lebih sedikit.</li>
+            <li>Gunakan nama kategori atau area.</li>
+          </ul>
+          <p class="cari-grid-title">Atau pilih kategori di bawah ini</p>
+          <div class="cats gs-cats" data-gs-cats role="list">
+            @foreach ($search['grids'] as $slug => $items)
+            <div class="gs-grid" data-gs-grid="{{ $slug }}" x-show="gridType === @js($slug)">
+              @foreach ($items as $c)
+              <a class="cat" role="listitem" href="{{ $c['href'] }}" wire:navigate>
+                <div class="ic {{ $c['tone'] }}{{ $c['image'] ? ' has-img' : '' }}">
+                  @if ($c['image'])
+                  <img src="{{ $c['image']['url'] }}" alt="{{ $c['image']['alt'] }}" loading="lazy" decoding="async">
+                  <span class="on"><x-icon :name="$c['icon']" />{{ $c['name'] }}</span>
+                  @else
+                  <x-icon :name="$c['icon']" />
+                  @endif
+                </div>
+                @unless ($c['image'])<div class="nm">{{ $c['name'] }}</div>@endunless
+              </a>
+              @endforeach
+            </div>
+            @endforeach
+          </div>
+          <div class="cari-demand gs-demand">
+            <a class="btn btn-orange" data-gs-demand :href="demandHref" @click="onDemand($event)">Biar kami carikan →</a>
+          </div>
+        </div>
         <p class="gs-empty" data-gs-soon x-show="hidden" x-cloak>Situs belum dibuka untuk umum. Pencarian aktif lagi setelah diluncurkan.</p>
         <p class="gs-empty" data-gs-error x-show="failed" x-cloak>Pencarian sedang tidak bisa dihubungi. Coba lagi sebentar lagi.</p>
       </div>

@@ -100,6 +100,18 @@ final class GlobalSearch
             $types[] = ['slug' => $slug, 'name' => $t['name']];
         }
 
+        // Status kosong (card P3c-3): grid ubin kategori per jenis acara (data sama dengan halaman
+        // kategori lewat Pages::catRow) supaya panel bisa menampilkan grid jenis acara yang aktif.
+        $grids = [];
+        foreach (array_keys(Catalog::types()) as $slug) {
+            $grids[$slug] = array_map(fn ($c) => [
+                'name' => $c['name'],
+                'icon' => $c['icon'],
+                'tone' => $c['tone'],
+                'href' => $c['href'],
+                'image' => $c['image'] ? ['url' => $c['image']['url'], 'alt' => $c['image']['alt']] : null,
+            ], Pages::catRow($slug));
+        }
         return [
             'action' => '/'.self::DEFAULT_TYPE.'/vendor',
             'types' => $types,
@@ -108,6 +120,9 @@ final class GlobalSearch
             'vendorLimit' => self::VENDOR_LIMIT,
             'bundleLimit' => self::BUNDLE_LIMIT,
             'popular' => self::popular(),
+            'grids' => $grids,
+            'demand' => '/kasih-tau-kami?cari=',
+            'searchPage' => '/cari?',
         ];
     }
 
@@ -129,6 +144,9 @@ final class GlobalSearch
             // Jenis acara dengan hasil terbanyak (lihat semua saat Semua): null kalau tidak ada hasil.
             'best' => null,
             'seeAll' => null,
+            // Hasil kosong (card P3c-3): jenis acara lain yang punya hasil, dan saran ejaan.
+            'elsewhere' => null,
+            'suggestion' => null,
         ];
         if ($hidden || $q === '' || Search::tokens($q) === []) {
             return $out;
@@ -210,7 +228,47 @@ final class GlobalSearch
             'href' => self::seeAllHref($best['type'], $q),
         ];
 
+        // Card P3c-3: tanpa hasil → "Ada N hasil di {Type} →" (jenis acara lain yang punya hasil)
+        // dan saran ejaan "Maksud kamu: …?". Dengan hasil: keduanya tidak pernah dikirim.
+        if ($total === 0) {
+            $out['elsewhere'] = self::elsewhere($q, $picked);
+            $out['suggestion'] = $picked === null ? \App\Search\Suggest::for($q) : \App\Search\Suggest::forChip($q, $picked);
+        }
+
         return $out;
+    }
+
+    /**
+     * "Ada N hasil di {Type} →": jenis acara dengan hasil terbanyak yang BUKAN chip aktif (atau
+     * jenis acara pertama yang punya hasil saat chip "Semua"). null kalau tidak ada jenis acara
+     * lain yang punya hasil. href = /?type={slug}: panel header membuka chip itu; halaman /cari
+     * memakai /cari?q=…&type={slug}.
+     */
+    private static function elsewhere(string $q, ?string $picked): ?array
+    {
+        $best = null;
+        foreach (array_keys(Catalog::types()) as $t) {
+            if ($picked !== null && $t === $picked) {
+                continue;
+            }
+            $n = count(Search::filter(Catalog::vendorsOf($t, null), $q));
+            if ($n === 0) {
+                continue;
+            }
+            if ($picked === null) {
+                $best = ['type' => $t, 'name' => self::typeName($t), 'count' => $n];
+                break; // chip Semua: jenis acara pertama yang punya hasil (urutan katalog).
+            }
+            if ($best === null || $n > $best['count']) {
+                $best = ['type' => $t, 'name' => self::typeName($t), 'count' => $n];
+            }
+        }
+        if ($best === null) {
+            return null;
+        }
+        $best['href'] = '/?type='.$best['type'];
+
+        return $best;
     }
 
     /** "Lihat semua" untuk satu jenis acara: halaman semua vendor dengan q. */
