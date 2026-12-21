@@ -196,7 +196,9 @@ final class GlobalSearch
             'counts' => $counts,
         ]];
 
-        if ($groups === []) {
+        // Bundle dihitung dulu: pencarian yang hanya cocok lewat bundle bukan "tanpa hasil".
+        $bundles = self::bundles($q, $picked);
+        if ($groups === [] && $bundles === []) {
             \App\Search\SearchMissLog::record($q, 'global', $picked !== null ? ['type' => $picked] : []);
         }
 
@@ -205,7 +207,7 @@ final class GlobalSearch
         $ordered = self::orderVendors($vendors, $types, $picked, $best);
         $out['groups'] = $groups;
         $out['vendors'] = array_slice($ordered, 0, self::VENDOR_LIMIT);
-        $out['bundles'] = self::bundles($q, $picked);
+        $out['bundles'] = $bundles;
         $out['best'] = $best;
         $out['seeAll'] = $best === null ? null : [
             'type' => $best['type'],

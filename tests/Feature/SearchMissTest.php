@@ -211,6 +211,21 @@ class SearchMissTest extends TestCase
     }
 
 
+    /* ---------------- global search: bundle-only bukan miss ---------------- */
+
+    public function test_global_search_bundle_only_match_is_not_logged(): void
+    {
+        // "intimate" tidak cocok ke vendor mana pun, tetapi cocok ke bundle Paket Intimate Wedding.
+        $d = $this->getJson('/cari?q=intimate')->assertOk()->json();
+        $this->assertSame([], $d['groups']);
+        $this->assertNotEmpty($d['bundles']);
+        $this->assertSame(0, SearchMiss::count());
+
+        // Kueri yang benar-benar tanpa hasil (vendor & bundle) tetap dicatat.
+        $this->getJson('/cari?q=zzzznotfound')->assertOk();
+        $this->assertSame(1, SearchMiss::count());
+    }
+
     /* ---------------- admin ---------------- */
 
     public function test_admin_page_renders_grouped_and_sorted(): void
