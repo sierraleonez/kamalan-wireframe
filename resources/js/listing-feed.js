@@ -23,6 +23,12 @@ const MAX_ENTRIES = 60;
 // Proxy $wire instance daftar yang aktif (lihat boot()).
 let feedWire = null;
 
+// Status antar-halaman untuk wire:navigate (modul tetap hidup selama SPA).
+const nav = {
+    leaving: null, // { key, keys, id, href, target } — daftar yang sedang ditinggalkan
+    came: null, // catatan halaman asal bila halaman tujuan adalah daftar yang sama
+};
+
 const reduceMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isDesktop = () => typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 1024px)').matches : window.innerWidth >= 1024;
 
@@ -377,6 +383,10 @@ export function listingFeedDef() {
         loadMore() {
             if (!this.root || !this.root.isConnected || !this.ready || this.busy) return;
             if (Date.now() < this.guardUntil || this.resetHold || this.shown >= this.total) return;
+            // Sedang berpindah halaman (wire:navigate / Livewire.navigate sudah dimulai): jangan
+            // mulai permintaan more() — balasannya akan memorph daftar lama yang sudah dilepas dari
+            // dokumen setelah penukaran halaman (morph.added → closestComponent melempar).
+            if (this.navigating) return;
             this.busy = true;
             this.setLoading(true);
             // Satu batch per pemicu: setelah balasan datang, pengguna tetap di dekat bawah
@@ -599,12 +609,6 @@ export function listingFeedDef() {
  * wire:navigate.
  */
 export function registerListingFeed(Alpine) {
-    // Status antar-halaman untuk wire:navigate (modul tetap hidup selama SPA).
-    const nav = {
-        leaving: null, // { key, keys, id, href, target } — daftar yang sedang ditinggalkan
-        came: null, // catatan halaman asal bila halaman tujuan adalah daftar yang sama
-    };
-
     Alpine.data('listingFeed', () => listingFeedDef());
 
     // ---------- Hook dokumen (sekali per dokumen) ----------
@@ -612,6 +616,25 @@ export function registerListingFeed(Alpine) {
     window.__kamalanListingFeed = true;
 
     const dataOf = (root) => (window.Alpine && root ? Alpine.$data(root) : null);
+
+    // Jaring pengaman untuk morph komponen daftar yang sudah ditinggalkan (card #14 + #23):
+    // saat halaman daftar ditukar oleh wire:navigate, commit Livewire yang masih berjalan
+    // (mis. more()/gotoPage() terpicu gulir tepat sebelum klik) bisa selesai SETELAH halaman
+    // ditukar. Livewire lalu memorph komponen lama yang `el`-nya sudah lepas dari dokumen —
+    // morph.added → closestComponent melempar "Could not find Livewire component in DOM tree"
+    // dan inisialisasi Alpine halaman baru ikut gagal (sering di WebKit, lolos di Chromium).
+    // Penangkalnya: callback `updating` morph Livewire memanggil skip() untuk root daftar yang
+    // sudah tidak terpasang (atau sudah diganti root daftar halaman baru di DOM) → seluruh anak
+    // dilewati → tidak ada morph.added. Root daftar yang terpasang (filter, more() normal)
+    // tidak terpengaruh.
+    document.addEventListener('livewire:init', () => {
+        if (!window.Livewire || typeof window.Livewire.hook !== 'function') return;
+        window.Livewire.hook('morph.updating', ({ el, skip }) => {
+            if (!el || !el.matches || !el.matches('.lv[data-feed-root]')) return;
+            const live = document.querySelector('.lv[data-feed-root][wire\\:id]');
+            if (!el.isConnected || (live && live !== el)) skip();
+        });
+    });
 
     const currentKeys = (root) => {
         const d = dataOf(root);
