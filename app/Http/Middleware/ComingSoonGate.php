@@ -20,7 +20,27 @@ class ComingSoonGate
         if ($request->is('admin', 'admin/*', 'livewire/*', 'filament/*', 'up') || ! ComingSoon::active()) {
             return $next($request);
         }
+        if ($request->is('cari')) {
+            return self::searchResponse($request) ?? $next($request);
+        }
         return self::screenFor($request) ?? $next($request);
+    }
+
+    /**
+     * Pencarian global (GET /cari) saat mode Segera hadir aktif: pengunjung mendapat JSON 404
+     * kosong — tanpa hasil, tanpa potongan katalog, tanpa layar pengumuman di endpoint JSON.
+     * Admin yang masuk tetap bisa memakainya (pratinjau situs).
+     */
+    public static function searchResponse(Request $request)
+    {
+        $admin = (bool) $request->user()?->is_admin;
+        if ($admin && ! $request->has('segera-hadir')) {
+            return null;
+        }
+
+        return response()->json(['message' => 'Not found.'], 404)
+            ->header('Cache-Control', 'no-store')
+            ->header('X-Robots-Tag', 'noindex');
     }
 
     /** Layar Segera hadir untuk permintaan ini, atau null kalau situs biasa yang tampil (mode mati / admin). */
@@ -33,7 +53,6 @@ class ComingSoonGate
         if ($admin && ! $request->has('segera-hadir')) {
             return null;
         }
-
         $c = ComingSoon::config();
 
         return response()->view('pages.coming-soon', ['p' => [

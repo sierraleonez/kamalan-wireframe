@@ -47,6 +47,9 @@ Route::middleware(App\Http\Middleware\AccountsEnabled::class)->group(function ()
 Route::get('/privasi', [S::class, 'privacy']);
 Route::get('/go/{ref}', [S::class, 'go'])->where('ref', '[A-Z]{3}-[0-9]{4}');
 
+// Pencarian global di header (card #16): JSON baca saja, 60 permintaan/menit per IP.
+Route::get('/cari', App\Http\Controllers\GlobalSearchController::class)->middleware('throttle:60,1');
+
 Route::get('/{type}', [S::class, 'branch'])->where('type', $type);
 Route::get('/{type}/bundle', [S::class, 'bundles'])->where('type', $type);
 Route::get('/{type}/bundle/{slug}', [S::class, 'bundle'])->where(['type' => $type, 'slug' => $slug]);
