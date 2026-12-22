@@ -130,7 +130,34 @@ await page.waitForURL(/\/admin(?!\/login)($|\/)/, { timeout: 20000 });
 ok(/\/admin/.test(page.url()) && !/login/.test(page.url()), 'login: masuk panel admin', page.url());
 
 const videoPanel = '[data-testid="vendor-videos"]';
+const dropBox = '[data-testid="video-drop"]';
 const busy = '[data-testid="video-busy"]';
+// Seret-lepas berkas ke kotak unggah: DataTransfer diisi File dari byte yang diteruskan ke evaluate.
+// Enter/over dulu, beri Alpine satu giliran untuk menandai sorotan, lalu drop.
+const dropFile = async (sel, { name, type, bytes }) => {
+    await page.locator(sel).evaluate((el, f) => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: f.type }));
+        window.__dropDt = dt;
+        const enter = new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt });
+        const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt });
+        el.dispatchEvent(enter);
+        el.dispatchEvent(over);
+        window.__dropPrev = { enter: enter.defaultPrevented, over: over.defaultPrevented };
+    }, { name, type, bytes: [...bytes] });
+    await page.waitForTimeout(150);
+    return page.locator(sel).evaluate((el) => {
+        const highlight = el.classList.contains('is-dragging') && /Lepaskan untuk mengunggah/.test(el.textContent);
+        const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.__dropDt });
+        el.dispatchEvent(drop);
+        const prev = window.__dropPrev || {};
+        delete window.__dropDt; delete window.__dropPrev;
+        return new Promise((res) => setTimeout(() => res({
+            enter: prev.enter, over: prev.over, drop: drop.defaultPrevented, highlight,
+            cleared: !el.classList.contains('is-dragging') && !/Lepaskan untuk mengunggah/.test(el.textContent),
+        }), 100));
+    });
+};
 const rowSel = '[data-testid="video-row"]';
 const errBox = '[data-testid="video-error"]';
 // Tombol Simpan/Create form vendor (form#form), bukan tombol submit lain (mis. "Keluar" di dropdown).
@@ -193,6 +220,15 @@ await page.setInputFiles('[data-testid="video-input"]', { name: 'welcome.mov', m
 await page.waitForFunction((sel) => /tidak didukung/.test(document.querySelector(sel)?.textContent || ''), errBox, { timeout: 5000 });
 ok((await page.locator(errBox).textContent()).trim() === 'Format "welcome.mov" tidak didukung. Pakai MP4 atau WebM.', 'edit: pesan format baru (MP4 atau WebM)', (await page.locator(errBox).textContent()).trim());
 ok(startRequests.length === 0, 'edit: .mov tidak memanggil /start');
+
+// A2b. Seret-lepas: berkas video/quicktime yang di-drop → pesan format yang sama, tanpa unggah.
+const dropBad = await dropFile(dropBox, { name: 'drop.mov', type: 'video/quicktime', bytes: garbage });
+ok(dropBad.enter && dropBad.over && dropBad.drop, 'drop: dragenter/dragover/drop dicegah (preventDefault) untuk berkas', JSON.stringify(dropBad));
+ok(dropBad.highlight && dropBad.cleared, 'drop: sorotan + teks "Lepaskan untuk mengunggah" saat diseret, hilang setelah drop');
+await page.waitForFunction((sel) => /tidak didukung/.test(document.querySelector(sel)?.textContent || ''), errBox, { timeout: 5000 });
+ok((await page.locator(errBox).textContent()).trim() === 'Format "drop.mov" tidak didukung. Pakai MP4 atau WebM.', 'drop: pesan format untuk video/quicktime yang di-drop', (await page.locator(errBox).textContent()).trim());
+ok(startRequests.length === 0, 'drop: .mov yang di-drop tidak memanggil /start');
+ok((await page.locator(dropBox).innerText()).includes('Seret video ke sini atau pilih file'), 'drop: teks normal kotak unggah tampil lagi');
 
 // A3. Video sah (WebM 2 dtk): diperiksa, sampul dibuat di browser, PUT bagian pertama gagal 503 lalu
 // ditahan; selama ditahan Simpan wajib mati.
@@ -291,6 +327,33 @@ await persisted2.locator('[data-testid="video-delete"]').click();
 await page.waitForFunction((id) => !document.querySelector(`[data-testid="video-row"][data-id="${id}"]`), newId, { timeout: 10000 });
 ok(delRes && delRes.status() === 200, 'edit: Hapus video diizinkan (DELETE 200)');
 ok(await page.locator(`${rowSel}[data-id="${newId}"]`).count() === 0, 'edit: baris video terhapus dari daftar');
+
+// A4. Seret-lepas video sah (sampel WebM): baris unggahan baru mencapai Siap.
+const rowsBeforeDrop = await page.locator(rowSel).count();
+// Drop berkas di luar kotak unggah (di window) ditahan supaya browser tidak membuka video di tab.
+const strayDrop = await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(16)], 'nyasar.mp4', { type: 'video/mp4' }));
+    const ev = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt });
+    document.body.dispatchEvent(ev);
+    return ev.defaultPrevented;
+});
+ok(strayDrop === true, 'drop: drop berkas di luar kotak dicegah di window (tidak membuka video di tab)');
+const dropOk = await dropFile(dropBox, { name: 'seret.webm', type: 'video/webm', bytes: sampleBytes });
+ok(dropOk.enter && dropOk.over && dropOk.drop, 'drop: dragenter/dragover/drop dicegah untuk video sah');
+ok(dropOk.highlight && dropOk.cleared, 'drop: sorotan tampil saat diseret lalu hilang setelah drop');
+await page.waitForFunction((n) => document.querySelectorAll('[data-testid="video-row"]').length > n, rowsBeforeDrop, { timeout: 25000 });
+await page.waitForFunction(() => !document.querySelector('form#form button[type="submit"]')?.hasAttribute('data-video-busy'), null, { timeout: 10000 });
+const droppedRow = page.locator(rowSel).last();
+const droppedId = await idFromRow(droppedRow);
+ok(!!droppedId && !idsBefore.includes(String(droppedId)), 'drop: baris video baru muncul dari seret-lepas', `id=${droppedId}`);
+ok((await droppedRow.getAttribute('data-status')) === 'ready', 'drop: status baris ready');
+ok((await droppedRow.locator('[data-testid="video-status"]').textContent()).trim() === 'Siap', 'drop: label status Siap');
+ok(await posterLoaded(droppedRow.locator('.kv-thumb img')), 'drop: sampul baris hasil drop termuat');
+// Bersihkan baris uji supaya vendor yang dipakai ulang tidak menumpuk video.
+await droppedRow.locator('[data-testid="video-delete"]').click();
+await page.waitForFunction((id) => !document.querySelector(`[data-testid="video-row"][data-id="${id}"]`), droppedId, { timeout: 10000 });
+ok(await page.locator(`${rowSel}[data-id="${droppedId}"]`).count() === 0, 'drop: baris hasil drop dibersihkan (dihapus)');
 
 // ---------------------------------------------------------------------------------------------
 // B. Halaman buat vendor: unggah → /attach → Simpan (Create) → video tertaut ke vendor baru.

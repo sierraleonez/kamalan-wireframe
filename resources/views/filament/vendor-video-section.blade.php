@@ -25,7 +25,8 @@
 >
     <style>
         .kv-videos{display:flex;flex-direction:column;gap:12px;font-size:14px}
-        .kv-videos .kv-drop{border:1px dashed #cbd5e1;border-radius:10px;padding:18px;text-align:center;color:#475569;background:#f8fafc}
+        .kv-videos .kv-drop{border:1px dashed #cbd5e1;border-radius:10px;padding:18px;text-align:center;color:#475569;background:#f8fafc;transition:border-color .12s,background-color .12s}
+        .kv-videos .kv-drop.is-dragging{border:2px solid #022A5B;background:#eff6ff;color:#022A5B}
         .kv-videos .kv-drop input{display:block;margin:8px auto 0}
         .kv-videos .kv-meta{color:#64748b;font-size:12px}
         .kv-videos .kv-err{color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 10px}
@@ -50,8 +51,16 @@
     {{-- Peringatan saat Simpan ditahan (disalin ke samping tombol Simpan oleh vendor-video-script). --}}
     <div class="kv-busy" x-show="busy" x-text="busyMessage" data-testid="video-busy" data-busy-label="Tunggu unggahan video selesai" x-cloak></div>
 
-    <div class="kv-drop">
-        <div><strong>Tambah video</strong> — MP4 atau WebM; maks. {{ $cfg['maxPerVendor'] }} video per vendor, {{ \App\Support\VendorVideoUploads::mbLabel($cfg['maxBytes']) }} per file, durasi maks. {{ $cfg['maxSeconds'] }} detik.</div>
+    <div
+        class="kv-drop"
+        x-bind:class="dragging ? 'is-dragging' : ''"
+        x-on:dragenter.prevent="enterDrag($event)"
+        x-on:dragover.prevent="enterDrag($event)"
+        x-on:dragleave="leaveDrag($event)"
+        x-on:drop.prevent="dropFiles($event)"
+        data-testid="video-drop"
+    >
+        <div><strong>Tambah video</strong> — <span x-text="dragging ? 'Lepaskan untuk mengunggah' : 'Seret video ke sini atau pilih file'">Seret video ke sini atau pilih file</span>. MP4 atau WebM; maks. {{ $cfg['maxPerVendor'] }} video per vendor, {{ \App\Support\VendorVideoUploads::mbLabel($cfg['maxBytes']) }} per file, durasi maks. {{ $cfg['maxSeconds'] }} detik.</div>
         <input type="file" accept="{{ implode(',', $cfg['accept']) }}" multiple data-testid="video-input" x-on:change="pick($event)">
         <div class="kv-meta">Unggahan langsung ke penyimpanan privat. Video diperiksa dan sampulnya dibuat di browser sebelum diunggah.</div>
     </div>

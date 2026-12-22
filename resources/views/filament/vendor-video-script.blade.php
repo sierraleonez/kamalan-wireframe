@@ -8,6 +8,8 @@
 
     const fmtMb = (b) => { const mb = b / (1024 * 1024); return Math.round(mb) + ' MB'; };
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Seretan membawa berkas? (types berisi 'Files'; sebagian browser memakai DOMStringList)
+    const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
 
     // PUT satu bagian ke R2 dengan hingga 3 percobaan ulang (jaringan putus / 5xx). Mengembalikan ETag.
     async function putPart(url, blob, onProgress, signal) {
@@ -164,12 +166,21 @@
         existing: cfg.existing || [], // baris yang sudah ada (edit) / selesai diunggah (create)
         uploads: [],                  // unggahan yang sedang berjalan di browser ini
         error: '',
+        dragging: false,             // berkas sedang diseret di atas kotak unggah
         poller: null,
         beforeUnload: null,
+        windowDragOver: null,
+        windowDrop: null,
 
         init() {
             this.beforeUnload = (e) => { if (this.uploadingCount > 0) { e.preventDefault(); e.returnValue = ''; return ''; } };
             window.addEventListener('beforeunload', this.beforeUnload);
+            // Jaring pengaman: seretan berkas yang lolos dari kotak unggah (drop di luar kotak) tidak boleh
+            // membuat browser membuka berkas video di tab. Hanya seretan yang membawa berkas yang ditahan.
+            this.windowDragOver = (e) => { if (hasFiles(e)) e.preventDefault(); };
+            this.windowDrop = (e) => { if (hasFiles(e)) e.preventDefault(); };
+            window.addEventListener('dragover', this.windowDragOver);
+            window.addEventListener('drop', this.windowDrop);
             this.schedulePoll();
             // Jaring pengaman: kirim form (Enter di input / Ctrl+S) tetap ditahan selama unggahan berjalan,
             // walau Alpine di tombol Filament sempat menimpa atribut disabled. Komponen ini bisa di-morph
@@ -194,6 +205,8 @@
         destroy() {
             // Alpine memanggil destroy pada elemen yang dihapus (bukan morph ulang): bersihkan pendengar.
             window.removeEventListener('beforeunload', this.beforeUnload);
+            window.removeEventListener('dragover', this.windowDragOver);
+            window.removeEventListener('drop', this.windowDrop);
             if (this.form) this.form.removeEventListener('submit', this.submitGuard, true);
             if (this.poller) { clearInterval(this.poller); this.poller = null; }
             this.unbusy();
@@ -255,10 +268,28 @@
             } catch (e) { /* coba lagi di putaran berikutnya */ }
         },
 
-        async pick(e) {
-            this.error = '';
+        pick(e) {
             const files = [...e.target.files];
             e.target.value = '';
+            return this.pickFiles(files);
+        },
+        enterDrag(e) {
+            if (!hasFiles(e)) return;
+            e.preventDefault();
+            this.dragging = true;
+        },
+        leaveDrag(e) {
+            // Hanya dilepas saat kursor keluar dari kotak (bukan saat berpindah ke anak kotak).
+            if (e.relatedTarget && this.$root.querySelector('.kv-drop')?.contains(e.relatedTarget)) return;
+            this.dragging = false;
+        },
+        dropFiles(e) {
+            this.dragging = false;
+            const files = [...(e.dataTransfer?.files || [])];
+            return this.pickFiles(files);
+        },
+        async pickFiles(files) {
+            this.error = '';
             for (const file of files) {
                 if (!this.accept.includes(file.type)) { this.error = 'Format "' + file.name + '" tidak didukung. Pakai MP4 atau WebM.'; continue; }
                 if (file.size > this.maxBytes) { this.error = '"' + file.name + '" lebih dari ' + fmtMb(this.maxBytes) + '.'; continue; }
