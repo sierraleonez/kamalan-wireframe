@@ -50,13 +50,16 @@
           </ul>
           @if ($g['more'] && $g['more']['href'])
           <a class="gs-more" href="{{ $g['more']['href'] }}">{{ $g['more']['label'] }}</a>
+          @elseif ($g['more'])
+          <span class="gs-more">{{ $g['more']['label'] }}</span>
           @endif
         </section>
         @endforeach
       </div>
       <div class="cari-more">
-        @if ($p['seeAll'] && $p['seeAll']['href'])
-        <a class="gs-all cari-all" href="{{ $p['seeAll']['href'] }}"><span class="gs-t">{{ $p['seeAll']['type'] === null ? 'Lihat semua hasil ('.$p['seeAll']['total'].')' : 'Lihat semua hasil "'.$p['q'].'"' }}</span><span class="gs-arrow" aria-hidden="true">→</span></a>
+        {{-- Tanpa jenis acara dipilih (Semua): tanpa tautan — /cari?q=… = halaman ini sendiri (card #36). --}}
+        @if ($p['seeAll'] && $p['seeAll']['href'] && $p['seeAll']['type'] !== null)
+        <a class="gs-all cari-all" href="{{ $p['seeAll']['href'] }}"><span class="gs-t">Lihat semua hasil "{{ $p['q'] }}"</span><span class="gs-arrow" aria-hidden="true">→</span></a>
         @endif
       </div>
     @else

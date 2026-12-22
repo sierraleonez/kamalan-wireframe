@@ -715,14 +715,6 @@ Alpine.data('globalSearch', () => ({
     get trimmed() {
         return String(this.q || '').replace(/\s+/g, ' ').trim();
     },
-    get scopedType() {
-        return this.type || (this.data && this.data.seeAll ? this.data.seeAll.type : '');
-    },
-    get scopedName() {
-        const t = this.scopedType;
-        const hit = this.cfg.types.find((x) => x.slug === t);
-        return hit ? hit.name : (this.data && this.data.seeAll ? this.data.seeAll.name : 'semua acara');
-    },
 
     /* ---------- buka / tutup ---------- */
     openPhone(evt) {
