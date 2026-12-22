@@ -323,7 +323,7 @@ class GlobalSearchTest extends TestCase
         $corp = $this->searchJson('ballroom', 'corporate');
         $listPath = $corp['seeAll']['href'];
         $this->assertSame('/corporate/vendor?q=ballroom', $listPath);
-        $this->get($listPath)->assertOk()->assertSee('Hasil untuk', false);
+        $this->get($listPath)->assertOk()->assertDontSee('Hasil untuk', false);
         parse_str(parse_url($listPath, PHP_URL_QUERY), $lqs);
         $this->assertSame('ballroom', $lqs['q']);
         [$type] = explode('/', trim($listPath, '/'));

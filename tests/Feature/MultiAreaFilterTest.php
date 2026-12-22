@@ -588,7 +588,7 @@ class MultiAreaFilterTest extends TestCase
         $this->assertSame('/wedding/venue?q=garden', $p['chips'][0]['href']);
         $this->assertStringContainsString('Tangerang', $after);
         $this->assertStringContainsString('<b>'.$p['total'].'</b> venue', $after);
-        $this->assertStringContainsString("Hasil untuk 'garden'", $after);
+        $this->assertStringNotContainsString("Hasil untuk 'garden'", $after);
         $this->assertStringContainsString('value="garden"', $after);
 
         // Dengan filter lain juga: melepas satu area mempertahankan filter lain, urutan & q
@@ -874,22 +874,20 @@ class MultiAreaFilterTest extends TestCase
 
             return $m[0];
         };
+        // Opsi 0 hasil: <button disabled> tanpa wire:click (card #37), aria-disabled & tabindex tetap.
+        $this->assertGreaterThan(0, preg_match_all('#<button[^>]*is-disabled[^>]*>#', $html, $dm));
+        foreach ($dm[0] as $tag) {
+            $this->assertStringNotContainsString('wire:click', $tag);
+            $this->assertMatchesRegularExpression('#\sdisabled[\s>]#', $tag);
+            $this->assertStringContainsString('aria-disabled="true"', $tag);
+            $this->assertStringContainsString('tabindex="-1"', $tag);
+        }
         foreach (["toggleArea('depok')", "toggleArea('jakarta-pusat')", "toggleArea('jakarta-barat')"] as $c) {
-            $tag = $btn($c);
-            $this->assertStringContainsString('is-disabled', $tag, $c);
-            $this->assertStringContainsString('aria-disabled="true"', $tag, $c);
-            $this->assertStringContainsString('tabindex="-1"', $tag, $c);
+            $this->assertStringNotContainsString('wire:click="'.$c.'"', $html, $c);
         }
         $on = $btn("toggleArea('jakarta-selatan')");
         $this->assertMatchesRegularExpression('#class="fopt on"#', $on);
         $this->assertStringNotContainsString('aria-disabled', $on);
-        // Band filter dengan 0 hasil juga aria-disabled; band yang berjumlah > 0 tidak.
-        foreach ([["harga", "lt30"], ["harga", "80-plus"]] as [$k, $id]) {
-            $tag = $btn("sheetBand('{$k}', '{$id}')");
-            $this->assertStringContainsString('is-disabled', $tag);
-            $this->assertStringContainsString('aria-disabled="true"', $tag);
-            $this->assertStringContainsString('tabindex="-1"', $tag);
-        }
         $ok = $btn("sheetBand('tipe', 'indoor')");
         $this->assertStringNotContainsString('is-disabled', $ok);
         $this->assertStringNotContainsString('aria-disabled', $ok);
@@ -902,17 +900,13 @@ class MultiAreaFilterTest extends TestCase
 
             return $m[0];
         };
-        $dis = $ptag("pickOpt('area', 'depok')");
-        $this->assertStringContainsString('is-disabled', $dis);
-        $this->assertStringContainsString('aria-disabled="true"', $dis);
-        $this->assertStringContainsString('tabindex="-1"', $dis);
+        $this->assertStringNotContainsString("wire:click=\"pickOpt('area', 'depok')\"", $pick);
+        $this->assertMatchesRegularExpression('#<button[^>]*is-disabled[^>]*\sdisabled[^>]*aria-disabled="true"[^>]*tabindex="-1"[^>]*>\s*Depok#', $pick);
         $active = $ptag("pickOpt('area', 'jakarta-selatan')");
         $this->assertMatchesRegularExpression('#class="chip on"#', $active);
         $this->assertStringNotContainsString('aria-disabled', $active);
         // Area lain berjumlah 0 (tidak tercentang) → nonaktif juga di picker.
-        $other = $ptag("pickOpt('area', 'tangerang')");
-        $this->assertStringContainsString('is-disabled', $other);
-        $this->assertStringContainsString('aria-disabled="true"', $other);
+        $this->assertStringNotContainsString("wire:click=\"pickOpt('area', 'tangerang')\"", $pick);
 
         // Sheet HP (openSheet): area draf mengikuti area terpilih; opsi 0 hasil di luar pilihan nonaktif.
         $sheetHtml = preg_replace('/<!--.*?-->/s', '', Livewire::withQueryParams(['q' => 'kebayoran'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan'])
@@ -922,14 +916,12 @@ class MultiAreaFilterTest extends TestCase
 
             return $m[0];
         };
-        $sd = $stag("sheetArea('depok')");
-        $this->assertStringContainsString('is-disabled', $sd);
-        $this->assertStringContainsString('aria-disabled="true"', $sd);
+        $this->assertStringNotContainsString("wire:click=\"sheetArea('depok')\"", $sheetHtml);
+        $this->assertMatchesRegularExpression('#<button[^>]*is-disabled[^>]*\sdisabled[^>]*aria-disabled="true"[^>]*>\s*Depok#', $sheetHtml);
         $sa = $stag("sheetArea('jakarta-selatan')");
         $this->assertMatchesRegularExpression('#class="chip on"#', $sa);
         $this->assertStringNotContainsString('aria-disabled', $sa);
-        $sbd = $stag("draftBand('harga', 'lt30')");
-        $this->assertStringContainsString('aria-disabled="true"', $sbd);
+        $this->assertStringNotContainsString("wire:click=\"draftBand('harga', 'lt30')\"", $sheetHtml);
         $so = $stag("draftBand('tipe', 'indoor')");
         $this->assertStringNotContainsString('aria-disabled', $so);
 
@@ -952,18 +944,17 @@ class MultiAreaFilterTest extends TestCase
         $this->assertMatchesRegularExpression('#class="fopt on"#', $ma[0]);
         $this->assertStringNotContainsString('aria-disabled', $ma[0]);
         // Jakarta Pusat 0 dan tidak tercentang → tautan nonaktif (bukan bisa diklik).
-        $this->assertSame(1, preg_match('#<a[^>]*href="[^"]*jakarta-pusat[^"]*"[^>]*>#', $m, $mb));
-        $this->assertStringContainsString('is-disabled', $mb[0]);
+        $this->assertSame(1, preg_match('#<span[^>]*is-disabled[^>]*>\s*<span>Jakarta Pusat</span>#', $m, $mb));
+        $this->assertStringNotContainsString('href=', $mb[0]);
         $this->assertStringContainsString('aria-disabled="true"', $mb[0]);
         $this->assertStringContainsString('tabindex="-1"', $mb[0]);
+        $this->assertDoesNotMatchRegularExpression('#<a[^>]*href="[^"]*jakarta-pusat#', $m);
         // Picker HP: depok (on, 0) tetap bisa diklik; jakarta-pusat (0, off) nonaktif.
         $mp = preg_replace('/<!--.*?-->/s', '', Livewire::withQueryParams(['area' => 'jakarta-selatan,depok', 'q' => 'kebayoran'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])->call('openPick', 'area')->html());
         $this->assertSame(1, preg_match('#<button[^>]*wire:click="pickOpt\(\'area\', \'depok\'\)"[^>]*>#', $mp, $mc));
         $this->assertMatchesRegularExpression('#class="chip on"#', $mc[0]);
         $this->assertStringNotContainsString('aria-disabled', $mc[0]);
-        $this->assertSame(1, preg_match('#<button[^>]*wire:click="pickOpt\(\'area\', \'jakarta-pusat\'\)"[^>]*>#', $mp, $md));
-        $this->assertStringContainsString('is-disabled', $md[0]);
-        $this->assertStringContainsString('aria-disabled="true"', $md[0]);
+        $this->assertStringNotContainsString("wire:click=\"pickOpt('area', 'jakarta-pusat')\"", $mp);
     }
 
     public function test_sidebar_and_quick_counts_follow_search_query(): void

@@ -354,7 +354,7 @@ class EmptySearchStateTest extends TestCase
         // Klik chip = pencarian sungguhan: /wedding/venue?tipe=indoor&q=Rooftop memakai q ikut
         // URL & kotak cari, hasilnya tampil (bukan keadaan kosong).
         $this->get('/wedding/venue?tipe=indoor&q=Rooftop')->assertOk()
-            ->assertSee("Hasil untuk 'Rooftop'", false)
+            ->assertDontSee("Hasil untuk 'Rooftop'", false)
             ->assertSee('value="Rooftop"', false)
             ->assertDontSee('data-empty-search', false);
         $this->assertGreaterThan(0, Pages::listing('wedding', 'venue', null, ['tipe' => 'indoor', 'q' => 'Rooftop'])['total']);

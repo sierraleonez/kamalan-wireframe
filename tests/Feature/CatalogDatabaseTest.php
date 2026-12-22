@@ -122,7 +122,7 @@ class CatalogDatabaseTest extends TestCase
             // Pencarian bekerja, bukan nol hasil: langsung di Pages::listing dan lewat halaman.
             $slugs = array_map(fn ($c) => explode('/', $c['href'])[3], Pages::listing('wedding', 'venue', null, ['q' => 'ballroom kebayoran'])['results']);
             $this->assertContains('ballroom-kebayoran', $slugs);
-            $this->get('/wedding/venue?q=ballroom%20kebayoran')->assertOk()->assertSee("Hasil untuk 'ballroom kebayoran'", false);
+            $this->get('/wedding/venue?q=ballroom%20kebayoran')->assertOk()->assertDontSee("Hasil untuk 'ballroom kebayoran'", false);
         } finally {
             Catalog::flush();
             if ($backup === null) {

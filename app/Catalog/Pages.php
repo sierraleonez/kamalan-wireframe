@@ -389,7 +389,11 @@ final class Pages
             unset($q['q']);
             $q['q'] = $search;
         }
-        $sort = $q['urut'] ?? 'editor';
+        // Urutan yang sah (card #37): di halaman semua vendor /{type}/vendor, 'urut' tidak masuk
+        // $q (listingQuery hanya menerima kunci filter + q) melainkan lewat $shared → $cq tiap
+        // kategori; tanpa ini 'sort' jatuh ke 'editor' dan <select> urut tetap menampilkan
+        // "Pilihan editor" walau ?urut=harga. Hanya nilai sah selain 'editor'.
+        $sort = $q['urut'] ?? (is_string($shared['urut'] ?? null) && isset(Filters::SORTS[$shared['urut']]) && $shared['urut'] !== 'editor' ? $shared['urut'] : 'editor');
         $cats = $pick !== null ? [$pick] : Catalog::type($type)['cats'];
 
         // Tiap kategori difilter & diurutkan dengan aturan kategorinya sendiri (promosi di depan),

@@ -177,6 +177,13 @@ class Listing extends Component
         if ($this->q !== '') {
             $q['q'] = $this->q;
         }
+        // Urutan (card #37): bukan filter (tidak ada di PROPS / hitungan filter aktif), tapi
+        // diteruskan ke Pages::listing lewat 'query' supaya daftar benar-benar terurut. Hanya
+        // nilai di Filters::SORTS selain 'editor' yang sah (sama dengan Pages::listingQuery:
+        // ?urut= asing jatuh ke editorial dan <select> tetap menampilkan "Pilihan editor").
+        if ($this->urut !== '' && $this->urut !== 'editor' && isset(Filters::SORTS[$this->urut])) {
+            $q['urut'] = $this->urut;
+        }
 
         return $q;
     }

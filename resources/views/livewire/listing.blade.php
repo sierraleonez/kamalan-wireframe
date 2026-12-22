@@ -60,11 +60,19 @@
                    mengganti pilihan (pindah ke pendarat area itu). --}}
               @foreach ($p['areaGroup']['options'] as $a)
                 @php($dis = $a['count'] === 0 && ! $a['on'])
-                @if ($multiArea)
+                @if ($dis)
+                  {{-- Opsi 0 hasil (tidak tercentang): bukan tautan/tombol sama sekali — tanpa href
+                       dan tanpa wire:click, jadi benar-benar tidak bisa diklik. --}}
+                  @if ($multiArea)
+                    <span class="fopt is-disabled" aria-disabled="true" tabindex="-1"><span>{{ $a['label'] }}</span><small>{{ $a['count'] }}</small></span>
+                  @else
+                    <button type="button" class="fopt is-disabled" disabled aria-disabled="true" tabindex="-1"><span>{{ $a['label'] }}</span><small>{{ $a['count'] }}</small></button>
+                  @endif
+                @elseif ($multiArea)
                   @php($ahref = $a['on'] ? $a['href_off'] : $a['href_on'])
-                  <a class="fopt{{ $a['on'] ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" href="{{ $ahref }}" wire:navigate @if ($dis) aria-disabled="true" tabindex="-1" @endif><span>{{ $a['label'] }}</span><small>{{ $a['count'] }}</small></a>
+                  <a class="fopt{{ $a['on'] ? ' on' : '' }}" href="{{ $ahref }}" wire:navigate><span>{{ $a['label'] }}</span><small>{{ $a['count'] }}</small></a>
                 @else
-                  <button type="button" class="fopt{{ $a['on'] ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" wire:click="toggleArea('{{ $a['id'] }}')" @if ($dis) aria-disabled="true" tabindex="-1" @endif><span>{{ $a['label'] }}</span><small>{{ $a['count'] }}</small></button>
+                  <button type="button" class="fopt{{ $a['on'] ? ' on' : '' }}" wire:click="toggleArea('{{ $a['id'] }}')"><span>{{ $a['label'] }}</span><small>{{ $a['count'] }}</small></button>
                 @endif
               @endforeach
             </div>
@@ -75,10 +83,12 @@
               <div class="fg-opts{{ ! empty($g['plain']) ? ' grid2' : '' }}">
                 @foreach ($g['options'] as $o)
                   @php($dis = $o['count'] === 0 && ! $o['on'])
-                  @if (($g['kind'] ?? '') === 'flags')
-                    <button type="button" class="fopt{{ $o['on'] ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" wire:click="sheetBand('{{ $o['key'] }}', '{{ $o['on'] ? '' : '1' }}')" @if ($dis) aria-disabled="true" tabindex="-1" @endif><span>{{ $o['label'] }}</span><small class="fc" aria-hidden="true">{{ $o['count'] }}</small></button>
+                  @if ($dis)
+                    <button type="button" class="fopt is-disabled" disabled aria-disabled="true" tabindex="-1"><span>{{ $o['label'] }}</span><small class="fc" aria-hidden="true">{{ $o['count'] }}</small></button>
+                  @elseif (($g['kind'] ?? '') === 'flags')
+                    <button type="button" class="fopt{{ $o['on'] ? ' on' : '' }}" wire:click="sheetBand('{{ $o['key'] }}', '{{ $o['on'] ? '' : '1' }}')"><span>{{ $o['label'] }}</span><small class="fc" aria-hidden="true">{{ $o['count'] }}</small></button>
                   @else
-                    <button type="button" class="fopt{{ $o['on'] ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" wire:click="sheetBand('{{ $g['key'] }}', '{{ $o['on'] ? '' : $o['id'] }}')" @if ($dis) aria-disabled="true" tabindex="-1" @endif><span>{{ $o['label'] }}</span><small class="fc" aria-hidden="true">{{ $o['count'] }}</small></button>
+                    <button type="button" class="fopt{{ $o['on'] ? ' on' : '' }}" wire:click="sheetBand('{{ $g['key'] }}', '{{ $o['on'] ? '' : $o['id'] }}')"><span>{{ $o['label'] }}</span><small class="fc" aria-hidden="true">{{ $o['count'] }}</small></button>
                   @endif
                 @endforeach
               </div>
@@ -101,7 +111,7 @@
               <button type="submit" class="sr">Cari</button>
             </form>
           </div>
-          <div class="dbar-count"><b>{{ $p['total'] }}</b> {{ $p['catNoun'] }}@if ($p['search'] !== '')<span class="snote"> · Hasil untuk '{{ $p['search'] }}'</span>@endif</div>
+          <div class="dbar-count"><b>{{ $p['total'] }}</b> {{ $p['catNoun'] }}</div>
           <label class="sortwrap"><span>Urutkan</span>
             @if ($multiArea)
               {{-- Multi-area / semua vendor: urutan mengganti query string (bentuk alamat bisa
@@ -160,7 +170,7 @@
                 <span class="qpick-t">{{ $openQuick['label'] }}</span>
                 @foreach ($openQuick['options'] as $o)
                   @php($dis = $o['count'] === 0 && ! $o['on'])
-                  <button type="button" class="chip{{ $o['on'] ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" wire:click="pickOpt('{{ $openQuick['key'] }}', '{{ $o['id'] }}')" @if ($dis) aria-disabled="true" tabindex="-1" @endif>
+                  <button type="button" class="chip{{ $o['on'] ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" @if ($dis) disabled aria-disabled="true" tabindex="-1" @else wire:click="pickOpt('{{ $openQuick['key'] }}', '{{ $o['id'] }}')" @endif>
                     {{ $o['label'] }}<small>{{ $o['count'] }}</small>
                   </button>
                 @endforeach
@@ -169,7 +179,7 @@
           @endif
         </div>
         <div class="mline rline">
-          <span class="rcount"><b>{{ $p['total'] }}</b> {{ $p['catNoun'] }}@if ($p['search'] !== '')<span class="snote"> · Hasil untuk '{{ $p['search'] }}'</span>@endif</span>
+          <span class="rcount"><b>{{ $p['total'] }}</b> {{ $p['catNoun'] }}</span>
           <label class="sortwrap"><span class="sr">Urutkan</span>
             <select wire:model.live="urut" aria-label="Urutkan">
               @foreach ($p['sorts'] as $s)<option value="{{ $s['value'] === 'editor' ? '' : $s['value'] }}">{{ $s['label'] }}</option>@endforeach
@@ -342,14 +352,14 @@
               @foreach ($p['catOptions'] as $c)
                 @php($curCat = ($p['sheetPicked'] ?? '') !== '' ? $p['sheetPicked'] : ($p['cat'] ?? ''))
                 @php($cdis = $c['count'] === 0 && $curCat !== $c['value'])
-                <button type="button" class="chip{{ $curCat === $c['value'] ? ' on' : '' }}{{ $cdis ? ' is-disabled' : '' }}" wire:click="sheetCat('{{ $c['value'] }}')" @if ($cdis) aria-disabled="true" tabindex="-1" @endif>{{ $c['label'] }} <small>{{ $c['count'] }}</small></button>
+                <button type="button" class="chip{{ $curCat === $c['value'] ? ' on' : '' }}{{ $cdis ? ' is-disabled' : '' }}" @if ($cdis) disabled aria-disabled="true" tabindex="-1" @else wire:click="sheetCat('{{ $c['value'] }}')" @endif>{{ $c['label'] }} <small>{{ $c['count'] }}</small></button>
               @endforeach
             </div></div>
           @endif
           <div class="grp"><div class="k">Area</div><div class="chips">
             @foreach ($p['areaGroup']['options'] as $a)
               @php($dis = $a['count'] === 0 && ! in_array($a['id'], $draftAreas, true))
-              <button type="button" class="chip{{ in_array($a['id'], $draftAreas, true) ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" wire:click="sheetArea('{{ $a['id'] }}')" @if ($dis) aria-disabled="true" tabindex="-1" @endif>{{ $a['short'] }} <small>{{ $a['count'] }}</small></button>
+              <button type="button" class="chip{{ in_array($a['id'], $draftAreas, true) ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" @if ($dis) disabled aria-disabled="true" tabindex="-1" @else wire:click="sheetArea('{{ $a['id'] }}')" @endif>{{ $a['short'] }} <small>{{ $a['count'] }}</small></button>
             @endforeach
           </div></div>
           @foreach ($p['groups'] as $g)
@@ -358,11 +368,11 @@
                 @if (($g['kind'] ?? '') === 'flags')
                   @php($on = ($draft[$o['key']] ?? null) === '1')
                   @php($dis = $o['count'] === 0 && ! $on)
-                  <button type="button" class="chip{{ $on ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" wire:click="sheetFlag('{{ $o['key'] }}')" @if ($dis) aria-disabled="true" tabindex="-1" @endif>{{ $o['label'] }} <small>{{ $o['count'] }}</small></button>
+                  <button type="button" class="chip{{ $on ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" @if ($dis) disabled aria-disabled="true" tabindex="-1" @else wire:click="sheetFlag('{{ $o['key'] }}')" @endif>{{ $o['label'] }} <small>{{ $o['count'] }}</small></button>
                 @else
                   @php($on = ($draft[$g['key']] ?? null) === $o['id'])
                   @php($dis = $o['count'] === 0 && ! $on)
-                  <button type="button" class="chip{{ $on ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" wire:click="draftBand('{{ $g['key'] }}', '{{ $o['id'] }}')" @if ($dis) aria-disabled="true" tabindex="-1" @endif>{{ $o['label'] }} <small>{{ $o['count'] }}</small></button>
+                  <button type="button" class="chip{{ $on ? ' on' : '' }}{{ $dis ? ' is-disabled' : '' }}" @if ($dis) disabled aria-disabled="true" tabindex="-1" @else wire:click="draftBand('{{ $g['key'] }}', '{{ $o['id'] }}')" @endif>{{ $o['label'] }} <small>{{ $o['count'] }}</small></button>
                 @endif
               @endforeach
             </div></div>

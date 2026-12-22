@@ -239,7 +239,7 @@ class SearchTest extends TestCase
 
         $html = $this->get('/wedding/venue?q=ballroom&tipe=indoor')->assertOk();
         $html->assertSee('<b>'.$p['total'].'</b> venue', false)
-            ->assertSee("Hasil untuk 'ballroom'", false)
+            ->assertDontSee("Hasil untuk 'ballroom'", false)
             ->assertSee('wire:click="clearSearch"', false)
             ->assertSee('name="q" value="ballroom"', false);
 
@@ -261,7 +261,7 @@ class SearchTest extends TestCase
         // Tombol ✕ menghapus q dan mempertahankan filter (Livewire); daftar kembali lengkap.
         $lw = Livewire::withQueryParams(['q' => 'ballroom', 'tipe' => 'indoor'])
             ->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])
-            ->assertSee("Hasil untuk 'ballroom'", false)
+            ->assertDontSee("Hasil untuk 'ballroom'", false)
             ->call('clearSearch')
             ->assertSet('q', '')
             ->assertSet('tipe', 'indoor')
@@ -300,7 +300,7 @@ class SearchTest extends TestCase
         }
 
         $this->get('/wedding/venue/jakarta-selatan?q=kebayoran')->assertOk()
-            ->assertSee("Hasil untuk 'kebayoran'", false)
+            ->assertDontSee("Hasil untuk 'kebayoran'", false)
             ->assertSee('<b>'.$p['total'].'</b> venue', false);
     }
 
@@ -328,7 +328,7 @@ class SearchTest extends TestCase
         $this->assertSame(array_column($own['results'], 'href'), array_column($picked['results'], 'href'));
 
         $this->get('/wedding/vendor?q=rooftop')->assertOk()
-            ->assertSee("Hasil untuk 'rooftop'", false)
+            ->assertDontSee("Hasil untuk 'rooftop'", false)
             ->assertSee('<b>'.$p['total'].'</b> vendor', false);
         $this->get('/wedding/vendor?kategori=venue&q=rooftop')->assertOk()
             ->assertSee('<b>'.$own['total'].'</b> venue', false);
@@ -397,7 +397,7 @@ class SearchTest extends TestCase
         // Batch server = 12 (card #14): 12 kartu lalu halaman 2 × 12 = 24 kartu; q tetap.
         $lw = Livewire::withQueryParams(['q' => 'a'])
             ->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])
-            ->assertSee("Hasil untuk 'a'", false)
+            ->assertDontSee("Hasil untuk 'a'", false)
             ->assertSee('data-shown="12"', false)
             ->assertSee('data-total="'.$total.'"', false)
             ->call('more')
@@ -413,16 +413,16 @@ class SearchTest extends TestCase
         $lw = Livewire::withQueryParams(['q' => 'ballroom'])
             ->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])
             ->assertSet('q', 'ballroom')
-            ->assertSee("Hasil untuk 'ballroom'", false)
+            ->assertDontSee("Hasil untuk 'ballroom'", false)
             ->set('tipe', 'indoor')
-            ->assertSee("Hasil untuk 'ballroom'", false)
+            ->assertDontSee("Hasil untuk 'ballroom'", false)
             ->set('q', '  ')
             ->assertSet('q', '')
             ->assertSee('<b>'.Pages::countFor('wedding', 'venue', null, ['tipe' => 'indoor']).'</b> venue', false)
             ->set('q', '  ballroom  ')
             ->assertSet('q', 'ballroom')
-            ->assertSee("Hasil untuk 'ballroom'", false);
-        $lw->call('remove', 'tipe')->assertSee("Hasil untuk 'ballroom'", false);
+            ->assertDontSee("Hasil untuk 'ballroom'", false);
+        $lw->call('remove', 'tipe')->assertDontSee("Hasil untuk 'ballroom'", false);
 
         // Hapus pencarian: daftar kembali, q hilang.
         $lw->call('clearSearch')
@@ -452,12 +452,12 @@ class SearchTest extends TestCase
         Livewire::withQueryParams(['q' => 'ballroom'])
             ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
             ->assertSet('q', 'ballroom')
-            ->assertSee("Hasil untuk 'ballroom'", false)
+            ->assertDontSee("Hasil untuk 'ballroom'", false)
             ->call('toggle', 'terverifikasi')
             ->assertRedirect('/wedding/vendor?terverifikasi=1&q=ballroom');
         Livewire::withQueryParams(['q' => 'ballroom', 'kategori' => 'venue', 'terverifikasi' => '1'])
             ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
-            ->assertSee("Hasil untuk 'ballroom'", false)
+            ->assertDontSee("Hasil untuk 'ballroom'", false)
             ->call('remove', 'terverifikasi')
             ->assertRedirect('/wedding/vendor?kategori=venue&q=ballroom');
         Livewire::withQueryParams(['q' => 'ballroom', 'kategori' => 'venue', 'tipe' => 'indoor'])
@@ -526,7 +526,7 @@ class SearchTest extends TestCase
         }
 
         // Hasil form (GET /wedding/vendor?q=rooftop) menampilkan pencarian di halaman semua vendor.
-        $this->get('/wedding/vendor?q=rooftop')->assertOk()->assertSee("Hasil untuk 'rooftop'", false);
+        $this->get('/wedding/vendor?q=rooftop')->assertOk()->assertDontSee("Hasil untuk 'rooftop'", false);
     }
 
     /* ---------------- kotak cari di sticky bar (P2a) ---------------- */
@@ -558,12 +558,13 @@ class SearchTest extends TestCase
             }
         }
 
-        // q terisi dari URL: kedua input membawa nilai; dengan q catatan "Hasil untuk 'q'" muncul
+        // q terisi dari URL: kedua input membawa nilai; dengan q tanpa catatan "Hasil untuk"
         // di baris jumlah (desktop .dbar-count dan HP .mline .rcount); tanpa q tidak ada.
         $html = preg_replace('/<!--.*?-->/s', '', $this->get('/wedding/venue?q=ballroom')->assertOk()->getContent());
         $this->assertSame(2, preg_match_all('#<input id="[dm]-search"[^>]*name="q" value="ballroom"#', $html));
-        $this->assertSame(1, preg_match('#<div class="dbar-count">.*?Hasil untuk \'ballroom\'#s', $html));
-        $this->assertSame(1, preg_match('#<span class="rcount"><b>\d+</b> venue<span class="snote"> · Hasil untuk \'ballroom\'</span>#', $html));
+        $this->assertStringNotContainsString('Hasil untuk', $html);
+        $this->assertSame(1, preg_match('#<div class="dbar-count"><b>\d+</b> venue</div>#', $html));
+        $this->assertSame(1, preg_match('#<span class="rcount"><b>\d+</b> venue</span>#', $html));
         $plain = $this->get('/wedding/venue')->assertOk()->getContent();
         $this->assertStringNotContainsString('Hasil untuk', $plain);
 
@@ -581,7 +582,7 @@ class SearchTest extends TestCase
             ->set('searchQ', '  garden ')
             ->assertSet('searchQ', 'garden')
             ->assertSet('q', 'garden')
-            ->assertSee("Hasil untuk 'garden'", false);
+            ->assertDontSee("Hasil untuk 'garden'", false);
         // Perubahan filter saat q aktif ditulis ulang ke alamat kanonis: filter dulu, q terakhir.
         $lw->set('tipe', 'indoor');
         $this->assertSame('/wedding/venue?tipe=indoor&q=garden', $lw->effects['redirect']);
@@ -590,7 +591,7 @@ class SearchTest extends TestCase
         $lw2 = Livewire::test(Listing::class, ['type' => 'wedding', 'cat' => 'venue'])
             ->set('searchQ', 'garden')
             ->assertSet('q', 'garden')
-            ->assertSee("Hasil untuk 'garden'", false);
+            ->assertDontSee("Hasil untuk 'garden'", false);
         $this->assertArrayNotHasKey('redirect', $lw2->effects);
         $this->assertSame('/wedding/venue?q=garden', $lw2->effects['url'] ?? '/wedding/venue?q=garden');
 
@@ -606,7 +607,7 @@ class SearchTest extends TestCase
             ->set('searchQ', ' ballroom  ')
             ->call('submitSearch')
             ->assertSet('q', 'ballroom')
-            ->assertSee("Hasil untuk 'ballroom'", false);
+            ->assertDontSee("Hasil untuk 'ballroom'", false);
 
         // clearSearch mengosongkan kotak ($searchQ) dan q, mempertahankan filter.
         Livewire::withQueryParams(['q' => 'ballroom', 'tipe' => 'indoor'])
@@ -635,7 +636,7 @@ class SearchTest extends TestCase
         $lwL = Livewire::withQueryParams(['q' => 'kebayoran'])
             ->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue', 'area' => 'jakarta-selatan'])
             ->assertSet('searchQ', 'kebayoran')
-            ->assertSee("Hasil untuk 'kebayoran'", false);
+            ->assertDontSee("Hasil untuk 'kebayoran'", false);
         $lwL->set('searchQ', 'kebayoran');
         $this->assertArrayNotHasKey('redirect', $lwL->effects);
         $lw3 = Livewire::withQueryParams(['q' => 'kebayoran'])
