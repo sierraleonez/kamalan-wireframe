@@ -11,6 +11,12 @@
 # Database sqlite dan views hasil kompilasi ada di /tmp/ktest-<basename>/ di host (di-mount
 # ke dalam container), jadi worktree tidak kotor. Container berjalan sebagai user host
 # (--user id:gid); root tidak dibutuhkan di sini.
+#
+# .env worktree ikut ter-mount bersama /app. Berkas env untuk container dibuat dari APP_KEY
+# worktree lalu menimpa R2_*/MAIL_* dengan nilai kosong dan MAIL_MAILER=log, jadi server tes
+# tidak pernah memakai kredensial asli. Berkas itu dihapus begitu container jalan; nilainya
+# tetap terlihat di docker inspect (Config.Env) — --env-file hanya menjaganya dari command
+# line dan ps. Nilai .env tidak pernah dicetak oleh skrip ini.
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
@@ -27,6 +33,11 @@ if ! WT=$(cd "$WT_ARG" && pwd); then
     exit 1
 fi
 BASE_NAME=$(basename "$WT")
+# Basename dipakai di nama container dan path state/lock; tolak karakter aneh sebelum dipakai.
+if [[ ! "$BASE_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "test-server: nama worktree tidak valid: '$BASE_NAME' (hanya boleh [A-Za-z0-9._-])" >&2
+    exit 2
+fi
 NAME="ktest-$BASE_NAME"
 STATE="/tmp/ktest-$BASE_NAME"
 LOCK="/tmp/ktest-$BASE_NAME.lock"
@@ -109,7 +120,8 @@ cmd_up() {
     fi
 
     # APP_KEY dari .env worktree, tidak pernah dicetak. Diteruskan lewat berkas env ke docker
-    # (--env-file) supaya tidak terlihat di daftar proses / docker inspect.
+    # (--env-file) supaya tidak terlihat di command line / ps. Nilainya tetap terlihat di
+    # docker inspect (Config.Env); berkasnya dihapus begitu container jalan.
     local envfile="$STATE/docker.env"
     mkdir -p "$STATE/views"
     chmod 700 "$STATE"
@@ -127,9 +139,17 @@ cmd_up() {
         echo "QUEUE_CONNECTION=sync"
         echo "CATALOG_FILE_CACHE=false"
         echo "VIEW_COMPILED_PATH=/state/views"
-        # Jangan ikut membaca kredensial MySQL/R2 dsb. dari .env worktree.
+        # Jangan ikut membaca kredensial MySQL/R2/Mail asli dari .env worktree.
         echo "DB_HOST=127.0.0.1"
         echo "MAIL_MAILER=log"
+        echo "MAIL_PASSWORD="
+        echo "R2_PRIVATE_BUCKET="
+        echo "R2_PRIVATE_ACCESS_KEY_ID="
+        echo "R2_PRIVATE_SECRET_ACCESS_KEY="
+        echo "R2_PRIVATE_ENDPOINT="
+        echo "R2_ACCESS_KEY_ID="
+        echo "R2_SECRET_ACCESS_KEY="
+        echo "R2_BUCKET="
         echo "ACCOUNTS=false"
         echo "LOGIN_EMAIL=false"
     } > "$envfile"
@@ -148,7 +168,7 @@ cmd_up() {
 
     : > "$STATE/database.sqlite"
 
-    docker run -d --name "$NAME" \
+    if ! docker run -d --name "$NAME" \
         --user "$UID_HOST:$GID_HOST" \
         -p "127.0.0.1:$PORT:$PORT" \
         -v "$WT:/app" \
@@ -162,14 +182,20 @@ cmd_up() {
             # bisa dipanggil lewat db:seed --class dengan nama kelas lengkapnya.
             php artisan db:seed --class="Tests\\Support\\DemoCatalogSeeder" --force --no-interaction
             rm -f bootstrap/cache/catalog.php
-            exec php -S 0.0.0.0:'"$PORT"' -t public' >/dev/null
+            exec php -S 0.0.0.0:'"$PORT"' -t public' >/dev/null; then
+        rm -f "$envfile"
+        echo "test-server: docker run gagal untuk $NAME" >&2
+        exit 1
+    fi
+    # Container sudah jalan; berkas env sementara tidak diperlukan lagi.
+    rm -f "$envfile"
 
     # Wait until GET / = 200 (max 60s). The seeder inserts 280 vendors plus text, a few seconds.
     local code=000 deadline=$((SECONDS + 60))
     while (( SECONDS < deadline )); do
         if [[ "$(container_state)" != "running" ]]; then
             echo "test-server: container $NAME berhenti sebelum siap (log terakhir):" >&2
-            docker logs --tail 25 "$NAME" 2>&1 | grep -v -i 'APP_KEY' >&2 || true
+            docker logs --tail 25 "$NAME" 2>&1 | grep -v -i -E 'APP_KEY|SECRET|PASSWORD' >&2 || true
             docker rm -f "$NAME" >/dev/null 2>&1 || true
             exit 1
         fi
@@ -183,7 +209,7 @@ cmd_up() {
     done
 
     echo "test-server: $BASE tidak menjawab 200 dalam 60 detik (kode terakhir: $code; log terakhir):" >&2
-    docker logs --tail 25 "$NAME" 2>&1 | grep -v -i 'APP_KEY' >&2 || true
+    docker logs --tail 25 "$NAME" 2>&1 | grep -v -i -E 'APP_KEY|SECRET|PASSWORD' >&2 || true
     docker rm -f "$NAME" >/dev/null 2>&1 || true
     exit 1
 }

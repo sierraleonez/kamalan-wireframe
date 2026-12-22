@@ -233,7 +233,7 @@ Lewat skrip (dari root worktree):
 
 ```sh
 scripts/wt-setup.sh <wt>                       # vendor (cp -a), node_modules (symlink), .env, npm run build
-scripts/test-suite.sh <wt> [--filter NamaTes]  # suite di container, ber-lock per worktree
+scripts/test-suite.sh <wt> [--filter NamaTes]  # suite di container (ktest-suite-<basename>), ber-lock per worktree
 scripts/test-server.sh up <wt> [port]          # server browser, port default 8042; cetak BASE=...
 scripts/test-server.sh status <wt> [port]
 scripts/test-server.sh down <wt> [port]
@@ -241,15 +241,30 @@ scripts/test-server.sh down <wt> [port]
 
 - `wt-setup.sh` melewati langkah yang sudah selesai; aman dijalankan berulang. `.env` disalin dari
   checkout utama dan isinya tidak pernah dicetak.
+- Kedua skrip menolak nama worktree (basename) yang tidak cocok dengan `^[A-Za-z0-9._-]+$` sebelum
+  memakai nama itu di container atau menghapus apa pun.
+- `.env` worktree ikut ter-mount bersama `/app`, dan `.env` di checkout utama berisi kunci R2 asli.
+  Supaya server tes dan suite tidak pernah memakai kredensial asli, `test-server.sh` menimpa
+  `R2_PRIVATE_BUCKET`, `R2_PRIVATE_ACCESS_KEY_ID`, `R2_PRIVATE_SECRET_ACCESS_KEY`, `R2_PRIVATE_ENDPOINT`,
+  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, dan `MAIL_PASSWORD` dengan nilai kosong
+  serta `MAIL_MAILER=log` di berkas env container; `test-suite.sh` melakukan override yang sama lewat `-e`.
 - `test-server.sh up` menjalankan container `ktest-<basename>` sebagai user host, dengan sqlite
   dan views terkompilasi di `/tmp/ktest-<basename>/`, lalu migrasi + seed `Tests\Support\DemoCatalogSeeder`.
   Kalau container worktree itu sudah jalan, `up` hanya mencetak `BASE`-nya; kalau ada `ktest-*` lain
-  yang jalan, `up` menolak dan menyebut namanya. `down` menghapus container dan `/tmp/ktest-<basename>/`.
+  yang jalan, `up` menolak dan menyebut namanya. Nilai env (termasuk `APP_KEY`) masuk lewat
+  `--env-file <state>/docker.env` supaya tidak muncul di command line/`ps`, tetapi tetap terlihat di
+  `docker inspect` (`Config.Env`); berkas itu dihapus langsung setelah container jalan (dan tidak
+  pernah dicetak oleh skrip). `down` menghapus container dan `/tmp/ktest-<basename>/`.
 - `test-suite.sh` memegang lock `/tmp/ktest-<basename>.lock` (tunggu maks. 10 menit) supaya suite
   dan server tidak pernah memakai worktree yang sama bersamaan — keduanya menulis
-  `storage/framework/testing`. `test-server.sh up` menolak selama lock dipegang. Container suite
-  jalan sebagai root karena `apk add nodejs`; setelah selesai `storage/`, `bootstrap/cache/`,
-  `public/`, dan `.phpunit.result.cache` di-chown balik ke user host.
+  `storage/framework/testing`. `test-server.sh up` menolak selama lock dipegang. Lock server dilepas
+  begitu `up` selesai, jadi `test-suite.sh` juga menolak dengan pesan jelas kalau container
+  `ktest-<basename>` sedang jalan (matikan dulu dengan `test-server.sh down`). Container suite bernama
+  `ktest-suite-<basename>`, jalan dengan `--init`, dan jalan sebagai root karena `apk add nodejs`;
+  setelah selesai (trap `EXIT INT TERM` di dalam container) `storage/`, `bootstrap/cache/`, `public/`,
+  dan `.phpunit.result.cache` di-`chown -hR` balik ke user host tanpa mengikuti symlink. Run yang
+  macet dihapus dengan `docker rm -f ktest-suite-<basename>`. `--filter` diteruskan ke container lewat
+  env `TEST_FILTER` (`-e`).
 - Tes browser memakai `BASE` dari `test-server.sh up`. Jalankan **satu engine browser pada satu
   waktu** (chromium atau webkit, jangan keduanya bersamaan) — memori ketat; satu server `ktest-*`
   dan satu browser sekaligus.
