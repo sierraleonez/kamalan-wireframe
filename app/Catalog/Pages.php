@@ -308,6 +308,22 @@ final class Pages
     }
 
     /**
+     * Jumlah daftar /{type}/vendor tanpa filter (semua area, tanpa q) — sama dengan
+     * count(Pages::listing($type, null, null, $pick === null ? [] : ['kategori' => $pick],
+     * PHP_INT_MAX, emptySearch: false)['results']): tanpa kategori = semua kategori digabung
+     * (= satu Pages::countFor($type, null, null, [])); $pick = kategori terpilih = jumlah daftar
+     * kategori itu (= Pages::countFor($type, $pick, null, [])). Kategori yang tidak dilayani
+     * jenis acara ini diabaikan (seperti Pages::listing: $pick tak sah = null → semua vendor).
+     * Hitungan biasa, tanpa membangun kartu tiap vendor seperti Pages::listing penuh.
+     */
+    public static function allVendorsCount(string $type, ?string $pick = null): int
+    {
+        $pick = $pick !== null && Catalog::hasCategory($type, $pick) ? $pick : null;
+
+        return self::countFor($type, $pick, null, []);
+    }
+
+    /**
      * $emptySearch = false: jangan hitung keadaan kosong pencarian di sini (pemanggil sudah
      * menghitungnya sekali, lihat Listing::render); 'emptySearch' null di props — pemanggil
      * mengisinya sendiri.

@@ -81,21 +81,17 @@ final class EmptyState
         // menyerahkan $qq utuh (area sudah di $qq['area'] untuk $all).
         $count = fn (?string $areaArg, array $qq) => Pages::countFor($type, $all ? null : $cat, $areaArg === null ? null : Filters::areas($areaArg), $qq);
         // Jumlah halaman ini tanpa q (untuk jalan keluar "Lihat semua {noun}" tanpa filter):
-        // halaman semua vendor + kategori terpilih ($all, $cat) = jumlah daftar /{type}/vendor
-        // ?kategori=… versi Pages::listing — tiap kategori difilter & dihitung dengan aturannya
-        // sendiri, urut kategori (bukan satu panggilan Pages::countFor). Tanpa kategori = semua
-        // vendor; halaman kategori = Pages::countFor($type, $cat, …). Nol bila halaman tujuan
-        // tidak punya hasil.
+        // halaman kategori = Pages::countFor($type, $cat, null, []); halaman semua vendor =
+        // Pages::allVendorsCount($type, $pick) — hitungan biasa (Pages::countFor), bukan
+        // Pages::listing penuh dengan PHP_INT_MAX (kartu untuk tiap vendor). Tanpa kategori
+        // terpilih = semua vendor; dengan ?kategori=… = daftar kategori itu. Nol bila halaman
+        // tujuan tidak punya hasil.
         $noQTotal = function () use ($type, $all, $cat, $pick): int {
             if (! $all) {
                 return Pages::countFor($type, (string) $cat, null, []);
             }
-            // Daftar /{type}/vendor?kategori=… versi Pages::listing = seluruh hasil (bukan satu
-            // halaman): hasil gabungan tiap kategori dibatasi $shown — minta hasil utuh (jumlah
-            // besar) lalu hitung. Tanpa kategori terpilih = daftar /{type}/vendor semua vendor.
-            $full = Pages::listing($type, null, null, $pick === null ? [] : ['kategori' => $pick], PHP_INT_MAX, emptySearch: false);
 
-            return count($full['results']);
+            return Pages::allVendorsCount($type, $pick);
         };
 
         // 1. Hapus filter (termasuk area), tetap cari q. Alamat: halaman daftar biasa tanpa

@@ -697,6 +697,45 @@ class EmptySearchStateTest extends TestCase
     }
 
 
+    public function test_all_vendors_count_matches_full_listing_without_pick_and_with_pick(): void
+    {
+        // Pages::allVendorsCount (dipakai EmptyState::forListing $noQTotal) = jumlah hasil
+        // Pages::listing penuh (PHP_INT_MAX, emptySearch: false) halaman semua vendor tanpa q:
+        // tanpa kategori terpilih dan dengan ?kategori=… terpilih. 0 bila halaman tujuan kosong.
+        foreach (Catalog::types() as $type => $t) {
+            $all = Pages::listing($type, null, null, [], PHP_INT_MAX, emptySearch: false);
+            $this->assertSame(count($all['results']), $all['total'], $type);
+            $this->assertSame(count($all['results']), Pages::allVendorsCount($type), $type.' tanpa kategori');
+            $this->assertSame(Pages::countFor($type, null, null, []), Pages::allVendorsCount($type), $type.' tanpa kategori = countFor');
+            foreach ($t['cats'] as $c) {
+                $picked = Pages::listing($type, null, null, ['kategori' => $c], PHP_INT_MAX, emptySearch: false);
+                $this->assertSame(count($picked['results']), $picked['total'], $type.'/'.$c);
+                $this->assertSame(count($picked['results']), Pages::allVendorsCount($type, $c), $type.'/'.$c.' dengan kategori');
+                $this->assertSame(Pages::countFor($type, $c, null, []), Pages::allVendorsCount($type, $c), $type.'/'.$c.' = countFor');
+            }
+        }
+        // Kategori yang tidak dilayani jenis acara ini diabaikan (seperti Pages::listing):
+        // ?kategori=katering di /corporate/vendor = semua vendor corporate.
+        $this->assertFalse(Catalog::hasCategory('corporate', 'katering'));
+        $this->assertSame(Pages::allVendorsCount('corporate'), Pages::allVendorsCount('corporate', 'katering'));
+        $this->assertSame(
+            count(Pages::listing('corporate', null, null, ['kategori' => 'katering'], PHP_INT_MAX, emptySearch: false)['results']),
+            Pages::allVendorsCount('corporate', 'katering')
+        );
+        $this->assertGreaterThan(0, Pages::allVendorsCount('corporate', 'katering'));
+        // Nilai jalan keluar "Lihat semua {noun}" di keadaan kosong = hitungan yang sama: tanpa
+        // kategori (semua vendor) dan dengan kategori terpilih (/wedding/vendor?kategori=venue).
+        $w = Pages::listing('wedding', null, null, ['q' => 'zzznotfound'])['emptySearch']['ways'][0];
+        $this->assertSame('all', $w['key']);
+        $this->assertSame(Pages::allVendorsCount('wedding'), $w['n']);
+        $this->assertSame(count(Pages::listing('wedding', null, null, [], PHP_INT_MAX, emptySearch: false)['results']), $w['n']);
+        $wk = Pages::listing('wedding', null, null, ['kategori' => 'venue', 'q' => 'zzznotfound'])['emptySearch']['ways'][0];
+        $this->assertSame('all', $wk['key']);
+        $this->assertSame(Pages::allVendorsCount('wedding', 'venue'), $wk['n']);
+        $this->assertSame(count(Pages::listing('wedding', null, null, ['kategori' => 'venue'], PHP_INT_MAX, emptySearch: false)['results']), $wk['n']);
+        $this->assertNotSame(Pages::allVendorsCount('wedding'), $wk['n'], 'kategori terpilih: hanya daftar kategori itu');
+    }
+
     public function test_pages_listing_skips_empty_state_when_listing_render_asked(): void
     {
         // Listing::render menghitung keadaan kosong sendiri ($emptySearch: false pada
@@ -709,6 +748,29 @@ class EmptySearchStateTest extends TestCase
         $this->assertStringNotContainsString('Mencari:', (string) $p['prefill']['cari']);
         $full = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => 'zzznotfound']);
         $this->assertNotNull($full['emptySearch']);
+
+        // Halaman HTTP penuh tetap mendapat keadaan kosong pencarian sekali (dari Listing::render,
+        // bukan dari props SiteController).
+        $html = $this->get('/wedding/venue/depok?tipe=outdoor&q=zzznotfound')->assertOk()->getContent();
+        $this->assertStringContainsString('data-empty-search', $html);
+    }
+
+    public function test_site_controller_listing_props_do_not_build_empty_state(): void
+    {
+        // SiteController::listingProps (render HTTP pertama halaman daftar, termasuk ?halaman=N)
+        // memanggil Pages::listing dengan emptySearch: false: komponen Livewire merender keadaan
+        // kosong pencariannya sendiri, jadi props halaman HTTP pertama tidak menghitungnya di
+        // sini (Pages::listing dengan default true tetap menghitung seperti test di atas).
+        // EmptyState di-off-kan dari container: bila listingProps memanggil Pages::listing tanpa
+        // emptySearch: false, EmptyState::forListing gagal di-resolve dan test ini gagal.
+        $render = new \ReflectionMethod(\App\Http\Controllers\SiteController::class, 'listingProps');
+        $ctl = $this->app->make(\App\Http\Controllers\SiteController::class);
+        $this->app->offsetUnset(\App\Catalog\EmptyState::class);
+        $p = $render->invoke($ctl, 'wedding', 'venue', 'depok', ['tipe' => 'outdoor', 'q' => 'zzznotfound'], false);
+        $this->assertTrue($p['zero']);
+        $this->assertNull($p['emptySearch']);
+        $p2 = $render->invoke($ctl, 'wedding', null, null, ['q' => 'zzznotfound', 'halaman' => '2'], false);
+        $this->assertNull($p2['emptySearch']);
     }
 
     public function test_livewire_render_computes_empty_state_once(): void
