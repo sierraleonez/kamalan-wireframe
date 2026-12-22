@@ -12,9 +12,9 @@ nginx.
 
 | Rute | Isi | Content-Type | Cache-Control | Lain |
 |---|---|---|---|---|
-| `GET /media/video/{video}` | MP4 siap tayang | `video/mp4` | `private, max-age=3600` | `Content-Disposition: inline`; lewat Caddy (header serah terima dari Laravel): `X-Kamalan-Private: <tautan R2>` + `X-Kamalan-Host/Sni/Upstream` + `Content-Type/Cache-Control/Content-Disposition` (badan 200 kosong; Caddy yang mengambil byte) |
-| `GET /media/video/{video}/poster` | sampul WebP | `image/webp` | `public, max-age=86400` | `Content-Disposition: inline`; admin boleh melihat sampul vendor yang belum tayang |
-| `GET /media/video/{video}/webm` | **hanya cadangan lokal** (local/testing) | `video/webm` | `private, max-age=3600` | selalu 404 di produksi |
+| `GET /media/video/{video}` | MP4 siap tayang | `video/mp4` | `private, max-age=3600` | `Content-Disposition: inline`; `X-Content-Type-Options: nosniff`; lewat Caddy (header serah terima dari Laravel): `X-Kamalan-Private: <tautan R2>` + `X-Kamalan-Host/Sni/Upstream` + `Content-Type/Cache-Control/Content-Disposition` (badan 200 kosong; Caddy yang mengambil byte) |
+| `GET /media/video/{video}/poster` | sampul WebP | `image/webp` | `public, max-age=86400` (vendor publik) / `private, no-store` (jalur admin: vendor belum tayang / baris belum tertaut) | `Content-Disposition: inline`; `X-Content-Type-Options: nosniff`; admin boleh melihat sampul vendor yang belum tayang |
+| `GET /media/video/{video}/webm` | **hanya cadangan lokal** (local/testing) | `video/webm` | `private, max-age=3600` | `X-Content-Type-Options: nosniff`; selalu 404 di produksi |
 
 - **404** (tanpa pesan) bila: id bukan angka / tidak ada / belum `ready` / belum punya `key`
   (atau `poster_key` untuk sampul); vendor tidak punya halaman publik — aturan yang sama dengan
@@ -25,9 +25,26 @@ nginx.
   cocok dengan `MEDIA_VIDEO_PROXY_SECRET`) selalu **404** — PHP tidak pernah mengalirkan byte.
 - Grup rute memakai `withoutMiddleware([StartSession, ShareErrorsFromSession, ValidateCsrfToken,
   AddQueuedCookiesToResponse])` sehingga respons media tidak membawa cookie sesi/XSRF (aman
-  di-cache browser/CDN; dites: tanpa `Set-Cookie`). Pengecekan admin memakai guard `web` yang
-  membaca cookie auth yang sudah ada.
+  di-cache browser/CDN; dites: tanpa `Set-Cookie`). Pengecekan admin (`isAdmin`) membaca ID user
+  langsung dari store sesi dengan kunci `login_web_` + `sha1(SessionGuard::class)`
+  (`SessionGuard::getName()`), lalu `User::find` + `is_admin` — tanpa `Auth::guard()->user()`,
+  jadi tidak ada jalur remember-me, migrasi sesi, atau event `Login` (vendor belum tayang →
+  sampul `private, no-store`; vendor publik tetap `public, max-age=86400`).
+- Semua respons media (video, sampul, `/webm`, termasuk 416 dan serah terima Caddy) membawa
+  `X-Content-Type-Options: nosniff`.
 - `/media` ditambahkan ke `Catalog::RESERVED` (tidak bentrok dengan slug vendor).
+
+## R2 lifecycle
+
+Hanya aturan "abort incomplete multipart uploads" yang boleh dipasang di bucket `r2_private`
+(mis. lifecycle rule R2 dengan `AbortIncompleteMultipartUpload`). **Jangan pernah** memasang
+aturan object-expiry (kedaluwarsa objek/hari) pada prefix `videos/` maupun `videos/tmp/`:
+dengan `media.video.processing` mati (default), video yang sudah `ready` tetap hidup di
+`videos/tmp/` (kunci `videos/tmp/{uuid}.{ext}` dipakai langsung sebagai `key`, lihat
+`VendorVideoUploads::finish()`), jadi aturan kedaluwarsa di sana akan menghapus video siap
+tayang. Pembersihan sisa unggahan yang tidak pernah selesai dilakukan harian oleh
+`media:prune-video-tmp` (baris `uploading` / belum tertaut ke vendor yang lebih tua dari
+`media.video.tmp_retention_hours`; baris `ready` milik vendor tidak disentuh), bukan lifecycle.
 
 ## Serah terima Caddy (`app/Support/CaddyVideo.php`, `deploy/caddy/private-video.caddy`)
 

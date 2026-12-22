@@ -701,13 +701,39 @@ class VendorVideoUploadTest extends TestCase
         $res->assertHeader('Content-Type', 'image/jpeg');
         $this->assertSame('JPEGBYTES', $res->streamedContent());
 
-        // Baris lama tanpa poster_mime tetap WebP. Dilihat admin (vendor yang sama, lewat guard web).
+        // Baris lama tanpa poster_mime tetap WebP. Dilihat admin (vendor yang sama, sesi login
+        // sungguhan lewat cookie sesi — isAdmin membaca store sesi, bukan actingAs).
         Storage::disk('r2_private')->put('videos/tmp/legacy.webp', 'WEBPBYTES');
         $legacy = VendorVideo::create(['vendor_id' => $video->vendor_id, 'status' => VendorVideo::READY, 'key' => 'videos/tmp/legacy.mp4', 'poster_key' => 'videos/tmp/legacy.webp', 'poster_mime' => null, 'sort' => 1]);
-        $this->actingAs($this->admin);
-        $res = $this->get('/media/video/'.$legacy->id.'/poster')->assertOk();
+        $sid = $this->sessionCookieFor($this->admin);
+        $this->flushHeaders();
+        $this->defaultCookies = [];
+        $res = $this->withCookie((string) config('session.cookie'), $sid)->get('/media/video/'.$legacy->id.'/poster')->assertOk();
         $res->assertHeader('Content-Type', 'image/webp');
         $this->assertSame('WEBPBYTES', $res->streamedContent());
+    }
+
+    /** Sesi login user sungguhan di driver file (cookie sesi 40 alfanumerik) untuk dibaca isAdmin. */
+    private function sessionCookieFor(User $user): string
+    {
+        $dir = sys_get_temp_dir().'/kamalan-video-sesi-'.bin2hex(random_bytes(6));
+        mkdir($dir, 0700, true);
+        config(['session.driver' => 'file', 'session.files' => $dir]);
+        $this->app['session']->forgetDrivers();
+        $this->app->forgetInstance('session.store');
+        $this->app['auth']->forgetGuards();
+
+        $session = $this->app['session']->driver();
+        $session->start();
+        $this->app['auth']->guard('web')->login($user);
+        $session->save();
+        $sid = $session->getId();
+
+        $this->app['auth']->forgetGuards();
+        $this->app['session']->forgetDrivers();
+        $this->app->forgetInstance('session.store');
+
+        return $sid;
     }
 
     public function test_complete_requires_parts(): void
@@ -718,6 +744,37 @@ class VendorVideoUploadTest extends TestCase
         $this->postJson("/admin/videos/{$id}/complete", ['parts' => [['part' => 0, 'etag' => 'x']]])->assertStatus(422);
         $this->postJson("/admin/videos/{$id}/complete", ['parts' => [['part' => 1]]])->assertStatus(422);
         $this->assertSame(VendorVideo::UPLOADING, VendorVideo::find($id)->status);
+    }
+
+    /**
+     * Fix 3: jumlah bagian dibatasi VendorVideoUploads::maxParts() di validasi complete dan attach:
+     * maxParts()+1 bagian → 422 (sebelum S3 dipanggil), tepat maxParts() bagian lolos validasi.
+     */
+    public function test_complete_and_attach_reject_more_parts_than_max_parts(): void
+    {
+        $this->fakeS3();
+        $max = VendorVideoUploads::maxParts();
+        $tooMany = [];
+        for ($i = 1; $i <= $max + 1; $i++) {
+            $tooMany[] = ['part' => $i, 'etag' => '"etag-'.$i.'"'];
+        }
+        $atLimit = array_slice($tooMany, 0, $max);
+
+        // complete: maxParts()+1 bagian → 422, tidak ada CompleteMultipartUpload; tepat batas → lolos.
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->postJson("/admin/videos/{$id}/complete", ['parts' => $tooMany])
+            ->assertStatus(422)->assertJsonValidationErrors('parts');
+        $this->assertSame([], $this->calls('CompleteMultipartUpload'));
+        $this->assertSame(VendorVideo::UPLOADING, VendorVideo::find($id)->status);
+        $this->postJson("/admin/videos/{$id}/complete", ['parts' => $atLimit])->assertOk();
+
+        // attach (halaman create, dengan X-Upload-Token): maxParts()+1 bagian → 422; tepat batas → lolos.
+        $token = (string) Str::uuid();
+        $pendingId = $this->startCreate($token)->assertCreated()->json('id');
+        $this->postJson("/admin/videos/{$pendingId}/attach", ['parts' => $tooMany], ['X-Upload-Token' => $token])
+            ->assertStatus(422)->assertJsonValidationErrors('parts');
+        $this->assertSame(VendorVideo::UPLOADING, VendorVideo::find($pendingId)->status);
+        $this->postJson("/admin/videos/{$pendingId}/attach", ['parts' => $atLimit], ['X-Upload-Token' => $token])->assertOk();
     }
 
     // ---- abort ----------------------------------------------------------------

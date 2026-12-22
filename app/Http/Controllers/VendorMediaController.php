@@ -5,13 +5,14 @@ namespace App\Http\Controllers;
 use App\Catalog\Catalog;
 use App\Models\Area;
 use App\Models\Category;
+use App\Models\User;
 use App\Models\Vendor;
 use App\Models\VendorVideo;
 use App\Support\CaddyVideo;
 use App\Support\VendorVideoUploads;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -42,6 +43,12 @@ class VendorMediaController extends Controller
     public const CACHE_VIDEO = 'private, max-age=3600';
 
     public const CACHE_POSTER = 'public, max-age=86400';
+
+    /** Jalur admin (vendor belum tampil publik / baris belum tertaut): tidak boleh di-cache bersama. */
+    public const CACHE_PRIVATE = 'private, no-store';
+
+    /** Cegah browser menebak-nebak tipe berkas (video/sampul disajikan dari domain kita). */
+    public const NOSNIFF = ['X-Content-Type-Options' => 'nosniff'];
 
     public function video(Request $request, string $video): SymfonyResponse
     {
@@ -103,12 +110,17 @@ class VendorMediaController extends Controller
         // Sampul boleh dilihat admin untuk video vendor yang belum tampil di katalog publik (bagian
         // Video di form admin); baris yang belum tertaut ke vendor harus tampil di form (pendingVideos).
         // Untuk pengunjung: aturan yang sama dengan video — vendor harus punya halaman publik.
-        if ($this->publicVendor($row) === null && ! $this->isAdmin($request)) {
+        $public = $this->publicVendor($row) !== null;
+        if (! $public && ! $this->isAdmin($request)) {
             abort(404);
         }
 
+        // Sampul publik di-cache 1 hari; sampul untuk admin dari vendor yang belum tayang (atau baris
+        // yang belum tertaut) tidak boleh disimpan cache bersama: private, no-store.
+        $cache = $public ? self::CACHE_POSTER : self::CACHE_PRIVATE;
+
         // Jenis sampul yang tersimpan (WebP atau JPEG dari browser); baris lama tanpa poster_mime = WebP (V3).
-        return $this->serve($request, $row, (string) $row->poster_key, VendorVideoUploads::posterMimeFor($row), self::CACHE_POSTER);
+        return $this->serve($request, $row, (string) $row->poster_key, VendorVideoUploads::posterMimeFor($row), $cache);
     }
 
     /** Baris video dengan id numerik yang sudah 'ready'. Id lain (bukan angka, tidak ada, belum siap) → null. */
@@ -127,22 +139,40 @@ class VendorMediaController extends Controller
      * Akun tim: same rule as the admin panel (is_admin, the flag Filament's User::canAccessPanel reads).
      *
      * Rute media sengaja tanpa middleware StartSession (respons boleh di-cache), jadi $request->user()
-     * selalu null di sini walau cookie sesi admin ikut terkirim. Bila ada cookie sesi (sudah didekripsi
-     * EncryptCookies), baca sesi itu hanya-baca dengan id dari cookie lalu tanya guard web — tanpa
-     * memulai/menulis ulang sesi atau memasang cookie apa pun (respons tetap bisa di-cache).
+     * selalu null di sini walau cookie sesi admin ikut terkirim. Jangan panggil Auth::guard()->user():
+     * itu bisa memakai cookie "remember me", memigrasi sesi, dan menembakkan event Login (sesi
+     * berubah pada respons yang seharusnya tanpa cookie). Yang dibaca hanya ID user yang tersimpan di
+     * store sesi dengan kunci yang sama dengan guard web (SessionGuard::getName()), lalu User::find +
+     * is_admin. Tanpa cookie sesi, tanpa cookie remember, tanpa menulis apa pun ke sesi.
      */
     private function isAdmin(Request $request): bool
     {
-        $user = $request->user();
-        if ($user === null) {
-            $sessionId = $request->cookies->get((string) config('session.cookie'));
-            if (is_string($sessionId) && $sessionId !== '') {
-                $session = app('session')->driver();
-                $session->setId($sessionId);
-                $session->start();
-                $user = Auth::guard('web')->user();
-            }
+        $sessionId = $request->cookies->get((string) config('session.cookie'));
+        if (! is_string($sessionId) || $sessionId === '') {
+            return false;
         }
+
+        // Kunci yang sama dengan yang ditulis guard web saat login ('login_web_'.sha1(SessionGuard::class));
+        // getName() milik guard dipakai bila guard tersedia supaya tidak pernah menyimpang.
+        $key = 'login_web_'.sha1(SessionGuard::class);
+        $guard = auth()->guard('web');
+        if ($guard instanceof SessionGuard) {
+            $key = $guard->getName();
+        }
+
+        // Sesi hanya dibaca; id dari cookie sudah didekripsi EncryptCookies. Jangan pernah memanggil
+        // $guard->user(): itu bisa memakai cookie remember-me, memigrasi sesi, dan menembakkan Login.
+        // Store ini tidak pernah di-save dan tidak memasang cookie; start() hanya memuat isi sesi
+        // dari handler (untuk id cookie yang tidak valid Store memakai id acak → kosong → bukan admin).
+        $session = app('session')->driver();
+        $session->setId($sessionId);
+        $session->start();
+        $userId = $session->get($key);
+        if (! is_int($userId) && ! (is_string($userId) && ctype_digit($userId))) {
+            return false;
+        }
+
+        $user = User::query()->find((int) $userId);
 
         return $user !== null && $user->is_admin === true;
     }
@@ -172,12 +202,18 @@ class VendorMediaController extends Controller
     /**
      * Serah terima ke Caddy (header X-Kamalan-Private) atau, tanpa penanda Caddy di luar produksi,
      * cadangan lokal dari disk. Respons dari sini bisa di-cache (sampul publik 1 hari, video privat
-     * 1 jam), jadi cookie sesi (sisa StartSession di grup web) dibuang supaya tidak ikut tersimpan
-     * di cache browser/CDN.
+     * 1 jam, jalur admin private, no-store), jadi cookie sesi (sisa StartSession di grup web)
+     * dibuang supaya tidak ikut tersimpan di cache browser/CDN. Semua respons media (video, sampul,
+     * termasuk 416 dan serah terima Caddy) membawa X-Content-Type-Options: nosniff.
      */
     private function serve(Request $request, VendorVideo $row, string $key, string $mime, string $cache): SymfonyResponse
     {
-        return $this->stripCookies($this->deliver($request, $row, $key, $mime, $cache));
+        $response = $this->stripCookies($this->deliver($request, $row, $key, $mime, $cache));
+        foreach (self::NOSNIFF as $name => $value) {
+            $response->headers->set($name, $value);
+        }
+
+        return $response;
     }
 
     private function stripCookies(SymfonyResponse $response): SymfonyResponse

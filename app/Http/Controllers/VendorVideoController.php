@@ -103,7 +103,7 @@ class VendorVideoController extends Controller
     {
         $this->authorizeRow($request, $video);
         $data = $request->validate([
-            'parts' => ['required', 'array', 'min:1'],
+            'parts' => ['required', 'array', 'min:1', 'max:'.VendorVideoUploads::maxParts()],
             'parts.*.part' => ['required', 'integer', 'min:1'],
             'parts.*.etag' => ['required', 'string', 'max:200'],
         ]);
@@ -141,7 +141,7 @@ class VendorVideoController extends Controller
     {
         $this->authorizeRow($request, $video);
         $data = $request->validate([
-            'parts' => ['required', 'array', 'min:1'],
+            'parts' => ['required', 'array', 'min:1', 'max:'.VendorVideoUploads::maxParts()],
             'parts.*.part' => ['required', 'integer', 'min:1'],
             'parts.*.etag' => ['required', 'string', 'max:200'],
         ]);

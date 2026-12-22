@@ -18,7 +18,8 @@
 #        X-Kamalan-Host:     <account>.r2.cloudflarestorage.com      (header Host ke R2; sama dengan yang ditandatangani)
 #        X-Kamalan-Sni:      <account>.r2.cloudflarestorage.com      (SNI TLS ke R2, tanpa port)
 #        X-Kamalan-Upstream: <account>.r2.cloudflarestorage.com:443  (alamat dial Caddy ke R2)
-#        Content-Type: video/mp4 | image/webp; Cache-Control; Content-Disposition: inline
+#        Content-Type: video/mp4 | image/webp; Cache-Control; Content-Disposition: inline;
+#        X-Content-Type-Options: nosniff
 #      (tanpa penanda yang cocok di produksi Laravel membalas 404 — PHP tidak pernah mengalirkan byte)
 #   3. Respons membawa X-Kamalan-Private → `handle_response @kamalan_private`:
 #        - header internal Laravel dipakai lalu DIBUANG (header_up -X-Kamalan-*),
@@ -32,8 +33,9 @@
 #            status 200/206/416 + header R2 yang aman ikut (Content-Range, Content-Length, ETag, ...);
 #            x-amz-*, Set-Cookie, Server, Via, X-Kamalan-*, dan Cache-Control/Content-Disposition/
 #            Expires/Content-Type milik R2 DIBUANG (header_down);
-#            Content-Type, Cache-Control, Content-Disposition milik Laravel disalin ke respons
-#            (copy_response_headers, karena respons R2 menggantikan respons Laravel) dan dipakai.
+#            Content-Type, Cache-Control, Content-Disposition, X-Content-Type-Options milik Laravel
+#            disalin ke respons (copy_response_headers, karena respons R2 menggantikan respons
+#            Laravel) dan dipakai.
 #      `handle_response` TIDAK memanggil Laravel lagi: reverse_proxy kedua hanya ke R2. Laravel menerima
 #      tepat satu permintaan per permintaan klien (dibuktikan log debug Caddy, tests/proxy/run-caddy-v4.sh).
 #   4. Klien hanya melihat domain kita: tautan R2 tidak pernah ada di body, Location, atau header
@@ -107,11 +109,11 @@
 	@kamalan_private header X-Kamalan-Private *
 
 	handle_response @kamalan_private {
-		# Header yang diambil dari respons Laravel: Content-Type, Cache-Control, Content-Disposition.
-		# Respons R2 menggantikan respons Laravel, jadi tanpa ini ketiganya hilang (dan versi R2
-		# sudah dibuang oleh header_down di bawah).
+		# Header yang diambil dari respons Laravel: Content-Type, Cache-Control, Content-Disposition,
+		# X-Content-Type-Options. Respons R2 menggantikan respons Laravel, jadi tanpa ini semuanya
+		# hilang (dan versi R2 sudah dibuang oleh header_down di bawah).
 		copy_response_headers {
-			include Content-Type Cache-Control Content-Disposition
+			include Content-Type Cache-Control Content-Disposition X-Content-Type-Options
 		}
 
 		# Request line ke R2 = tautan bertanda tangan (path + query), origin dibuang.

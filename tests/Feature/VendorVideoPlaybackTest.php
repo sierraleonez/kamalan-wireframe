@@ -13,6 +13,9 @@ use App\Support\VendorVideoUploads;
 use Aws\CommandInterface;
 use Aws\S3\S3ClientInterface;
 use GuzzleHttp\Psr7\Request as PsrRequest;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\SessionGuard;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Mockery;
@@ -121,13 +124,11 @@ class VendorVideoPlaybackTest extends TestCase
 
     /**
      * Permintaan seperti yang diteruskan Caddy (header penanda X-Kamalan-Proxy) dari tamu.
-     * Keluar pakai forgetGuards(): logout() memutar remember_token user, sehingga $this->admin (model
-     * di memori) tidak cocok lagi dengan baris DB untuk actingAs() berikutnya.
+     * Keluar pakai freshRequest(): guard & cookie/header permintaan sebelumnya tidak ikut.
      */
     private function viaCaddy(string $uri)
     {
-        $this->app['auth']->forgetGuards();
-        $this->flushHeaders();
+        $this->freshRequest();
 
         return $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET])->get($uri);
     }
@@ -135,28 +136,85 @@ class VendorVideoPlaybackTest extends TestCase
     /** Permintaan tanpa penanda Caddy (cadangan lokal di local/testing, atau 404 di produksi). */
     private function direct(string $uri)
     {
-        $this->app['auth']->forgetGuards();
-        $this->flushHeaders();
+        $this->freshRequest();
 
         return $this->get($uri);
     }
 
-    private function adminGet(string $uri, bool $caddy = false)
+    /**
+     * Sesi login admin sungguhan, seperti di browser: guard web menulis ID user ke sesi dengan kunci
+     * login_web_<sha1(SessionGuard::class)>; rute media tanpa StartSession hanya membaca sesi itu
+     * lewat cookie. Sesi disimpan di driver file (direktori sementara) supaya isinya benar-benar
+     * bisa dibaca ulang oleh request — driver array di tes hilang saat store dibuat ulang.
+     */
+    private function sessionCookieFor(?User $user = null): string
     {
+        $dir = sys_get_temp_dir().'/kamalan-video-sesi-'.bin2hex(random_bytes(6));
+        mkdir($dir, 0700, true);
+        config(['session.driver' => 'file', 'session.files' => $dir]);
+        $this->app['session']->forgetDrivers();
+        $this->app->forgetInstance('session.store');
         $this->app['auth']->forgetGuards();
-        $this->flushHeaders();
-        $this->actingAs($this->admin);
 
-        return ($caddy ? $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET]) : $this)->get($uri);
+        $session = $this->app['session']->driver();
+        $session->start();
+        $this->app['auth']->guard('web')->login($user ?? $this->admin);
+        $session->save();
+        $sid = $session->getId();
+
+        $this->app['auth']->forgetGuards();
+        $this->app['session']->forgetDrivers();
+        $this->app->forgetInstance('session.store');
+
+        return $sid;
     }
 
-    private function visitorGet(string $uri, bool $caddy = false)
+    /** Setiap permintaan di tes ini berdiri sendiri: tanpa cookie/header sisa permintaan sebelumnya. */
+    private function freshRequest(): void
     {
         $this->app['auth']->forgetGuards();
         $this->flushHeaders();
-        $this->actingAs($this->visitor);
+        $this->defaultCookies = [];
+        $this->unencryptedCookies = [];
+    }
 
-        return ($caddy ? $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET]) : $this)->get($uri);
+    /**
+     * Cookie remember-me (recaller) sah untuk user: nilai mentah "id|token|hash" seperti yang dibuat
+     * SessionGuard::queueRecallerCookie; withCookie() yang mengenkripsinya seperti browser.
+     */
+    private function rememberCookieFor(User $user): array
+    {
+        $guard = $this->app['auth']->guard('web');
+        $name = $guard->getRecallerName();
+        $value = $user->getAuthIdentifier().'|'.$user->getRememberToken().'|'.$guard->hashPasswordForCookie($user->getAuthPassword());
+        $this->app['auth']->forgetGuards();
+
+        return [$name => $value];
+    }
+
+    /**
+     * Permintaan atas nama admin lewat cookie sesi sungguhan (bukan actingAs): rute media tidak
+     * memakai $request->user(), jadi cookie sesi-lah yang dibaca (kunci login_web_* di store sesi).
+     */
+    private function adminGet(string $uri, bool $caddy = false)
+    {
+        $this->freshRequest();
+        $session = $this->sessionCookieFor();
+
+        return $this->withCookie((string) config('session.cookie'), $session)
+            ->withHeaders($caddy ? [CaddyVideo::PROXY_HEADER => self::SECRET] : [])
+            ->get($uri);
+    }
+
+    /** Sesi login pengunjung (is_admin false) lewat cookie sesi sungguhan, bukan actingAs. */
+    private function visitorGet(string $uri, bool $caddy = false)
+    {
+        $this->freshRequest();
+        $session = $this->sessionCookieFor($this->visitor);
+
+        return $this->withCookie((string) config('session.cookie'), $session)
+            ->withHeaders($caddy ? [CaddyVideo::PROXY_HEADER => self::SECRET] : [])
+            ->get($uri);
     }
 
     public function test_ready_video_answers_with_caddy_handoff_headers_to_r2_private_url(): void
@@ -183,6 +241,7 @@ class VendorVideoPlaybackTest extends TestCase
         $res->assertHeader('Content-Type', 'video/mp4');
         $this->assertCacheControl($res, 'private', 3600);
         $res->assertHeader('Content-Disposition', 'inline');
+        $res->assertHeader('X-Content-Type-Options', 'nosniff');
         // Presign = GetObject pada kunci mp4 di bucket privat, umur ~60 dtk, ResponseContentType mp4.
         $this->assertCount(1, $this->presigns);
         $this->assertSame('GetObject', $this->presigns[0]['name']);
@@ -206,6 +265,7 @@ class VendorVideoPlaybackTest extends TestCase
         $res->assertHeader('Content-Type', 'image/webp');
         $this->assertCacheControl($res, 'public', 86400);
         $res->assertHeader('Content-Disposition', 'inline');
+        $res->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->assertSame('image/webp', $this->presigns[0]['args']['ResponseContentType']);
         $this->assertSame($v->poster_key, $this->presigns[0]['args']['Key']);
     }
@@ -267,30 +327,132 @@ class VendorVideoPlaybackTest extends TestCase
         Storage::disk('r2_private')->put($pending->poster_key, 'WEBP');
 
         // Tanpa cookie sesi: 404.
-        $this->flushHeaders();
+        $this->freshRequest();
         $this->get('/media/video/'.$pending->id.'/poster')->assertNotFound();
 
-        // Sesi login sungguhan (guard web) → cookie sesi hanya-baca.
-        $session = $this->app['session']->driver();
-        $session->start();
-        $this->app['auth']->guard('web')->login($this->admin);
-        $session->save();
-        $sid = $session->getId();
-        $this->app['auth']->forgetGuards();
-        $this->app['session']->forgetDrivers();
+        // Sesi login sungguhan (guard web menulis login_web_<sha1(SessionGuard::class)> ke sesi):
+        // rute media membacanya langsung dari store sesi, hanya-baca.
+        $sid = $this->sessionCookieFor();
 
-        $this->flushHeaders();
-        $res = $this->withUnencryptedCookie((string) config('session.cookie'), $sid)->get('/media/video/'.$pending->id.'/poster');
+        $this->freshRequest();
+        $res = $this->withCookie((string) config('session.cookie'), $sid)->get('/media/video/'.$pending->id.'/poster');
         $res->assertOk()->assertHeader('Content-Type', 'image/webp');
         $this->assertNull($res->headers->get('set-cookie'), 'respons sampul tanpa Set-Cookie');
         $this->assertSame('WEBP', $res->streamedContent());
 
-        // Cookie sesi ngawur: tetap 404 (store sesi & guard dilupakan dulu seperti request baru).
+        // Cookie sesi ngawur (bukan id 40 alfanumerik): tetap 404.
         $this->app->forgetInstance('session.store');
         $this->app['auth']->forgetGuards();
         $this->app['session']->forgetDrivers();
-        $this->flushHeaders();
-        $this->withUnencryptedCookie((string) config('session.cookie'), 'bukan-sesi')->get('/media/video/'.$pending->id.'/poster')->assertNotFound();
+        $this->freshRequest();
+        $this->withCookie((string) config('session.cookie'), 'bukan-sesi')->get('/media/video/'.$pending->id.'/poster')->assertNotFound();
+    }
+
+    /**
+     * Fix 1: Cache-Control mengikuti siapa yang dilayani. Sampul publik (vendor tampil di katalog)
+     * tetap "public, max-age=86400"; sampul jalur admin untuk vendor yang belum tayang (atau baris
+     * belum tertaut) "private, no-store" — lewat Caddy maupun cadangan lokal. Video selalu privat.
+     */
+    public function test_poster_cache_control_is_public_only_for_public_vendors_and_private_no_store_for_admin_path(): void
+    {
+        $this->fakeS3();
+        Storage::fake('r2_private');
+        config(['media.video.accel_fallback' => true]);
+
+        // Vendor publik: sampul untuk tamu tetap publik 1 hari (lewat Caddy dan cadangan lokal).
+        $public = $this->readyVideo(['key' => 'videos/'.$this->vendor->id.'/pub.mp4', 'poster_key' => 'videos/'.$this->vendor->id.'/pub.webp']);
+        Storage::disk('r2_private')->put($public->poster_key, 'WEBP');
+        $this->assertCacheControl($this->viaCaddy('/media/video/'.$public->id.'/poster')->assertOk(), 'public', 86400);
+        $this->assertCacheControl($this->direct('/media/video/'.$public->id.'/poster')->assertOk(), 'public', 86400);
+
+        // Baris halaman create (vendor_id null): untuk tamu 404; untuk admin sampulnya private, no-store.
+        $pending = $this->readyVideo(['vendor_id' => null, 'key' => 'videos/tmp/pen.mp4', 'poster_key' => 'videos/tmp/pen.webp']);
+        Storage::disk('r2_private')->put($pending->poster_key, 'WEBP');
+        $this->viaCaddy('/media/video/'.$pending->id.'/poster')->assertNotFound();
+        foreach ([true, false] as $caddy) {
+            $res = $this->adminGet('/media/video/'.$pending->id.'/poster', $caddy)->assertOk();
+            $this->assertCacheControlPrivateNoStore($res);
+        }
+
+        // Vendor yang belum tampil di katalog publik (tanpa jenis acara): untuk tamu 404;
+        // sampul untuk admin private, no-store (Caddy dan cadangan lokal).
+        $hidden = Vendor::create([
+            'slug' => 'vendor-sembunyi-cache', 'name' => 'Vendor Sembunyi Cache',
+            'category_id' => Category::where('slug', 'venue')->value('id'),
+            'area_id' => $this->vendor->area_id, 'hood' => 'Cipete', 'price' => 1000000, 'wa' => '081234567890',
+        ]);
+        $h = $this->readyVideo(['vendor_id' => $hidden->id, 'key' => 'videos/'.$hidden->id.'/h.mp4', 'poster_key' => 'videos/'.$hidden->id.'/h.webp']);
+        Storage::disk('r2_private')->put($h->poster_key, 'WEBP');
+        $this->viaCaddy('/media/video/'.$h->id.'/poster')->assertNotFound();
+        foreach ([true, false] as $caddy) {
+            $res = $this->adminGet('/media/video/'.$h->id.'/poster', $caddy)->assertOk();
+            $this->assertCacheControlPrivateNoStore($res);
+        }
+    }
+
+    /**
+     * Fix 2: isAdmin membaca ID user langsung dari store sesi (kunci login_web_<sha1(SessionGuard)>
+     * = SessionGuard::getName()), bukan lewat Auth::guard()->user(). Akibatnya cookie remember-me
+     * saja (tanpa sesi login) tidak dianggap admin: 404 dan tidak ada event Login. Kunci yang dibaca
+     * juga sama dengan nama kunci milik guard.
+     */
+    public function test_remember_me_cookie_alone_is_not_admin_and_fires_no_login_event(): void
+    {
+        $this->fakeS3();
+        Storage::fake('r2_private');
+        config(['media.video.accel_fallback' => true]);
+        $hidden = Vendor::create([
+            'slug' => 'vendor-belum-tayang-recaller', 'name' => 'Vendor Belum Tayang Recaller',
+            'category_id' => Category::where('slug', 'venue')->value('id'),
+            'area_id' => $this->vendor->area_id, 'hood' => 'Cipete', 'price' => 1000000, 'wa' => '081234567890',
+        ]);
+        $v = $this->readyVideo(['vendor_id' => $hidden->id, 'key' => 'videos/'.$hidden->id.'/r.mp4', 'poster_key' => 'videos/'.$hidden->id.'/r.webp']);
+        Storage::disk('r2_private')->put($v->poster_key, 'WEBP');
+
+        // Kunci sesi guard web = 'login_web_'.sha1(SessionGuard::class), persis yang dibaca controller.
+        $guard = $this->app['auth']->guard('web');
+        $this->assertSame('login_web_'.sha1(SessionGuard::class), $guard->getName());
+        $this->app['auth']->forgetGuards();
+
+        // Admin punya remember_token sah (cookie remember-me akan cocok) tetapi tidak ada sesi login.
+        $this->admin->forceFill(['remember_token' => 'recaller-token-123'])->save();
+        $recaller = $this->rememberCookieFor($this->admin->fresh());
+        $this->assertCount(1, $recaller);
+
+        // 1) Cookie remember-me saja: 404 (bukan admin lewat jalur remember-me) dan TIDAK ada event
+        // Login: isAdmin tidak memanggil Auth::guard()->user(), jadi jalur remember-me guard tidak
+        // pernah dilalui. Accept: application/json → 404 JSON (halaman 404 situs memanggil
+        // auth()->user() di layout dan itu di luar controller media).
+        Event::fake([Login::class]);
+        $this->freshRequest();
+        $res = $this->withCookie(array_key_first($recaller), $recaller[array_key_first($recaller)])
+            ->get('/media/video/'.$v->id.'/poster', ['Accept' => 'application/json']);
+        $res->assertNotFound();
+        Event::assertNotDispatched(Login::class);
+
+        // 2) Cookie sesi admin yang sah (login sungguhan, sesi dilayani): sampul vendor belum tayang 200.
+        // Login saat menyiapkan sesi adalah milik tes; Event::fake dipasang sesudahnya untuk request.
+        $sid = $this->sessionCookieFor();
+        Event::fake([Login::class]);
+        $this->freshRequest();
+        $res = $this->withCookie((string) config('session.cookie'), $sid)
+            ->get('/media/video/'.$v->id.'/poster', ['Accept' => 'application/json']);
+        $res->assertOk()->assertHeader('Content-Type', 'image/webp');
+        $this->assertSame('WEBP', $res->streamedContent());
+        $this->assertCacheControlPrivateNoStore($res);
+        Event::assertNotDispatched(Login::class);
+    }
+
+    /** Fix 2 (lanjutan): remember-me saja tidak boleh memicu Login; sesi admin sah tetap boleh. */
+    private function assertCacheControlPrivateNoStore($res): void
+    {
+        $header = (string) $res->headers->get('Cache-Control');
+        $parts = array_map('trim', explode(',', $header));
+        $this->assertContains('private', $parts, 'Cache-Control: '.$header);
+        $this->assertContains('no-store', $parts, 'Cache-Control: '.$header);
+        $this->assertNotContains('public', $parts, 'Cache-Control: '.$header);
+        $this->assertNotContains('max-age=86400', $parts, 'Cache-Control: '.$header);
+        $this->assertSame('nosniff', $res->headers->get('X-Content-Type-Options'));
     }
 
     public function test_vendor_without_public_catalog_entry_is_404(): void
@@ -496,6 +658,7 @@ class VendorVideoPlaybackTest extends TestCase
         $this->assertCacheControl($full, 'private', 3600);
         $full->assertHeader('Accept-Ranges', 'bytes');
         $full->assertHeader('Content-Length', '1024');
+        $full->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->assertSame($bytes, $full->streamedContent());
 
         $range = fn (string $value) => $this->call('GET', '/media/video/'.$v->id, [], [], [], ['HTTP_RANGE' => $value]);
@@ -511,10 +674,12 @@ class VendorVideoPlaybackTest extends TestCase
 
         $bad = $range('bytes=5000-6000')->assertStatus(416);
         $bad->assertHeader('Content-Range', 'bytes */1024');
+        $bad->assertHeader('X-Content-Type-Options', 'nosniff');
 
         $poster = $this->get('/media/video/'.$v->id.'/poster')->assertOk();
         $poster->assertHeader('Content-Type', 'image/webp');
         $this->assertCacheControl($poster, 'public', 86400);
+        $poster->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->assertSame('WEBP', $poster->streamedContent());
 
         // Kunci objek tidak ada di disk → 404.
@@ -547,17 +712,17 @@ class VendorVideoPlaybackTest extends TestCase
             }
             // Penanda salah → 404 juga.
             $this->withHeaders([CaddyVideo::PROXY_HEADER => 'salah'])->get('/media/video/'.$v->id)->assertNotFound();
-            $this->flushHeaders();
+            $this->freshRequest();
             $this->withHeaders([CaddyVideo::PROXY_HEADER => ''])->get('/media/video/'.$v->id)->assertNotFound();
 
             // Rahasia tidak diisi di .env → penanda apa pun tidak dianggap lewat Caddy → 404.
             config(['media.video.proxy_secret' => '']);
-            $this->flushHeaders();
+            $this->freshRequest();
             $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET])->get('/media/video/'.$v->id)->assertNotFound();
 
             // Dengan penanda yang benar: serah terima (bukan stream dari PHP), badan kosong.
             config(['media.video.proxy_secret' => self::SECRET]);
-            $this->flushHeaders();
+            $this->freshRequest();
             $res = $this->withHeaders([CaddyVideo::PROXY_HEADER => self::SECRET])->get('/media/video/'.$v->id)->assertOk();
             $this->assertSame('', $res->getContent());
             $this->assertStringStartsWith('https://acc123.r2.cloudflarestorage.com/private-bucket/', (string) $res->headers->get(CaddyVideo::HEADER));
@@ -613,7 +778,7 @@ class VendorVideoPlaybackTest extends TestCase
 
         // Penanda beda (salah / kosong / beda huruf) bukan lewat Caddy: ditolak, tidak membuat tautan R2.
         foreach ([self::SECRET.'x', 'x'.self::SECRET, '', 'TEST-SECRET', 'test-secret '] as $wrong) {
-            $this->flushHeaders();
+            $this->freshRequest();
             $this->withHeaders([CaddyVideo::PROXY_HEADER => $wrong])->get('/media/video/'.$v->id)->assertNotFound();
         }
         $this->assertCount(1, $this->presigns, 'Penanda salah tidak boleh membuat tautan R2.');
@@ -664,7 +829,7 @@ class VendorVideoPlaybackTest extends TestCase
                     'penanda sama dengan rahasia nilai lama' => [CaddyVideo::PROXY_HEADER => self::SECRET],
                 ] as $label => $headers) {
                     $this->app['auth']->forgetGuards();
-                    $this->flushHeaders();
+                    $this->freshRequest();
                     $this->withHeaders($headers);
                     $res = $this->get($uri)->assertNotFound();
                     $this->assertNull($res->headers->get(CaddyVideo::HEADER), $label.': tidak boleh ada header serah terima');
@@ -676,7 +841,7 @@ class VendorVideoPlaybackTest extends TestCase
             $this->assertFalse(CaddyVideo::viaCaddy(new \Illuminate\Http\Request));
 
             // Halaman biasa tetap normal.
-            $this->flushHeaders();
+            $this->freshRequest();
             $this->get('/admin/login')->assertOk();
         } finally {
             $this->app['env'] = 'testing';
@@ -693,7 +858,7 @@ class VendorVideoPlaybackTest extends TestCase
 
         // Di luar produksi + tanpa penanda Caddy (permintaan langsung): /webm menyajikan salinan .webm lokal.
         config(['media.video.accel_fallback' => true]);
-        $this->flushHeaders();
+        $this->freshRequest();
         $res = $this->get('/media/video/'.$video->id.'/webm');
         $res->assertOk();
         $this->assertSame('video/webm', $res->headers->get('content-type'));
