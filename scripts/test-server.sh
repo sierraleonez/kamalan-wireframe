@@ -12,11 +12,15 @@
 # ke dalam container), jadi worktree tidak kotor. Container berjalan sebagai user host
 # (--user id:gid); root tidak dibutuhkan di sini.
 #
-# .env worktree ikut ter-mount bersama /app. Berkas env untuk container dibuat dari APP_KEY
-# worktree lalu menimpa R2_*/MAIL_* dengan nilai kosong dan MAIL_MAILER=log, jadi server tes
-# tidak pernah memakai kredensial asli. Berkas itu dihapus begitu container jalan; nilainya
-# tetap terlihat di docker inspect (Config.Env) — --env-file hanya menjaganya dari command
-# line dan ps. Nilai .env tidak pernah dicetak oleh skrip ini.
+# .env worktree ikut ter-mount bersama /app dan berisi kredensial R2/mail asli. Berkas env
+# untuk container dibuat dari APP_KEY worktree lalu menimpa kredensial R2_*/MAIL_PASSWORD
+# dengan nilai kosong dan MAIL_MAILER=log, jadi server tes tidak pernah memakai kredensial
+# asli. Nama bucket diisi nilai dummy yang non-kosong dan berbeda satu sama lain
+# (R2_PRIVATE_BUCKET=ktest-private, R2_BUCKET=ktest-public) karena VendorVideo::disk()
+# menolak bucket kosong atau bucket privat yang sama dengan bucket publik. R2_PRIVATE_ENDPOINT
+# dibiarkan kosong (kosong berarti ikut R2_ENDPOINT). Berkas env itu dihapus begitu container
+# jalan; nilainya tetap terlihat di docker inspect (Config.Env) — --env-file hanya menjaganya
+# dari command line dan ps. Nilai .env tidak pernah dicetak oleh skrip ini.
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
@@ -139,17 +143,19 @@ cmd_up() {
         echo "QUEUE_CONNECTION=sync"
         echo "CATALOG_FILE_CACHE=false"
         echo "VIEW_COMPILED_PATH=/state/views"
-        # Jangan ikut membaca kredensial MySQL/R2/Mail asli dari .env worktree.
+        # Jangan ikut membaca kredensial MySQL/R2/Mail asli dari .env worktree. Nama bucket
+        # harus tetap terisi (dummy, dan privat != publik): VendorVideo::disk() menolak
+        # bucket kosong atau bucket privat yang sama dengan bucket publik.
         echo "DB_HOST=127.0.0.1"
         echo "MAIL_MAILER=log"
         echo "MAIL_PASSWORD="
-        echo "R2_PRIVATE_BUCKET="
+        echo "R2_PRIVATE_BUCKET=ktest-private"
         echo "R2_PRIVATE_ACCESS_KEY_ID="
         echo "R2_PRIVATE_SECRET_ACCESS_KEY="
         echo "R2_PRIVATE_ENDPOINT="
         echo "R2_ACCESS_KEY_ID="
         echo "R2_SECRET_ACCESS_KEY="
-        echo "R2_BUCKET="
+        echo "R2_BUCKET=ktest-public"
         echo "ACCOUNTS=false"
         echo "LOGIN_EMAIL=false"
     } > "$envfile"
