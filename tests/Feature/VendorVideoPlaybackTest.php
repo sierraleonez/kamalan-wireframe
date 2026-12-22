@@ -253,6 +253,46 @@ class VendorVideoPlaybackTest extends TestCase
         $this->visitorGet('/media/video/'.$v->id)->assertNotFound();
     }
 
+    /**
+     * Rute media tanpa middleware StartSession: di browser sungguhan admin masuk lewat cookie sesi
+     * (bukan actingAs). Admin dengan cookie sesi sah harus mendapat sampul baris pending/create;
+     * tanpa cookie (atau cookie salah) tetap 404; respons tidak memasang Set-Cookie.
+     */
+    public function test_admin_session_cookie_from_real_login_can_see_pending_poster_without_set_cookie(): void
+    {
+        $this->fakeS3();
+        Storage::fake('r2_private');
+        config(['media.video.accel_fallback' => true]);
+        $pending = $this->readyVideo(['vendor_id' => null, 'key' => 'videos/tmp/p.mp4', 'poster_key' => 'videos/tmp/p.webp']);
+        Storage::disk('r2_private')->put($pending->poster_key, 'WEBP');
+
+        // Tanpa cookie sesi: 404.
+        $this->flushHeaders();
+        $this->get('/media/video/'.$pending->id.'/poster')->assertNotFound();
+
+        // Sesi login sungguhan (guard web) → cookie sesi hanya-baca.
+        $session = $this->app['session']->driver();
+        $session->start();
+        $this->app['auth']->guard('web')->login($this->admin);
+        $session->save();
+        $sid = $session->getId();
+        $this->app['auth']->forgetGuards();
+        $this->app['session']->forgetDrivers();
+
+        $this->flushHeaders();
+        $res = $this->withUnencryptedCookie((string) config('session.cookie'), $sid)->get('/media/video/'.$pending->id.'/poster');
+        $res->assertOk()->assertHeader('Content-Type', 'image/webp');
+        $this->assertNull($res->headers->get('set-cookie'), 'respons sampul tanpa Set-Cookie');
+        $this->assertSame('WEBP', $res->streamedContent());
+
+        // Cookie sesi ngawur: tetap 404 (store sesi & guard dilupakan dulu seperti request baru).
+        $this->app->forgetInstance('session.store');
+        $this->app['auth']->forgetGuards();
+        $this->app['session']->forgetDrivers();
+        $this->flushHeaders();
+        $this->withUnencryptedCookie((string) config('session.cookie'), 'bukan-sesi')->get('/media/video/'.$pending->id.'/poster')->assertNotFound();
+    }
+
     public function test_vendor_without_public_catalog_entry_is_404(): void
     {
         $this->fakeS3();

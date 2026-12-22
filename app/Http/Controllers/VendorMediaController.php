@@ -8,8 +8,10 @@ use App\Models\Category;
 use App\Models\Vendor;
 use App\Models\VendorVideo;
 use App\Support\CaddyVideo;
+use App\Support\VendorVideoUploads;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -18,7 +20,7 @@ use Throwable;
 /**
  * Rute publik media video vendor (V4), tanpa login:
  *   GET /media/video/{video}           MP4 siap tayang
- *   GET /media/video/{video}/poster    sampul WebP (admin: boleh juga untuk vendor yang belum tampil di katalog)
+ *   GET /media/video/{video}/poster    sampul WebP/JPEG (admin: boleh juga untuk vendor yang belum tampil di katalog)
  *   GET /media/video/{video}/webm      HANYA cadangan lokal (local/testing), lihat fallbackWebm()
  *
  * Di produksi Laravel tidak mengalirkan byte: ia menyerahkan respons ke Caddy
@@ -105,7 +107,8 @@ class VendorMediaController extends Controller
             abort(404);
         }
 
-        return $this->serve($request, $row, (string) $row->poster_key, 'image/webp', self::CACHE_POSTER);
+        // Jenis sampul yang tersimpan (WebP atau JPEG dari browser); baris lama tanpa poster_mime = WebP (V3).
+        return $this->serve($request, $row, (string) $row->poster_key, VendorVideoUploads::posterMimeFor($row), self::CACHE_POSTER);
     }
 
     /** Baris video dengan id numerik yang sudah 'ready'. Id lain (bukan angka, tidak ada, belum siap) → null. */
@@ -120,10 +123,26 @@ class VendorMediaController extends Controller
         return $row && $row->isReady() ? $row : null;
     }
 
-    /** Akun tim: same rule as the admin panel (is_admin, the flag Filament's User::canAccessPanel reads). */
+    /**
+     * Akun tim: same rule as the admin panel (is_admin, the flag Filament's User::canAccessPanel reads).
+     *
+     * Rute media sengaja tanpa middleware StartSession (respons boleh di-cache), jadi $request->user()
+     * selalu null di sini walau cookie sesi admin ikut terkirim. Bila ada cookie sesi (sudah didekripsi
+     * EncryptCookies), baca sesi itu hanya-baca dengan id dari cookie lalu tanya guard web — tanpa
+     * memulai/menulis ulang sesi atau memasang cookie apa pun (respons tetap bisa di-cache).
+     */
     private function isAdmin(Request $request): bool
     {
         $user = $request->user();
+        if ($user === null) {
+            $sessionId = $request->cookies->get((string) config('session.cookie'));
+            if (is_string($sessionId) && $sessionId !== '') {
+                $session = app('session')->driver();
+                $session->setId($sessionId);
+                $session->start();
+                $user = Auth::guard('web')->user();
+            }
+        }
 
         return $user !== null && $user->is_admin === true;
     }

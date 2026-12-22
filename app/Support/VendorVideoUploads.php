@@ -159,6 +159,41 @@ final class VendorVideoUploads
         return array_values((array) config('media.video.mime', ['mp4' => 'video/mp4', 'webm' => 'video/webm']));
     }
 
+    /** Batas durasi video (detik), dari config media.video.max_seconds. */
+    public static function maxSeconds(): int
+    {
+        return (int) config('media.video.max_seconds', 180);
+    }
+
+    /** Pesan Indonesia untuk durasi yang melebihi batas (dipakai validasi start dan validasi ukuran). */
+    public static function tooLongMessage(): string
+    {
+        return 'Durasi video lebih dari '.self::maxSeconds().' detik.';
+    }
+
+    /** Sampul yang dibuat browser: WebP (canvas.toBlob) atau JPEG (cadangannya). @return array<string, string> mime => ekstensi */
+    public static function posterMimes(): array
+    {
+        return ['image/webp' => 'webp', 'image/jpeg' => 'jpg'];
+    }
+
+    public static function posterExtensionFor(?string $mime): ?string
+    {
+        return self::posterMimes()[strtolower(trim((string) $mime))] ?? null;
+    }
+
+    /** Ukuran maksimum sampul yang mau disimpan (byte); lebih dari ini sampul diabaikan, video tetap jadi. */
+    public static function maxPosterBytes(): int
+    {
+        return 1024 * 1024;
+    }
+
+    /** MIME sampul bawaan baris lama (sebelum poster_mime dicatat): hasil konversi V3 selalu WebP. */
+    public static function posterMimeFor(VendorVideo $video): string
+    {
+        return filled($video->poster_mime) ? (string) $video->poster_mime : 'image/webp';
+    }
+
     /** Ekstensi kunci untuk MIME yang diterima, atau null. Kunci selalu dipilih server dari daftar ini. */
     public static function extensionFor(?string $mime): ?string
     {
@@ -170,19 +205,19 @@ final class VendorVideoUploads
     /**
      * Mulai unggahan untuk vendor yang sudah ada (halaman edit).
      *
-     * @return array{video: VendorVideo, parts: list<array{part:int, url:string}>, part_size:int, part_count:int, expires_at:string}
+     * @return array{video: VendorVideo, parts: list<array{part:int, url:string}>, part_size:int, part_count:int, expires_at:string, poster_url:?string, poster_expires_at:?string}
      *
      * @throws VideoLimitException
      */
-    public static function start(Vendor $vendor, string $mime, int $bytes, ?int $duration = null): array
+    public static function start(Vendor $vendor, string $mime, int $bytes, ?int $duration = null, array $meta = []): array
     {
-        self::validateSize($bytes, $duration);
+        self::validateSize($bytes, $duration, $meta);
 
-        return DB::transaction(function () use ($vendor, $mime, $bytes) {
+        return DB::transaction(function () use ($vendor, $mime, $bytes, $meta) {
             // Kunci baris vendor: dua permintaan bersamaan menghitung bergantian, bukan bersamaan.
             Vendor::query()->whereKey($vendor->id)->lockForUpdate()->first();
 
-            return self::createUpload($vendor, $mime, $bytes, null, self::activeCountForVendor($vendor->id));
+            return self::createUpload($vendor, $mime, $bytes, null, self::activeCountForVendor($vendor->id), $meta);
         });
     }
 
@@ -190,21 +225,25 @@ final class VendorVideoUploads
      * Mulai unggahan untuk halaman buat vendor (vendor belum ada): baris ditautkan ke upload_token
      * milik formulir; batas dihitung dari unggahan dengan token itu.
      *
-     * @return array{video: VendorVideo, parts: list<array{part:int, url:string}>, part_size:int, part_count:int, expires_at:string}
+     * @return array{video: VendorVideo, parts: list<array{part:int, url:string}>, part_size:int, part_count:int, expires_at:string, poster_url:?string, poster_expires_at:?string}
      *
      * @throws VideoLimitException
      */
-    public static function startForToken(string $token, string $mime, int $bytes, ?int $duration = null): array
+    public static function startForToken(string $token, string $mime, int $bytes, ?int $duration = null, array $meta = []): array
     {
-        self::validateSize($bytes, $duration);
+        self::validateSize($bytes, $duration, $meta);
 
-        return DB::transaction(function () use ($token, $mime, $bytes) {
-            return self::createUpload(null, $mime, $bytes, $token, self::activeCountForToken($token));
+        return DB::transaction(function () use ($token, $mime, $bytes, $meta) {
+            return self::createUpload(null, $mime, $bytes, $token, self::activeCountForToken($token), $meta);
         });
     }
 
-    /** @throws VideoLimitException */
-    private static function validateSize(int $bytes, ?int $duration): void
+    /**
+     * @param  array{width?:?int, height?:?int, poster_mime?:?string}  $meta
+     *
+     * @throws VideoLimitException
+     */
+    private static function validateSize(int $bytes, ?int $duration, array $meta = []): void
     {
         if ($bytes < 1) {
             throw new VideoLimitException('File video kosong.', 422);
@@ -216,14 +255,25 @@ final class VendorVideoUploads
         if ($count > self::maxParts()) {
             throw new VideoLimitException('File terlalu besar untuk diunggah.', 422);
         }
-        $maxSeconds = (int) config('media.video.max_seconds', 180);
-        if ($duration !== null && $duration > $maxSeconds) {
-            throw new VideoLimitException("Durasi video lebih dari {$maxSeconds} detik.", 422);
+        if ($duration !== null && $duration > self::maxSeconds()) {
+            throw new VideoLimitException(self::tooLongMessage(), 422);
+        }
+        if (filled($meta['poster_mime'] ?? null) && self::posterExtensionFor($meta['poster_mime']) === null) {
+            throw new VideoLimitException('Format sampul tidak didukung.', 422);
+        }
+        foreach (['width', 'height'] as $dim) {
+            if (array_key_exists($dim, $meta) && $meta[$dim] !== null && (int) $meta[$dim] > 65535) {
+                throw new VideoLimitException('Ukuran video tidak masuk akal.', 422);
+            }
         }
     }
 
-    /** @throws VideoLimitException */
-    private static function createUpload(?Vendor $vendor, string $mime, int $bytes, ?string $token, int $count): array
+    /**
+     * @param  array{width?:?int, height?:?int, poster_mime?:?string}  $meta
+     *
+     * @throws VideoLimitException
+     */
+    private static function createUpload(?Vendor $vendor, string $mime, int $bytes, ?string $token, int $count, array $meta = []): array
     {
         $ext = self::extensionFor($mime);
         if ($ext === null) {
@@ -234,6 +284,16 @@ final class VendorVideoUploads
         }
 
         $key = 'videos/tmp/'.Str::uuid().'.'.$ext;
+        $posterMime = $meta['poster_mime'] ?? null;
+        $posterExt = $posterMime !== null ? self::posterExtensionFor($posterMime) : null;
+        $posterKey = null;
+        if ($posterExt === null) {
+            $posterMime = null;
+        } else {
+            // Folder yang sama dengan video (videos/tmp/<uuid folder>/), kunci dipilih server.
+            $posterKey = pathinfo($key, PATHINFO_DIRNAME).'/'.Str::uuid().'.'.$posterExt;
+        }
+
         $bucket = self::bucket();
         $s3 = self::client();
 
@@ -254,16 +314,30 @@ final class VendorVideoUploads
                 'expected_bytes' => $bytes,
                 'sort' => $vendor ? (int) $vendor->videos()->max('sort') + 1 : 0,
             ]);
+            $metaFields = array_filter([
+                'duration_s' => $meta['duration_s'] ?? null,
+                'width' => $meta['width'] ?? null,
+                'height' => $meta['height'] ?? null,
+                // Kunci sampul yang ditandatangani (hanya pilihan server); diverifikasi HeadObject saat finish.
+                'poster_key' => $posterKey,
+                'poster_mime' => $posterMime,
+            ], fn ($v) => $v !== null);
+            if ($metaFields !== []) {
+                $video->forceFill($metaFields)->save();
+            }
         } catch (Throwable $e) {
             self::abortMultipartRaw($bucket, $key, $uploadId);
             throw $e;
         }
 
-        return self::presignParts($video);
+        return self::presignParts($video, $posterKey, $posterMime);
     }
 
-    /** Tautan PUT bertanda tangan untuk setiap bagian (hanya UploadPart, satu kunci, umur upload_ttl). */
-    private static function presignParts(VendorVideo $video): array
+    /**
+     * Tautan PUT bertanda tangan untuk setiap bagian (hanya UploadPart, satu kunci, umur upload_ttl)
+     * plus satu tautan PutObject untuk sampul bila browser mengirim poster_mime (umur sama, PUT saja).
+     */
+    private static function presignParts(VendorVideo $video, ?string $posterKey = null, ?string $posterMime = null): array
     {
         $bucket = self::bucket();
         $s3 = self::client();
@@ -282,19 +356,32 @@ final class VendorVideoUploads
             $parts[] = ['part' => $n, 'url' => (string) $request->getUri()];
         }
 
+        $posterUrl = null;
+        if ($posterKey !== null && $posterMime !== null) {
+            $command = $s3->getCommand('PutObject', [
+                'Bucket' => $bucket,
+                'Key' => $posterKey,
+                'ContentType' => $posterMime,
+            ]);
+            $posterUrl = (string) $s3->createPresignedRequest($command, $expires)->getUri();
+        }
+
         return [
             'video' => $video,
             'parts' => $parts,
             'part_size' => $part,
             'part_count' => $count,
             'expires_at' => $expires->toIso8601String(),
+            'poster_url' => $posterUrl,
+            'poster_expires_at' => $posterUrl !== null ? $expires->toIso8601String() : null,
         ];
     }
 
     /**
      * Selesaikan unggahan yang sudah berstatus uploading: CompleteMultipartUpload → HeadObject → cek
-     * ukuran → status processing → job (hanya untuk baris yang sudah punya vendor). Kegagalan S3 atau
-     * file kelebihan ukuran: objek dihapus, baris ditandai failed dengan alasan, dan VideoLimitException.
+     * ukuran → HeadObject sampul (opsional, ≤ 1 MB) → ready (konversi mati) atau processing + job
+     * (konversi aktif; hanya untuk baris yang sudah punya vendor). Kegagalan S3 atau file kelebihan
+     * ukuran: objek dihapus, baris ditandai failed dengan alasan, dan VideoLimitException.
      *
      * @param  list<array{0:int, 1:string}>  $parts  pasangan [partNumber, etag] berurutan
      *
@@ -327,6 +414,10 @@ final class VendorVideoUploads
             throw new VideoLimitException('File lebih dari '.self::mbLabel(self::maxBytes()).'.', 422);
         }
 
+        // Sampul opsional (dibuat browser): dianggap ada hanya bila objeknya ada di bucket dan ≤ 1 MB.
+        // Selain itu sampul diabaikan (poster_key null) dan video tetap selesai.
+        $poster = self::verifiedPoster($video, $s3, $bucket);
+
         if (! self::processingEnabled()) {
             // Tanpa konversi server-side: objek unggahan langsung jadi video siap tayang.
             $video->forceFill([
@@ -334,6 +425,8 @@ final class VendorVideoUploads
                 'status' => VendorVideo::READY,
                 'key' => $video->tmp_key,
                 'tmp_key' => null,
+                'poster_key' => $poster['key'],
+                'poster_mime' => $poster['mime'],
                 'error' => null,
             ])->save();
 
@@ -343,6 +436,8 @@ final class VendorVideoUploads
         $video->forceFill([
             'bytes' => $size,
             'status' => VendorVideo::PROCESSING,
+            'poster_key' => $poster['key'],
+            'poster_mime' => $poster['mime'],
             'error' => null,
         ])->save();
 
@@ -352,6 +447,40 @@ final class VendorVideoUploads
         }
 
         return $video;
+    }
+
+    /**
+     * Periksa sampul unggahan browser: HeadObject kunci yang ditandatangani saat start (poster_key
+     * sementara + poster_mime). Ada dan ≤ 1 MB → kunci + mime disimpan; hilang, error, atau lebih
+     * dari 1 MB → sampul dibuang (kunci dihapus bila ada), poster_key null.
+     *
+     * @return array{key:?string, mime:?string}
+     */
+    private static function verifiedPoster(VendorVideo $video, S3ClientInterface $s3, string $bucket): array
+    {
+        $mime = $video->poster_mime;
+        $candidate = (string) $video->poster_key;
+        if (blank($candidate) || self::posterExtensionFor($mime) === null || ! str_starts_with($candidate, 'videos/tmp/')) {
+            return ['key' => null, 'mime' => null];
+        }
+
+        try {
+            $head = $s3->headObject(['Bucket' => $bucket, 'Key' => $candidate]);
+            $posterSize = (int) ($head['ContentLength'] ?? 0);
+        } catch (Throwable $e) {
+            // Sampul opsional: tidak ada objeknya (404) atau S3 galat → tanpa sampul.
+            $posterSize = -1;
+        }
+
+        if ($posterSize < 1 || $posterSize > self::maxPosterBytes()) {
+            if ($posterSize >= 0) {
+                self::deleteObjectQuietly($candidate);
+            }
+
+            return ['key' => null, 'mime' => null];
+        }
+
+        return ['key' => $candidate, 'mime' => (string) $mime];
     }
 
     /** Hapus objek yang sudah terlanjur masuk + tandai baris gagal dengan alasan yang terlihat admin. */

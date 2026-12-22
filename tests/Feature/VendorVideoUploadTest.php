@@ -48,6 +48,9 @@ class VendorVideoUploadTest extends TestCase
     /** Ukuran objek yang dilaporkan HeadObject setelah Complete. */
     public int $headBytes = 3 * 1024 * 1024 + 100;
 
+    /** Ukuran objek sampul (kunci poster_key sementara); null = tidak ada di bucket (HeadObject 404). */
+    public ?int $posterHeadBytes = null;
+
     private int $uploadSeq = 0;
 
     /** Argumen GetObject terakhir yang ditandatangani (respons Caddy). */
@@ -94,6 +97,13 @@ class VendorVideoUploadTest extends TestCase
         });
         $s3->shouldReceive('createPresignedRequest')->andReturnUsing(function (CommandInterface $command, $expires) {
             $args = $command->toArray();
+            if ($command->getName() === 'PutObject') {
+                // Tautan PUT sampul: satu kunci, umur sama dengan bagian (upload_ttl), PUT saja.
+                $this->s3Calls[] = ['PutObject', $args + ['expires' => $expires->getTimestamp(), 'expires_at' => $expires]];
+                $q = http_build_query(['X-Amz-Expires' => 900, 'X-Amz-Signature' => 'sig'.md5(json_encode($args))]);
+
+                return new PsrRequest('PUT', 'https://acc.r2.cloudflarestorage.com/private-bucket/'.$args['Key'].'?'.$q);
+            }
             if ($command->getName() !== 'UploadPart') {
                 // GetObject (serah terima Caddy): tautan GET, bukan UploadPart.
                 $this->presignArgs = $args;
@@ -118,6 +128,14 @@ class VendorVideoUploadTest extends TestCase
         });
         $s3->shouldReceive('headObject')->andReturnUsing(function (array $args) {
             $this->s3Calls[] = ['HeadObject', $args];
+            // Objek sampul (kunci .webp/.jpg): ada hanya bila $posterHeadBytes diisi.
+            if (preg_match('/\.(webp|jpg)$/', (string) ($args['Key'] ?? ''))) {
+                if ($this->posterHeadBytes === null) {
+                    throw new \Aws\S3\Exception\S3Exception('Not Found', Mockery::mock(CommandInterface::class), ['code' => '404', 'response' => new \GuzzleHttp\Psr7\Response(404)]);
+                }
+
+                return new Result(['ContentLength' => $this->posterHeadBytes]);
+            }
 
             return new Result(['ContentLength' => $this->headBytes]);
         });
@@ -280,11 +298,73 @@ class VendorVideoUploadTest extends TestCase
         $this->startEdit(['mime' => 'video/quicktime'])->assertStatus(422)->assertJsonPath('message', 'Format video tidak didukung. Pakai MP4 atau WebM.');
         $this->startEdit(['bytes' => config('media.video.max_bytes') + 1])->assertStatus(422)
             ->assertJsonPath('message', 'File lebih dari 150 MB.');
-        $this->startEdit(['duration_s' => 181])->assertStatus(422)->assertJsonPath('message', 'Durasi video lebih dari 180 detik.');
-        $this->startEdit(['bytes' => 0])->assertStatus(422);
+        $this->startEdit(['duration' => 181])->assertStatus(422)->assertJsonPath('message', 'Durasi video lebih dari 180 detik.');
+        $this->startEdit(['duration' => 181.5])->assertStatus(422)->assertJsonPath('message', 'Durasi video lebih dari 180 detik.');
+        $this->startEdit(['bytes' => 0])->assertStatus(422)->assertJsonValidationErrors('bytes');
 
+        // Semua yang ditolak: tidak ada baris, tidak ada CreateMultipartUpload.
         $this->assertSame(0, VendorVideo::count());
         $this->assertSame([], $this->calls('CreateMultipartUpload'));
+
+        // Tepat di batas (180 dtk): boleh.
+        $this->startEdit(['duration' => 180])->assertCreated();
+        $this->assertSame(180, VendorVideo::first()->duration_s);
+    }
+
+    public function test_start_stores_duration_width_height_and_returns_poster_url_only_for_allowed_poster_mime(): void
+    {
+        $this->fakeS3();
+        $res = $this->startEdit(['duration' => 12.5, 'width' => 1280, 'height' => 720, 'poster_mime' => 'image/webp'])->assertCreated();
+        $video = VendorVideo::findOrFail($res->json('id'));
+        $this->assertSame(12, $video->duration_s);   // 12,5 dtk disimpan sebagai detik bulat (floor)
+        $this->assertSame(1280, $video->width);
+        $this->assertSame(720, $video->height);
+        $this->assertSame('image/webp', $video->poster_mime);
+
+        // poster_url: PUT bertanda tangan ke kunci videos/tmp/<uuid>.webp (folder yang sama dengan video),
+        // umur sama dengan bagian (upload_ttl), PUT saja.
+        $posterUrl = $res->json('poster_url');
+        $this->assertIsString($posterUrl);
+        $this->assertStringStartsWith('https://acc.r2.cloudflarestorage.com/private-bucket/', $posterUrl);
+        $this->assertMatchesRegularExpression('#/private-bucket/videos/tmp/[0-9a-f-]{36}\.webp\?#', $posterUrl);
+        $this->assertStringContainsString('X-Amz-Signature=', $posterUrl);
+        $put = $this->calls('PutObject')[0][1];
+        $this->assertSame('image/webp', $put['ContentType']);
+        $this->assertSame(dirname($video->tmp_key), dirname($put['Key']));
+        $this->assertLessThanOrEqual(now()->getTimestamp() + config('media.video.upload_ttl'), $put['expires']);
+        $this->assertGreaterThan(now()->getTimestamp(), $put['expires']);
+        $this->assertStringEndsWith('.webp', $video->poster_key);
+        $this->assertSame($put['Key'], $video->poster_key);
+
+        // JPEG juga diterima → ekstensi .jpg.
+        $jpg = $this->startEdit(['poster_mime' => 'image/jpeg'])->assertCreated();
+        $this->assertMatchesRegularExpression('#/videos/tmp/[0-9a-f-]{36}\.jpg\?#', (string) $jpg->json('poster_url'));
+
+        // Tanpa poster_mime: poster_url null, tidak ada PutObject.
+        $putBefore = count($this->calls('PutObject'));
+        $none = $this->startEdit()->assertCreated();
+        $this->assertNull($none->json('poster_url'));
+        $this->assertSame($putBefore, count($this->calls('PutObject')));
+
+        // poster_mime lain (bukan webp/jpeg): ditolak validasi.
+        $this->startEdit(['poster_mime' => 'image/png'])->assertStatus(422)->assertJsonValidationErrors('poster_mime');
+        $this->startEdit(['poster_mime' => 'image/gif'])->assertStatus(422)->assertJsonValidationErrors('poster_mime');
+        $this->startEdit(['width' => 0])->assertStatus(422)->assertJsonValidationErrors('width');
+    }
+
+    public function test_start_with_poster_mime_marks_upload_boundary_only(): void
+    {
+        $this->fakeS3();
+        $res = $this->startEdit(['poster_mime' => 'image/webp'])->assertCreated();
+        $video = VendorVideo::findOrFail($res->json('id'));
+        // poster_key sementara disimpan untuk HeadObject saat complete, tapi poster_url() belum ada (baris belum ready).
+        $this->assertNull($video->posterUrl());
+        // Semua panggilan S3 saat start tetap hanya CreateMultipartUpload + sign (UploadPart + PutObject).
+        foreach ($this->s3Calls as [$name, $args]) {
+            $this->assertContains($name, ['CreateMultipartUpload', 'UploadPart', 'PutObject'], $name);
+            $this->assertSame('private-bucket', $args['Bucket']);
+        }
+        $this->assertSame([], $this->calls('GetObject'));
     }
 
     public function test_start_accepts_mp4_and_webm_only(): void
@@ -515,6 +595,119 @@ class VendorVideoUploadTest extends TestCase
         $this->assertSame('Unggahan gagal diselesaikan. Coba unggah ulang.', $video->error);
         $this->assertCount(1, $this->calls('DeleteObject'));
         Queue::assertNotPushed(ProcessVendorVideo::class);
+    }
+
+    public function test_complete_with_poster_le_1mb_sets_poster_key_and_poster_url(): void
+    {
+        $this->fakeS3();
+        $this->posterHeadBytes = 96 * 1024;
+        $res = $this->startEdit(['poster_mime' => 'image/webp', 'duration' => 5, 'width' => 640, 'height' => 360])->assertCreated();
+        $id = $res->json('id');
+        $posterKey = VendorVideo::findOrFail($id)->poster_key;
+        $this->assertNotNull($posterKey);
+
+        $done = $this->complete($id)->assertOk()->assertJsonPath('status', VendorVideo::READY);
+
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame(VendorVideo::READY, $video->status);
+        $this->assertSame($posterKey, $video->poster_key);
+        $this->assertSame('image/webp', $video->poster_mime);
+        $this->assertSame(url('/media/video/'.$id.'/poster'), $done->json('poster_url'));
+        $this->assertSame(url('/media/video/'.$id.'/poster'), $video->posterUrl());
+
+        // HeadObject: dulu potongan unggahan (tmp_key), lalu sampul; sampul ≤ 1 MB dipertahankan.
+        $heads = array_map(fn ($c) => $c[1]['Key'], $this->calls('HeadObject'));
+        $this->assertSame([$video->key, $posterKey], $heads);
+        $this->assertSame([], $this->calls('DeleteObject'), 'sampul ≤ 1 MB tidak dihapus');
+    }
+
+    public function test_complete_with_2mb_poster_sets_poster_key_null_and_video_is_ready(): void
+    {
+        $this->fakeS3();
+        $this->posterHeadBytes = 2 * 1024 * 1024;
+        $id = $this->startEdit(['poster_mime' => 'image/jpeg'])->assertCreated()->json('id');
+        $candidate = VendorVideo::findOrFail($id)->poster_key;
+
+        $done = $this->complete($id)->assertOk()->assertJsonPath('status', VendorVideo::READY);
+
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame(VendorVideo::READY, $video->status);
+        $this->assertNull($video->poster_key);
+        $this->assertNull($video->poster_mime);
+        $this->assertNull($video->posterUrl());
+        $this->assertNull($done->json('poster_url'));
+        $this->assertSame([$video->key, $candidate], array_map(fn ($c) => $c[1]['Key'], $this->calls('HeadObject')));
+        // Sampul > 1 MB dihapus dari bucket; video tetap selesai.
+        $deleted = array_map(fn ($c) => $c[1]['Key'], $this->calls('DeleteObject'));
+        $this->assertContains($candidate, $deleted);
+        $this->assertNotContains($video->key, $deleted);
+    }
+
+    public function test_complete_with_empty_poster_sets_poster_key_null_and_video_is_ready(): void
+    {
+        $this->fakeS3();
+        $this->posterHeadBytes = 0;
+        $id = $this->startEdit(['poster_mime' => 'image/webp'])->assertCreated()->json('id');
+
+        $this->complete($id)->assertOk()->assertJsonPath('status', VendorVideo::READY);
+
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame(VendorVideo::READY, $video->status);
+        $this->assertNull($video->poster_key);
+        $this->assertNull($video->poster_mime);
+    }
+
+    public function test_complete_with_missing_poster_sets_poster_key_null_and_video_is_ready(): void
+    {
+        $this->fakeS3();
+        $this->posterHeadBytes = null;   // HeadObject sampul → 404
+        $id = $this->startEdit(['poster_mime' => 'image/webp'])->assertCreated()->json('id');
+
+        $this->complete($id)->assertOk()->assertJsonPath('status', VendorVideo::READY);
+
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame(VendorVideo::READY, $video->status);
+        $this->assertNull($video->poster_key);
+        $this->assertNull($video->poster_mime);
+    }
+
+    public function test_complete_without_poster_mime_does_not_head_poster(): void
+    {
+        $this->fakeS3();
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $this->complete($id)->assertOk()->assertJsonPath('status', VendorVideo::READY);
+        $heads = array_map(fn ($c) => $c[1]['Key'], $this->calls('HeadObject'));
+        $this->assertCount(1, $heads, 'hanya HeadObject bagian video');
+        $this->assertNull(VendorVideo::findOrFail($id)->poster_key);
+    }
+
+    public function test_poster_is_served_with_its_stored_type(): void
+    {
+        $this->fakeS3();
+        // Baris dengan poster_mime image/jpeg: /poster menjawab image/jpeg (bukan selalu webp).
+        $token = (string) Str::uuid();
+        $this->posterHeadBytes = 50 * 1024;
+        $id = $this->startCreate($token, ['poster_mime' => 'image/jpeg'])->assertCreated()->json('id');
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => $token])->assertOk();
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame('image/jpeg', $video->poster_mime);
+        $this->createVendorViaForm($token);
+        $this->makeVendorPublic('pendopo-cipete');
+        Storage::disk('r2_private')->put($video->poster_key, 'JPEGBYTES');
+        config(['media.video.accel_fallback' => true]);
+        auth()->logout();
+        $this->flushHeaders();
+        $res = $this->get('/media/video/'.$video->id.'/poster')->assertOk();
+        $res->assertHeader('Content-Type', 'image/jpeg');
+        $this->assertSame('JPEGBYTES', $res->streamedContent());
+
+        // Baris lama tanpa poster_mime tetap WebP. Dilihat admin (vendor yang sama, lewat guard web).
+        Storage::disk('r2_private')->put('videos/tmp/legacy.webp', 'WEBPBYTES');
+        $legacy = VendorVideo::create(['vendor_id' => $video->vendor_id, 'status' => VendorVideo::READY, 'key' => 'videos/tmp/legacy.mp4', 'poster_key' => 'videos/tmp/legacy.webp', 'poster_mime' => null, 'sort' => 1]);
+        $this->actingAs($this->admin);
+        $res = $this->get('/media/video/'.$legacy->id.'/poster')->assertOk();
+        $res->assertHeader('Content-Type', 'image/webp');
+        $this->assertSame('WEBPBYTES', $res->streamedContent());
     }
 
     public function test_complete_requires_parts(): void

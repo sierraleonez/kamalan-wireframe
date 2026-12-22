@@ -10,11 +10,13 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * Endpoint unggahan video vendor V2 (admin). Semua rute di routes/web.php di bawah middleware
  * panel admin (auth → tamu 401, admin → is_admin true selain itu 403, CSRF):
- *   POST   /admin/videos/start                 mulai unggahan (vendor_id atau upload_token + mime + bytes)
+ *   POST   /admin/videos/start                 mulai unggahan (vendor_id atau upload_token + mime + bytes;
+ *                                              opsional duration, width, height, poster_mime → poster_url PUT)
  *   POST   /admin/videos/{video}/complete      CompleteMultipartUpload + HeadObject + job
  *   POST   /admin/videos/{video}/abort         AbortMultipartUpload + hapus baris
  *   POST   /admin/videos/{video}/attach        (halaman create) tandai selesai diunggah; ditautkan saat vendor dibuat
@@ -38,7 +40,10 @@ class VendorVideoController extends Controller
             'upload_token' => ['nullable', 'uuid', 'required_without:vendor_id'],
             'mime' => ['required', 'string', 'max:100'],
             'bytes' => ['required', 'integer', 'min:1'],
-            'duration_s' => ['nullable', 'integer', 'min:0'],
+            'duration' => ['nullable', 'numeric', 'min:0'],
+            'width' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'height' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'poster_mime' => ['nullable', 'string', Rule::in(array_keys(VendorVideoUploads::posterMimes()))],
         ];
         if ($request->filled('vendor_id')) {
             $rules['vendor_id'][] = 'exists:vendors,id';
@@ -52,6 +57,12 @@ class VendorVideoController extends Controller
             return response()->json(['message' => 'Isi salah satu: vendor_id atau upload_token.'], 422);
         }
 
+        // Nilai dari browser dibulatkan ke bawah (floor), sama seperti yang dilakukan validator.
+        $duration = isset($data['duration']) ? (int) floor((float) $data['duration']) : null;
+        if ($duration !== null && $duration > VendorVideoUploads::maxSeconds()) {
+            return response()->json(['message' => VendorVideoUploads::tooLongMessage()], 422);
+        }
+
         $key = 'video-start:'.$request->user()->id;
         if (RateLimiter::tooManyAttempts($key, self::START_LIMIT)) {
             return response()->json(['message' => 'Terlalu banyak unggahan dimulai. Coba lagi sebentar lagi.'], 429)
@@ -59,10 +70,17 @@ class VendorVideoController extends Controller
         }
         RateLimiter::hit($key, 60);
 
+        $meta = [
+            'duration_s' => $duration,
+            'width' => isset($data['width']) ? (int) $data['width'] : null,
+            'height' => isset($data['height']) ? (int) $data['height'] : null,
+            'poster_mime' => isset($data['poster_mime']) ? (string) $data['poster_mime'] : null,
+        ];
+
         try {
             $plan = $hasVendor
-                ? VendorVideoUploads::start(Vendor::findOrFail($data['vendor_id']), $data['mime'], (int) $data['bytes'], isset($data['duration_s']) ? (int) $data['duration_s'] : null)
-                : VendorVideoUploads::startForToken((string) $data['upload_token'], $data['mime'], (int) $data['bytes'], isset($data['duration_s']) ? (int) $data['duration_s'] : null);
+                ? VendorVideoUploads::start(Vendor::findOrFail($data['vendor_id']), $data['mime'], (int) $data['bytes'], $duration, $meta)
+                : VendorVideoUploads::startForToken((string) $data['upload_token'], $data['mime'], (int) $data['bytes'], $duration, $meta);
         } catch (VideoLimitException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -76,6 +94,7 @@ class VendorVideoController extends Controller
             'part_count' => $plan['part_count'],
             'parts' => $plan['parts'],
             'expires_at' => $plan['expires_at'],
+            'poster_url' => $plan['poster_url'],
         ], 201);
     }
 
@@ -208,6 +227,8 @@ class VendorVideoController extends Controller
             'caption' => $video->caption,
             'bytes' => $video->bytes,
             'duration_s' => $video->duration_s,
+            'width' => $video->width,
+            'height' => $video->height,
             'poster_url' => $video->posterUrl(),
             'sort' => $video->sort,
         ];

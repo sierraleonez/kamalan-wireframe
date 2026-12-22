@@ -6,7 +6,13 @@ DB="${DB_DATABASE:-/app/storage/framework/testing/vendor-video.sqlite}"
 mkdir -p "$(dirname "$DB")"
 rm -f "$DB"
 touch "$DB"
-apk add --no-cache nodejs >/dev/null
+apk add --no-cache nodejs ffmpeg >/dev/null
+command -v ffmpeg >/dev/null || { echo 'ffmpeg tidak terpasang'; exit 1; }
+# Sampel video yang benar-benar bisa diputar browser (WebM VP8+Opus, 2 dtk 640x360 25 fps).
+# Chromium/WebKit resmi Linux tidak punya dekoder H.264; WebM diputar di kedua mesin.
+mkdir -p /app/storage/framework/testing
+ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=640x360:rate=25:duration=2" -f lavfi -i "sine=frequency=440:duration=2" \
+  -c:v libvpx -b:v 300k -c:a libopus /app/storage/framework/testing/vendor-video-sample.webm
 php artisan filament:assets >/dev/null 2>&1 || true
 php artisan migrate --force -q
 php artisan db:seed --force -q

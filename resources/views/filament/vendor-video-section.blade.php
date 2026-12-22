@@ -51,9 +51,9 @@
     <div class="kv-busy" x-show="busy" x-text="busyMessage" data-testid="video-busy" data-busy-label="Tunggu unggahan video selesai" x-cloak></div>
 
     <div class="kv-drop">
-        <div><strong>Tambah video</strong> — MP4, MOV, atau WebM; maks. {{ \App\Support\VendorVideoUploads::mbLabel($cfg['maxBytes']) }} per file, {{ $cfg['maxPerVendor'] }} video per vendor.</div>
+        <div><strong>Tambah video</strong> — MP4 atau WebM; maks. {{ $cfg['maxPerVendor'] }} video per vendor, {{ \App\Support\VendorVideoUploads::mbLabel($cfg['maxBytes']) }} per file, durasi maks. {{ $cfg['maxSeconds'] }} detik.</div>
         <input type="file" accept="{{ implode(',', $cfg['accept']) }}" multiple data-testid="video-input" x-on:change="pick($event)">
-        <div class="kv-meta">Unggahan langsung ke penyimpanan privat. Setelah selesai, video diproses di latar belakang; kamu tetap bisa menyimpan vendor saat video sedang diproses.</div>
+        <div class="kv-meta">Unggahan langsung ke penyimpanan privat. Video diperiksa dan sampulnya dibuat di browser sebelum diunggah.</div>
     </div>
 
     <div class="kv-err" x-show="error" x-text="error" data-testid="video-error" x-cloak></div>
@@ -85,7 +85,6 @@
             <div class="kv-thumb">
                 <template x-if="v.status === 'ready' && v.poster_url"><img x-bind:src="v.poster_url" alt=""></template>
                 <template x-if="v.status === 'ready' && !v.poster_url"><span data-testid="video-poster-placeholder">▶ Sampul</span></template>
-                <template x-if="v.status === 'processing'"><span>Memproses…</span></template>
                 <template x-if="v.status === 'failed'"><span>Gagal</span></template>
             </div>
             <div>

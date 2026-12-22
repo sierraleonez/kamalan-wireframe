@@ -55,12 +55,109 @@
         return data;
     }
 
+    // Pesan galat pemeriksaan browser (sama dengan yang diminta produk).
+    const UNPLAYABLE = (name) => 'Video "' + name + '" tidak bisa diputar di browser. Ekspor ulang sebagai MP4 (H.264).';
+    const TOO_LONG = (name, maxSeconds) => '"' + name + '" lebih dari ' + Math.round(maxSeconds / 60) + ' menit.';
+
+    // PUT satu blob kecil (sampul) ke tautan PUT bertanda tangan; cukup 2xx, tanpa ETag (bukan UploadPart).
+    async function putBlob(url, blob) {
+        await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('PUT', url, true);
+            xhr.onload = () => {
+                if (xhr.status >= 200 && xhr.status < 300) resolve();
+                else reject(new Error('Sampul gagal diunggah (HTTP ' + xhr.status + ').'));
+            };
+            xhr.onerror = () => reject(new Error('Jaringan terputus saat mengunggah sampul.'));
+            xhr.send(blob);
+        });
+    }
+
+    // Periksa video di browser lewat <video preload="metadata"> tersembunyi: harus loadedmetadata dalam 10 dtk,
+    // tanpa error, videoWidth > 0. Mengembalikan { duration, width, height } (elemen + URL objek dipakai ulang
+    // untuk membuat sampul).
+    function probeVideo(file, maxSeconds) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file);
+            const video = document.createElement('video');
+            video.preload = 'metadata';
+            video.muted = true;
+            video.playsInline = true;
+            // Tersembunyi di luar layar tapi tetap dirender (display:none membuat sebagian browser tidak
+            // menggambar bingkai ke canvas).
+            video.style.position = 'fixed';
+            video.style.left = '-9999px';
+            video.style.top = '0';
+            video.style.width = '1px';
+            video.style.height = '1px';
+            video.style.opacity = '0';
+            video.style.pointerEvents = 'none';
+            let done = false;
+            const cleanup = () => {
+                done = true;
+                clearTimeout(timer);
+                video.removeEventListener('loadedmetadata', onMeta);
+                video.removeEventListener('error', onError);
+                video.removeAttribute('src');
+                video.load();
+                if (video.parentNode) video.parentNode.removeChild(video);
+            };
+            const fail = (message) => { cleanup(); URL.revokeObjectURL(url); reject(new Error(message)); };
+            const onError = () => fail(UNPLAYABLE(file.name));
+            const onMeta = () => {
+                if (done) return;
+                const duration = Number.isFinite(video.duration) ? video.duration : 0;
+                const width = video.videoWidth || 0;
+                const height = video.videoHeight || 0;
+                if (width === 0 || height === 0) { fail(UNPLAYABLE(file.name)); return; }
+                if (duration > maxSeconds) { fail(TOO_LONG(file.name, maxSeconds)); return; }
+                cleanup();
+                resolve({ url, video, duration, width, height });
+            };
+            let timer = null;
+            video.addEventListener('loadedmetadata', onMeta);
+            video.addEventListener('error', onError);
+            video.src = url;
+            document.body.appendChild(video);
+            timer = setTimeout(() => fail(UNPLAYABLE(file.name)), 10000);   // 10 dtk: metadata tidak pernah datang
+        });
+    }
+
+    // Sampul dibuat di browser: seek ke min(1, durasi/2), gambar ke canvas maks. lebar 1280 (rasio tetap),
+    // toBlob image/webp kualitas 0.8; bila hasilnya bukan webp (browser tanpa encoder WebP) pakai JPEG.
+    async function makePoster(probe) {
+        const { video, duration, width, height } = probe;
+        if (document.readyState !== 'complete') {
+            await new Promise((r) => window.addEventListener('load', r, { once: true }));
+        }
+        const seekTo = Math.max(0, Math.min(1, duration / 2));
+        await new Promise((resolve) => {
+            if (Math.abs((video.currentTime || 0) - seekTo) < 0.01 && video.readyState >= 2) { resolve(); return; }
+            const ok = () => { video.removeEventListener('seeked', ok); video.removeEventListener('error', ok); resolve(); };
+            video.addEventListener('seeked', ok, { once: true });
+            video.addEventListener('error', ok, { once: true });
+            try { video.currentTime = seekTo; } catch (e) { resolve(); }
+            setTimeout(ok, 5000);   // jangan menggantung bila seek tidak pernah selesai
+        });
+        const scale = Math.min(1, 1280 / width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        const blobOf = (mime) => new Promise((resolve) => {
+            try { canvas.toBlob((b) => resolve(b), mime, 0.8); } catch (e) { resolve(null); }
+        });
+        let blob = await blobOf('image/webp');
+        if (!blob || blob.type !== 'image/webp') blob = await blobOf('image/jpeg');
+        return blob && (blob.type === 'image/webp' || blob.type === 'image/jpeg') ? blob : null;
+    }
+
     const component = (cfg) => ({
         mode: cfg.mode,               // 'create' | 'edit'
         vendorId: cfg.vendorId || null,
         uploadToken: cfg.uploadToken || '',
-        accept: cfg.accept || ['video/mp4', 'video/quicktime', 'video/webm'],
-        maxBytes: cfg.maxBytes || 500 * 1024 * 1024,
+        accept: cfg.accept || ['video/mp4', 'video/webm'],
+        maxBytes: cfg.maxBytes || 150 * 1024 * 1024,
         maxPerVendor: cfg.maxPerVendor || 3,
         maxSeconds: cfg.maxSeconds || 180,
         partSize: cfg.partSize || 16 * 1024 * 1024,
@@ -108,7 +205,7 @@
         get busy() { return this.uploadingCount > 0; },
         get busyLabel() { return 'Tunggu unggahan video selesai'; },
         get busyMessage() { return 'Tunggu unggahan video selesai (' + this.maxPct + '%)'; },
-        get anyProcessing() { return this.existing.some((v) => v.status === 'processing') || this.uploads.some((u) => u.status === 'processing'); },
+        get anyProcessing() { return this.existing.some((v) => v.status === 'processing'); },
 
         // Tanda tangani tombol Simpan/Create Filament: selama ada unggahan berjalan, simpan diblokir.
         // Tombol form Filament ada di dalam <form> yang sama (x-data="filamentFormButton"); kita set
@@ -139,7 +236,7 @@
         },
         unbusy() { this.syncBusy(); },
 
-        // Poll berkala (setara wire:poll) selama masih ada video yang diproses: perbarui status dari server.
+        // Poll berkala (setara wire:poll) selama masih ada video yang diproses server (konversi aktif): perbarui status.
         schedulePoll() {
             if (this.poller) clearInterval(this.poller);
             this.poller = setInterval(() => { if (this.anyProcessing) this.poll(); }, 3000);
@@ -163,23 +260,48 @@
             const files = [...e.target.files];
             e.target.value = '';
             for (const file of files) {
-                if (!this.accept.includes(file.type)) { this.error = 'Format "' + file.name + '" tidak didukung. Pakai MP4, MOV, atau WebM.'; continue; }
+                if (!this.accept.includes(file.type)) { this.error = 'Format "' + file.name + '" tidak didukung. Pakai MP4 atau WebM.'; continue; }
                 if (file.size > this.maxBytes) { this.error = '"' + file.name + '" lebih dari ' + fmtMb(this.maxBytes) + '.'; continue; }
                 if (this.activeCount >= this.maxPerVendor) { this.error = 'Maksimal ' + this.maxPerVendor + ' video per vendor.'; break; }
-                this.startUpload(file);
+                // Pemeriksaan di browser dulu (bisa diputar? durasi ≤ batas?) sebelum /start: berkas yang
+                // tidak lolos tidak pernah memulai unggahan.
+                let probe, poster = null;
+                try {
+                    probe = await probeVideo(file, this.maxSeconds);
+                } catch (err) {
+                    this.error = err.message || UNPLAYABLE(file.name);
+                    continue;
+                }
+                try {
+                    poster = await makePoster(probe);
+                } catch (err) {
+                    poster = null;   // sampul opsional: video tetap boleh diunggah
+                } finally {
+                    URL.revokeObjectURL(probe.url);
+                }
+                this.startUpload(file, { duration: probe.duration, width: probe.width, height: probe.height, poster });
             }
         },
 
-        async startUpload(file) {
+        async startUpload(file, meta = {}) {
             const pre = { name: file.name, pct: 0, status: 'uploading', localId: Math.random().toString(36).slice(2), controller: null, error: '' };
             this.uploads.push(pre);
             this.syncBusy();
             const item = this.uploads[this.uploads.length - 1];
             try {
+                const poster = meta.poster || null;
                 const payload = { mime: file.type, bytes: file.size };
+                if (meta.duration != null) payload.duration = Math.round(meta.duration * 1000) / 1000;
+                if (meta.width) payload.width = meta.width;
+                if (meta.height) payload.height = meta.height;
+                if (poster) payload.poster_mime = poster.type;
                 if (this.mode === 'edit') payload.vendor_id = this.vendorId; else payload.upload_token = this.uploadToken;
                 const plan = await json('/admin/videos/start', 'POST', payload);
                 item.id = plan.id;   // agar Batalkan bisa memanggil /abort selama bagian masih diunggah
+                // Sampul (opsional) di-PUT lebih dulu ke tautan PUT bertanda tangan; gagal → tanpa sampul.
+                if (poster && plan.poster_url) {
+                    try { await putBlob(plan.poster_url, poster); } catch (e) { /* sampul opsional */ }
+                }
                 const partSize = plan.part_size;
                 const parts = [];
                 let sentBefore = 0;
@@ -197,7 +319,7 @@
                 const doneUrl = '/admin/videos/' + plan.id + (this.mode === 'edit' ? '/complete' : '/attach');
                 const headers = this.mode === 'edit' ? {} : { 'X-Upload-Token': this.uploadToken };
                 const row = await json(doneUrl, 'POST', { parts }, headers);
-                // Selesai diunggah: baris resmi dari server masuk daftar (processing), item unggahan dibuang.
+                // Selesai diunggah: baris resmi dari server masuk daftar, item unggahan dibuang.
                 item.pct = 100;
                 this.uploads = this.uploads.filter((u) => u !== item);
                 if (!this.existing.some((v) => v.id === row.id)) this.existing.push(row);
@@ -240,8 +362,9 @@
                 row.caption = res.caption;
             } catch (e) { this.error = e.message; }
         },
-        statusText(v) { return v.status_label || ({ uploading: 'Mengunggah', processing: 'Memproses', ready: 'Siap', failed: 'Gagal' }[v.status] || v.status); },
-        statusClass(v) { return { uploading: 'vst-up', processing: 'vst-proc', ready: 'vst-ready', failed: 'vst-failed' }[v.status] || ''; },
+        // Tanpa konversi server-side: baris unggahan hanya Mengunggah / Siap / Gagal (tanpa "Memproses").
+        statusText(v) { return v.status_label || ({ uploading: 'Mengunggah', ready: 'Siap', failed: 'Gagal' }[v.status] || v.status); },
+        statusClass(v) { return { uploading: 'vst-up', ready: 'vst-ready', failed: 'vst-failed' }[v.status] || ''; },
     });
 
     // Didaftarkan lewat Alpine.data saat alpine:init, seperti komponen bawaan Filament.
