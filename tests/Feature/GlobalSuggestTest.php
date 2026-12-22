@@ -165,7 +165,7 @@ class GlobalSuggestTest extends TestCase
         // "dokumentasi" tidak ada di Social Gathering, tapi ada di Wedding (30).
         $d = GlobalSearch::search('dokumentasi', 'social-gathering');
         $this->assertSame([], $d['groups']);
-        $this->assertSame(['type' => 'wedding', 'name' => 'Wedding', 'count' => 30, 'href' => '/?type=wedding'], $d['elsewhere']);
+        $this->assertSame(['type' => 'wedding', 'name' => 'Wedding', 'count' => 30, 'href' => '/cari?q='.'dokumentasi'.'&type=wedding'], $d['elsewhere']);
         $this->assertStringContainsString('"elsewhere":{"type":"wedding","name":"Wedding","count":30', $this->get('/cari?'.http_build_query(['q' => 'dokumentasi', 'type' => 'social-gathering']), ['Accept' => 'application/json'])->getContent());
         // Chip Semua & kueri tanpa hasil: null.
         $this->assertNull(GlobalSearch::search('zzzzqqqq')['elsewhere']);

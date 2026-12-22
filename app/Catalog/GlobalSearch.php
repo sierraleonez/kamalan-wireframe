@@ -252,7 +252,7 @@ final class GlobalSearch
     /**
      * "Ada N hasil di {Type} →": jenis acara dengan hasil terbanyak yang BUKAN chip aktif (atau
      * jenis acara pertama yang punya hasil saat chip "Semua"). null kalau tidak ada jenis acara
-     * lain yang punya hasil. href = /?type={slug}: panel header membuka chip itu; halaman /cari
+     * lain yang punya hasil. href = /cari?q=…&type={slug} (HTML untuk permintaan non-JSON); panel header memakai setType, halaman /cari
      * memakai /cari?q=…&type={slug}.
      */
     private static function elsewhere(string $q, ?string $picked): ?array
@@ -277,7 +277,7 @@ final class GlobalSearch
         if ($best === null) {
             return null;
         }
-        $best['href'] = '/?type='.$best['type'];
+        $best['href'] = '/cari?'.http_build_query(['q' => $q, 'type' => $best['type']]);
 
         return $best;
     }
