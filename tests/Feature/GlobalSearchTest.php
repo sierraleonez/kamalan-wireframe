@@ -235,21 +235,27 @@ class GlobalSearchTest extends TestCase
 
     public function test_see_all_targets_chosen_type_or_type_with_most_results(): void
     {
-        // Semua: jenis acara dengan hasil terbanyak = jumlah vendor terbanyak (dari counts blok).
+        // Semua (tanpa jenis acara): "Lihat semua" → halaman hasil semua jenis acara /cari?q=…
+        // (card #36), bukan daftar satu jenis acara; label menyebut total vendor lintas jenis acara.
         $d = $this->searchJson('ballroom');
         $counts = $d['groups'][0]['counts'];
         $max = max($counts);
         $this->assertSame($max, $d['best']['count']);
         $this->assertSame(array_search($max, $counts, true), $d['best']['type']);
         $this->assertSame('corporate', $d['best']['type']);
-        $this->assertSame('/'.$d['best']['type'].'/vendor?q=ballroom', $d['seeAll']['href']);
-        $this->assertSame(Catalog::type($d['best']['type'])['name'], $d['seeAll']['name']);
+        $this->assertNull($d['seeAll']['type']);
+        $this->assertNull($d['seeAll']['name']);
+        $this->assertSame('/cari?q=ballroom', $d['seeAll']['href']);
         $this->assertSame(array_sum($counts), $d['groups'][0]['total']);
+        $this->assertSame(array_sum($counts), $d['seeAll']['total']);
+        $this->assertSame(array_sum($counts), $d['seeAll']['count']);
+        $this->assertStringNotContainsString(Catalog::type($d['best']['type'])['name'], (string) $d['seeAll']['name']);
         $this->assertSame(['wedding', 'corporate', 'ulang-tahun', 'baby-kids', 'social-gathering', 'perayaan'], array_keys($counts));
 
-        // Jenis acara dipilih: lihat semua ke jenis acara itu.
+        // Jenis acara dipilih: lihat semua ke jenis acara itu (tidak berubah).
         $corp = $this->searchJson('ballroom', 'corporate');
         $this->assertSame('/corporate/vendor?q=ballroom', $corp['seeAll']['href']);
+        $this->assertSame('corporate', $corp['seeAll']['type']);
 
         // Tanpa hasil: tidak ada lihat semua.
         $none = $this->searchJson('zzzz-tidak-ada-vendor');
@@ -260,17 +266,44 @@ class GlobalSearchTest extends TestCase
         $this->assertNull($none['best']);
     }
 
+    public function test_see_all_href_for_all_types_and_for_one_type(): void
+    {
+        // Helper: Semua → /cari?q=…; satu jenis acara → /{type}/vendor?q=….
+        $this->assertSame('/cari?q=ballroom', GlobalSearch::allResultsHref('ballroom'));
+        $this->assertSame('/cari?q=jakarta+selatan', GlobalSearch::allResultsHref('jakarta selatan'));
+        $this->assertSame('/wedding/vendor?q=ballroom', GlobalSearch::seeAllHref('wedding', 'ballroom'));
+        $this->assertSame('/wedding/vendor?q=jakarta%20selatan', GlobalSearch::seeAllHref('wedding', 'jakarta selatan'));
+        $this->assertSame('/cari?q=ballroom', GlobalSearch::search('ballroom', null)['seeAll']['href']);
+        $this->assertSame('/wedding/vendor?q=ballroom', GlobalSearch::search('ballroom', 'wedding')['seeAll']['href']);
+    }
+
     public function test_see_all_target_is_a_working_listing_page_with_q(): void
     {
+        // Semua: halaman /cari memuat semua jenis acara (HTML, bukan JSON panel).
         $d = $this->searchJson('ballroom');
         $path = $d['seeAll']['href'];
-        $this->get($path)->assertOk()->assertSee('Hasil untuk', false);
+        $this->assertSame('/cari?q=ballroom', $path);
+        $html = $this->get($path)->assertOk();
+        $this->assertStringStartsWith('text/html', (string) $html->headers->get('content-type'));
+        $content = $html->getContent();
+        $this->assertStringContainsString('Hasil untuk', $content);
+        $this->assertStringContainsString('Di semua jenis acara: '.array_sum($d['groups'][0]['counts']).' vendor cocok.', $content);
+        $this->assertStringContainsString('Lihat semua hasil ('.array_sum($d['groups'][0]['counts']).')', $content);
+        $this->assertStringContainsString('href="/cari?q=ballroom"', $content);
         parse_str(parse_url($path, PHP_URL_QUERY), $qs);
         $this->assertSame('ballroom', $qs['q']);
-        [$type] = explode('/', trim($path, '/'));
-        $p = Pages::listing($type, null, null, $qs, 1000);
+        $this->assertArrayNotHasKey('type', $qs);
+        // Jenis acara dipilih: halaman daftar jenis acara itu /{type}/vendor?q=… (tidak berubah).
+        $corp = $this->searchJson('ballroom', 'corporate');
+        $listPath = $corp['seeAll']['href'];
+        $this->assertSame('/corporate/vendor?q=ballroom', $listPath);
+        $this->get($listPath)->assertOk()->assertSee('Hasil untuk', false);
+        parse_str(parse_url($listPath, PHP_URL_QUERY), $lqs);
+        $this->assertSame('ballroom', $lqs['q']);
+        [$type] = explode('/', trim($listPath, '/'));
+        $p = Pages::listing($type, null, null, $lqs, 1000);
         $this->assertGreaterThan(0, $p['total']);
-        $this->assertSame($d['best']['count'], $p['total']);
+        $this->assertSame($corp['best']['count'], $p['total']);
     }
 
     public function test_matching_is_the_same_as_the_list_search(): void
@@ -478,7 +511,8 @@ class GlobalSearchTest extends TestCase
         $admin = User::factory()->create();
         $admin->forceFill(['is_admin' => true])->save();
         $this->actingAs($admin);
-        $this->getJson('/cari?q=ballroom')->assertOk()->assertJsonPath('seeAll.type', 'corporate')
+        $this->getJson('/cari?q=ballroom')->assertOk()->assertJsonPath('seeAll.href', '/cari?q=ballroom')
+            ->assertJsonPath('seeAll.type', null)
             ->assertJsonCount(5, 'vendors');
         $this->getJson('/cari?q=ballroom&segera-hadir=1')->assertNotFound();
         // Halaman biasa untuk admin memuat panel cari (bukan layar Segera hadir; pita pengingat admin saja).
@@ -500,10 +534,10 @@ class GlobalSearchTest extends TestCase
             // .nav-right) — markup halaman itu sendiri tidak berubah.
             $html = $this->get($path)->assertOk()->getContent();
             $tpl = $this->headerTemplate($html, $path);
-            // Pemicu HP (ikon kaca pembesar), aria, form GET biasa (tanpa JS) ke /{type-default}/vendor?q=.
+            // Pemicu HP (ikon kaca pembesar), aria, form GET biasa (tanpa JS) ke /cari?q= (Semua).
             $this->assertStringContainsString('data-gs-open', $tpl, $path);
             $this->assertStringContainsString('openPhone($event)', $tpl, $path);
-            $this->assertStringContainsString('<form class="nsearch-form" data-gs-form method="GET" action="/wedding/vendor" role="search"', $tpl, $path);
+            $this->assertStringContainsString('<form class="nsearch-form" data-gs-form method="GET" action="/cari" role="search"', $tpl, $path);
             $this->assertStringContainsString('name="q"', $tpl, $path);
             $this->assertStringContainsString('data-gs-input', $tpl, $path);
             $this->assertStringContainsString('role="combobox"', $tpl, $path);

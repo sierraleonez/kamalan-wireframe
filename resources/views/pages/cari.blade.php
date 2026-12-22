@@ -56,7 +56,7 @@
       </div>
       <div class="cari-more">
         @if ($p['seeAll'] && $p['seeAll']['href'])
-        <a class="gs-all cari-all" href="{{ $p['seeAll']['href'] }}"><span class="gs-t">Lihat semua hasil "{{ $p['q'] }}"</span><span class="gs-arrow" aria-hidden="true">→</span></a>
+        <a class="gs-all cari-all" href="{{ $p['seeAll']['href'] }}"><span class="gs-t">{{ $p['seeAll']['type'] === null ? 'Lihat semua hasil ('.$p['seeAll']['total'].')' : 'Lihat semua hasil "'.$p['q'].'"' }}</span><span class="gs-arrow" aria-hidden="true">→</span></a>
         @endif
       </div>
     @else

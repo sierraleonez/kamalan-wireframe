@@ -223,7 +223,10 @@ class GlobalSuggestTest extends TestCase
         $html = $this->get('/cari?q=ballroom')->assertOk()->getContent();
         $this->assertStringContainsString('data-cari-results', $html);
         $this->assertStringContainsString('Venue di Corporate', $html);
-        $this->assertStringContainsString('Lihat semua hasil "ballroom"', $html);
+        // Semua jenis acara: "Lihat semua" menuju halaman /cari?q=… dengan label total tanpa jenis acara (card #36).
+        $total = array_sum(GlobalSearch::search('ballroom')['groups'][0]['counts']);
+        $this->assertStringContainsString('Lihat semua hasil ('.$total.')', $html);
+        $this->assertStringContainsString('href="/cari?q=ballroom"', $html);
         $this->assertStringNotContainsString('data-cari-empty', $html);
         $this->assertStringNotContainsString('data-cari-suggest-toggle', $html);
         // Kueri dengan hasil tidak pernah diberi saran (walau salah satu katanya "mirip" kata kamus).
