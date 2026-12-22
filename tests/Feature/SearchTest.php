@@ -339,13 +339,24 @@ class SearchTest extends TestCase
         $p = Pages::listing('wedding', 'venue', null, ['q' => 'zzznotfound', 'tipe' => 'outdoor']);
         $this->assertTrue($p['zero']);
         $this->assertSame(0, $p['total']);
-        // Pelonggaran: hapus filter mempertahankan q; hapus pencarian membawa hasil dengan filter tetap.
-        // Hapus pencarian membawa hasil dengan filter tetap.
-        $clearSearch = collect($p['relaxations'])->first(fn ($r) => str_contains($r['strong'], 'pencarian'));
-        $this->assertNotNull($clearSearch);
-        $this->assertStringNotContainsString('zzznotfound', $clearSearch['href']);
-        $this->assertStringContainsString('tipe=outdoor', $clearSearch['href']);
-        $this->assertGreaterThan(0, $clearSearch['n']);
+        // Keadaan kosong pencarian (card P3c-2): jalan keluar sendiri menggantikan pelonggaran
+        // lama yang memuat "Hapus pencarian" — jalan keluar 3 = hapus pencarian, filter tetap.
+        $this->assertSame([], $p['relaxations']);
+        $noQuery = collect($p['emptySearch']['ways'])->firstWhere('key', 'no-query');
+        $this->assertNotNull($noQuery);
+        $this->assertStringNotContainsString('zzznotfound', $noQuery['href']);
+        $this->assertStringContainsString('tipe=outdoor', $noQuery['href']);
+        $this->assertGreaterThan(0, $noQuery['n']);
+        $this->assertSame(Pages::countFor('wedding', 'venue', null, ['tipe' => 'outdoor']), $noQuery['n']);
+        $this->assertSame('Hapus pencarian, tetap pakai filter', $noQuery['label']);
+        // Filter saja (tanpa q) tetap memakai pelonggaran lama yang memuat "Hapus …".
+        $f = Pages::listing('wedding', 'venue', null, ['area' => 'depok', 'kapasitas' => 'lt150', 'tipe' => 'outdoor']);
+        $this->assertTrue($f['zero']);
+        $this->assertNull($f['emptySearch']);
+        $this->assertNotEmpty($f['relaxations']);
+        foreach ($f['relaxations'] as $r) {
+            $this->assertStringNotContainsString('pencarian', $r['strong']);
+        }
 
         // "Bisa juga dengan": 4 pelonggaran teratas; hapus filter Outdoor mempertahankan q dan
         // jumlahnya mengikuti pencarian (hanya venue outdoor yang cocok dengan zzznotfound = 0,
@@ -366,12 +377,16 @@ class SearchTest extends TestCase
             ->assertSet('tipe', 'outdoor')
             ->assertSee('<b>'.Pages::countFor('wedding', 'venue', null, ['tipe' => 'outdoor']).'</b> venue', false);
 
+        // Keadaan kosong pencarian (card P3c-2): judul menyebut q, tombol ✕ (clearSearch) tetap ada
+        // di kotak cari, dan jalan keluar 3 tidak memuat q.
         $this->get('/wedding/venue?q=zzznotfound&tipe=outdoor')->assertOk()
             ->assertSee('Belum ada hasil')
-            ->assertSee('pencarian “zzznotfound”', false)
-            ->assertSee('clearSearch', false);
+            ->assertSee('Belum ada venue pernikahan untuk <b>“zzznotfound”</b>', false)
+            ->assertSee('clearSearch', false)
+            ->assertSee('Hapus pencarian, tetap pakai filter', false);
         $this->get('/wedding/venue?q=zzznotfound')->assertOk()
-            ->assertSee('Hapus <b>pencarian “zzznotfound”</b>', false);
+            ->assertSee('Belum ada venue pernikahan untuk <b>“zzznotfound”</b>', false)
+            ->assertSee('data-empty-search', false);
     }
 
     public function test_load_more_keeps_query_and_shown_count_follows_search_results(): void

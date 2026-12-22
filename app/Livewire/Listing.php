@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Catalog\Catalog;
+use App\Catalog\EmptyState;
 use App\Catalog\Filters;
 use App\Catalog\Pages;
 use App\Catalog\Present;
@@ -790,6 +791,37 @@ class Listing extends Component
         $this->redirect($url, navigate: true);
     }
 
+    /**
+     * Keadaan kosong pencarian (card P3c-2) untuk keadaan Livewire sekarang, dihitung SEKALI
+     * per render dari state komponen (q, filter, area, chip kategori sheet). Null bila tidak
+     * mencari (q kosong tanpa kata) atau masih ada hasil. Hitungan jalan keluar & chip lewat
+     * EmptyState (Pages::countFor / Search::filter) — tidak ada kueri per vendor.
+     */
+    private function emptyState(array $p, ?string $cat): ?array
+    {
+        if (Pages::searchQuery(['q' => $this->q]) === '' || $p['total'] > 0) {
+            return null;
+        }
+        $areas = $this->areas();
+        $defs = Filters::defs($this->type, $cat);
+        // Filter yang dikenal kategori ini saja (normalize), area terpisah, lalu q paling akhir:
+        // bentuk yang sama dengan 'query' dari Pages::listing. Urutan tidak ikut (tidak mengubah hitungan).
+        $q = array_diff_key(Filters::normalize($defs, $this->urlQuery()), ['area' => 1]);
+        unset($q['urut']);
+        if ($areas !== []) {
+            $q['area'] = implode(',', $areas);
+        }
+        $q['q'] = Pages::searchQuery(['q' => $this->q]);
+        $prefill = Pages::prefill($this->type, $cat, $areas ?: null, $defs, $q);
+
+        // Kategori yang dipilih di halaman semua vendor = viewCat() (sama dengan yang dipakai
+        // Pages::listing untuk 'cat': ?kategori= atau chip sheet); di halaman kategori = $cat.
+        return EmptyState::forListing(
+            $this->type, $cat, $this->isAll(), $areas, $defs, $q, $prefill, (string) $p['catNoun'],
+            $this->asQuery, $p['relaxations'] ?? [], $this->viewCat(),
+        );
+    }
+
     public function render()
     {
         $cat = $this->viewCat();
@@ -799,11 +831,14 @@ class Listing extends Component
         // (tanpa lompatan); area dari path dipasang sendiri oleh mount() ke $raw['area'].
         // Halaman = nomor halaman tampil dengan batch klien (halaman N = N × batch kartu);
         // halaman pendarat area tetap tanpa kanonis ber-halaman (Pages::listing).
-        $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '', page: $this->page, batch: $this->batch);
+        // Keadaan kosong pencarian (card P3c-2) dihitung SEKALI per render di sini (dari state
+        // komponen) — Pages::listing tidak menghitungnya lagi ($emptySearch: false).
+        $p = Pages::listing($this->type, $this->isAll() ? null : $this->cat, $this->area, $raw, $this->shown, $picked, asQuery: $this->asQuery, sheetPicked: $this->sheet ? $this->sheetPicked : '', page: $this->page, batch: $this->batch, emptySearch: false);
         if ($this->q !== '' && ($p['total'] ?? 0) === 0) {
             // SearchMissLog::record membersihkan filters (hanya kunci & id opsi yang dikenal).
             \App\Search\SearchMissLog::record($this->q, $this->type.'/'.($this->isAll() ? 'vendor' : $this->cat), array_diff_key($raw, ['q' => 1]));
         }
+        if ($p['zero'] && ($es = $this->emptyState($p, $cat)) !== null) { $p['emptySearch'] = $es; $p['prefill'] = $es['prefill']; }
         $sheetCount = null;
         $draftQuery = null;
         if ($this->sheet) {

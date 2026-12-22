@@ -425,7 +425,12 @@ async function main() {
                 if (await apply.count()) await apply.click();
                 await page.waitForSelector('.sheet-wrap .sheet', { state: 'hidden', timeout: 4000 }).catch(() => {});
             }
-            await page.waitForTimeout(1500);
+            // tunggu morph Livewire selesai (kondisi nyata, bukan tidur buta): kartu terlihat ≤ satu batch dan gulir sudah di awal daftar
+            await page.waitForFunction((b) => {
+                const n = [...document.querySelectorAll('.lresults .row > .card')].filter((c) => !c.hidden).length;
+                const top = document.querySelector('.lresults').getBoundingClientRect().top + window.scrollY;
+                return n >= 1 && n <= b && window.scrollY <= top + 4;
+            }, batch, { timeout: 8000 }).catch(() => {});
             const post = await feed(page);
             ok(post.visible <= batch && post.visible >= 1, `filter berubah → batch pertama (${post.visible} kartu ≤ ${batch})`);
             // gulir instan ke awal daftar: scrollY relatif = top dokumen awal daftar (bila daftar

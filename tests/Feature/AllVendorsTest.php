@@ -288,6 +288,79 @@ class AllVendorsTest extends TestCase
         $this->assertSame('/wedding/vendor', Pages::listing('wedding', null, null, ['kategori' => 'venue'])['catOptions'][0]['href']);
     }
 
+    public function test_category_specific_filters_apply_on_all_vendors_with_a_picked_category(): void
+    {
+        // Regresi: di /{type}/vendor?kategori=X filter khas kategori X tidak boleh diabaikan.
+        // Total = total halaman kategorinya /{type}/{cat} dengan filter yang sama.
+        $cat = count(Catalog::vendorsOf('wedding', 'catering'));
+        $halal = Pages::listing('wedding', 'catering', null, ['halal' => '1']);
+        $this->assertSame(39, $cat);
+        $this->assertSame(31, $halal['total']);
+        $p = Pages::listing('wedding', null, null, ['kategori' => 'catering', 'halal' => '1']);
+        $this->assertSame($halal['total'], $p['total']);
+        $this->assertSame($halal['total'], count($this->slugs('wedding', null, null, ['kategori' => 'catering', 'halal' => '1'])));
+        $this->assertSame(['halal' => '1'], $p['query']);
+        $this->assertSame(['Halal bersertifikat'], array_column($p['chips'], 'label'));
+        $this->get('/wedding/vendor?kategori=catering&halal=1')->assertOk()->assertSee('<b>31</b> catering', false);
+        $this->get('/wedding/catering?halal=1')->assertOk()->assertSee('<b>31</b> catering', false);
+
+        // Area + filter kategori: sama dengan halaman pendarat area /wedding/venue/depok?tipe=outdoor.
+        $landing = Pages::listing('wedding', 'venue', 'depok', ['tipe' => 'outdoor']);
+        $vp = Pages::listing('wedding', null, null, ['kategori' => 'venue', 'area' => 'depok', 'tipe' => 'outdoor']);
+        $this->assertSame($landing['total'], $vp['total']);
+        $this->assertSame(array_column($landing['results'], 'href'), array_column($vp['results'], 'href'));
+        $this->assertSame(['tipe' => 'outdoor'], array_intersect_key($vp['query'], ['tipe' => 1]));
+        $this->get('/wedding/vendor?kategori=venue&area=depok&tipe=outdoor')->assertOk()->assertSee('<b>'.$landing['total'].'</b> venue', false);
+        $this->get('/wedding/venue/depok?tipe=outdoor')->assertOk()->assertSee('<b>'.$landing['total'].'</b> venue', false);
+
+        // Pindah kategori (catering → venue) membuang filter khas kategori lama (halal).
+        $p2 = Pages::listing('wedding', null, null, ['kategori' => 'venue', 'area' => 'jakarta-selatan', 'halal' => '1']);
+        $this->assertArrayNotHasKey('halal', $p2['query']);
+        $this->assertSame(count(Catalog::vendorsOf('wedding', 'venue', 'jakarta-selatan')), $p2['total']);
+        // Pilihan kategori & tautan area di halaman catering+halal tidak membawa halal ke kategori lain.
+        $cp = Pages::listing('wedding', null, null, ['kategori' => 'catering', 'halal' => '1']);
+        foreach ($cp['catOptions'] as $o) {
+            if ($o['value'] === '') {
+                $this->assertSame('/wedding/vendor', $o['href']);
+                $this->assertSame(239, $o['count']);
+            } elseif ($o['value'] === 'catering') {
+                $this->assertNull($o['href']);
+                // Jumlah Catering di pilihan kategori = semua catering (39), bukan hasil berfilter.
+                $this->assertSame(39, $o['count']);
+            } else {
+                $this->assertStringNotContainsString('halal', (string) $o['href']);
+                $this->assertSame(count(Catalog::vendorsOf('wedding', $o['value'])), $o['count'], $o['value']);
+            }
+        }
+    }
+
+    public function test_livewire_sheet_band_applies_category_filter_on_all_vendors_with_picked_category(): void
+    {
+        // cat='' (halaman semua vendor) + ?kategori=catering: sheetBand('halal','1') mengganti
+        // total ke jumlah halal (31), bukan tetap 39 (semua catering).
+        $cat = count(Catalog::vendorsOf('wedding', 'catering'));
+        $halal = Pages::listing('wedding', 'catering', null, ['halal' => '1'])['total'];
+        $this->assertSame(39, $cat);
+        $this->assertSame(31, $halal);
+        $lw = Livewire::withQueryParams(['kategori' => 'catering'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
+            ->assertSet('kategori', 'catering')
+            ->assertSee('<b>'.$cat.'</b> catering', false)
+            ->assertSee('Halal bersertifikat')
+            ->call('sheetBand', 'halal', '1')
+            ->assertSet('halal', '1')
+            ->assertRedirect('/wedding/vendor?kategori=catering&halal=1');
+        // Render ulang setelah halal terset (sebelum navigasi): total = jumlah halal, bukan semua catering.
+        $lw->call('$refresh')->assertSee('<b>'.$halal.'</b> catering', false)->assertDontSee('<b>'.$cat.'</b> catering', false);
+        // Komponen dengan halal=1 sejak awal: daftar halal.
+        Livewire::withQueryParams(['kategori' => 'catering', 'halal' => '1'])
+            ->test(Listing::class, ['type' => 'wedding', 'cat' => ''])
+            ->assertSet('halal', '1')
+            ->assertSee('<b>'.$halal.'</b> catering', false)
+            ->call('sheetBand', 'halal', '1')
+            ->assertRedirect('/wedding/vendor?kategori=catering');
+    }
+
     public function test_thin_and_zero_states_are_reused_on_semua(): void
     {
         // Terverifikasi + area kecil tanpa vendor terverifikasi bisa 0: pakai area yang tidak punya vendor.

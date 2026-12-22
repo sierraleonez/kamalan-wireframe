@@ -308,6 +308,26 @@ final class Pages
     }
 
     /**
+     * Jumlah daftar /{type}/vendor tanpa filter (semua area, tanpa q) — sama dengan
+     * count(Pages::listing($type, null, null, $pick === null ? [] : ['kategori' => $pick],
+     * PHP_INT_MAX, emptySearch: false)['results']): tanpa kategori = semua kategori digabung
+     * (= satu Pages::countFor($type, null, null, [])); $pick = kategori terpilih = jumlah daftar
+     * kategori itu (= Pages::countFor($type, $pick, null, [])). Kategori yang tidak dilayani
+     * jenis acara ini diabaikan (seperti Pages::listing: $pick tak sah = null → semua vendor).
+     * Hitungan biasa, tanpa membangun kartu tiap vendor seperti Pages::listing penuh.
+     */
+    public static function allVendorsCount(string $type, ?string $pick = null): int
+    {
+        $pick = $pick !== null && Catalog::hasCategory($type, $pick) ? $pick : null;
+
+        return self::countFor($type, $pick, null, []);
+    }
+
+    /**
+     * $emptySearch = false: jangan hitung keadaan kosong pencarian di sini (pemanggil sudah
+     * menghitungnya sekali, lihat Listing::render); 'emptySearch' null di props — pemanggil
+     * mengisinya sendiri.
+     *
      * Props listing. $cat = kategori, atau null untuk halaman semua vendor /{type}/vendor:
      * - $cat = null, $pick = null: semua kategori digabung (urutan kategori seperti halaman jenis
      *   acara; filter "Semua": area + Hanya terverifikasi);
@@ -322,7 +342,7 @@ final class Pages
      * query di /{type}/{cat}?area=a,b (kecuali melewati $asQuery = true — halaman pendarat yang
      * sedang menampilkan beberapa area tetap menjawab di alamatnya sendiri).
      */
-    public static function listing(string $type, ?string $cat, string|array|null $area, array $raw, int $shown = self::PER_PAGE, ?string $pick = null, bool $asQuery = false, string $sheetPicked = '', ?int $page = null, ?int $batch = null): array
+    public static function listing(string $type, ?string $cat, string|array|null $area, array $raw, int $shown = self::PER_PAGE, ?string $pick = null, bool $asQuery = false, string $sheetPicked = '', ?int $page = null, ?int $batch = null, bool $emptySearch = true): array
     {
         $all = $cat === null;
         if ($all) {
@@ -347,12 +367,18 @@ final class Pages
         // Pilihan yang boleh dibawa saat pindah kategori: Hanya terverifikasi + urutan untuk semua
         // kategori; ukuran (kapasitas/harga/tipe) ikut kalau kategorinya punya kunci itu. Pilihan
         // fasilitas khas kategori (catering bebas, halal, …) tidak ikut ke kategori lain.
-        $shared = $all ? array_intersect_key($raw, array_flip([...Filters::allBandKeys(), 'terverifikasi', 'urut'])) : [];
-        // Pencarian (?q=) bukan filter: tidak masuk Filters::normalize/active, tapi ikut di $shared
-        // dan 'query' supaya terbawa ke tautan, pilihan area, urutan, dan hitungan.
+        // Saat kategori dipilih ($pick !== null, /{type}/vendor?kategori=X): filter khas kategori
+        // itu (array_column($defs, 'key')) ikut disaring, sama seperti halaman /{type}/{cat}.
+        // Filter itu tidak ikut ke kategori lain: $carry (untuk pilihan kategori / tautan) hanya
+        // kunci bersama, sedangkan $shared dipakai untuk daftar kategori terpilih ini.
+        $carry = $all ? array_intersect_key($raw, array_flip([...Filters::allBandKeys(), 'terverifikasi', 'urut'])) : [];
+        $shared = $all ? array_intersect_key($raw, array_flip([...Filters::allBandKeys(), 'terverifikasi', 'urut', ...($pick !== null ? array_column($defs, 'key') : [])])) : [];
+        // Pencarian (?q=) bukan filter: tidak masuk Filters::normalize/active, tapi ikut di $shared,
+        // $carry, dan 'query' supaya terbawa ke tautan, pilihan area, urutan, dan hitungan.
         $search = self::searchQuery($raw);
         if ($search !== '') {
             $shared['q'] = $search;
+            $carry['q'] = $search;
         }
         $q = self::listingQuery($type, $pick, $all ? array_intersect_key($shared, array_flip([...array_column($defs, 'key'), 'q'])) : $raw);
         if ($areaList !== '') {
@@ -630,6 +656,26 @@ final class Pages
             ];
         }
 
+        // Keadaan kosong pencarian (card P3c-2): hanya saat ada q & 0 hasil; tanpa q (filter saja)
+        // tetap keadaan kosong lama (zeroMessage + relaxations).
+        $catNoun = $pick === null ? 'vendor' : mb_strtolower($catName);
+        // Keadaan kosong pencarian (q + 0 hasil, dijaga EmptyState) memakai jalan keluar sendiri:
+        // pelonggaran lama yang memuat "Hapus pencarian" tidak diikutkan di sana (duplikat jalan
+        // keluar 3). Filter saja (tanpa q) tetap memakai pelonggaran lama.
+        $relaxations = (($zero && ! (($fq['q'] ?? '') !== '' && (Search::tokens($fq['q']) !== []))) || $thin)
+            ? self::relaxations($type, $pick, $areas ?: null, $defs, $fq, $total, $q['urut'] ?? null, $asQuery)
+            : [];
+        // Keadaan kosong pencarian dihitung SEKALI per render: Listing::render membangunnya
+        // sendiri dari keadaan Livewire-nya (satu panggilan EmptyState::forListing, terhitung
+        // termasuk kasus chip kategori sheet HP) dan memanggil Pages::listing dengan
+        // $emptySearch = false supaya tidak dihitung dua kali di sini. Render HTTP pertama
+        // tanpa Livewire update (SiteController) memakai hasil dari sini.
+        $emptySearch = $zero && $emptySearch ? EmptyState::forListing(
+            $type, $pick, $all, $areas, $defs, $q,
+            self::prefill($type, $pick, $areas ?: null, $defs, $q),
+            $catNoun, $asQuery, $relaxations, $pick,
+        ) : null;
+
         return self::base($title, 'listing', $share + [
             'all' => $all,
             'type' => $type,
@@ -642,7 +688,8 @@ final class Pages
             'eyebrow' => count($base).' '.($pick === null ? 'vendor '.mb_strtolower($typeNoun) : mb_strtolower($catName)).' · '.$where,
             'h1' => $h1,
             'intro' => $zero ? null : ($pick === null ? Copy::allIntro($type, $areas ?: null, count($base)) : Copy::listingIntro($type, $pick, $areas ?: null, count($base))),
-            'catNoun' => $pick === null ? 'vendor' : mb_strtolower($catName),
+            'catNoun' => $catNoun,
+            'emptySearch' => $emptySearch,
             'query' => $q,
             'basePath' => $path($areas),
             'areaOptions' => $areaOptions,
@@ -680,14 +727,17 @@ final class Pages
                 'summary' => implode(' · ', array_map(fn ($d) => mb_strtolower(Filters::chipLabel($d, $q)), $act)),
                 'where' => $where,
             ] : null,
-            'relaxations' => ($zero || $thin) ? self::relaxations($type, $pick, $areas ?: null, $defs, $fq, $total, $q['urut'] ?? null, $asQuery) : [],
+            'relaxations' => $relaxations,
+            // Prefill formulir "Biar kami carikan": saat pencarian kosong (emptySearch) q ikut
+            // ditulis di teks "Yang kamu cari" (EmptyState); daftar filter di bawah tetap prefill biasa.
             'prefill' => ($zero || $thin) ? self::prefill($type, $pick, $areas ?: null, $defs, $q) : null,
             'formOptions' => ($zero || $thin) ? self::formOptions() : null,
             'asal' => $path($areas, $q),
-            'sideLinks' => $zero ? [] : ($pick === null ? self::allSideLinks($type, $areas ?: null, $shared) : self::sideLinks($type, $pick, $areas ?: null, $defs, $shared)),
+            'sideLinks' => $zero ? [] : ($pick === null ? self::allSideLinks($type, $areas ?: null, $carry) : self::sideLinks($type, $pick, $areas ?: null, $defs, $shared)),
             'bandHref' => '/kasih-tau-kami?'.http_build_query(array_filter(['jenis' => $type, 'kategori' => $pick, 'area' => $areaList])),
             // Halaman semua vendor: pilihan kategori (Semua + tiap kategori yang punya vendor).
-            'catOptions' => $all ? self::catOptions($type, $pick, $areas, $shared) : [],
+            // $carry: filter khas kategori terpilih tidak dibawa saat pindah ke kategori lain.
+            'catOptions' => $all ? self::catOptions($type, $pick, $areas, $carry) : [],
             'sheetPicked' => $sheetPicked,
             'catAnchor' => $all ? 'daftar' : null,
             // Pencarian aktif (?q=): '' kalau tidak mencari.
@@ -879,7 +929,8 @@ final class Pages
         return array_map(fn ($o) => array_diff_key($o, ['search' => 1]), $top);
     }
 
-    private static function prefill(string $type, ?string $cat, string|array|null $area, array $defs, array $q): array
+    /** Prefill formulir "Biar kami carikan" dari filter aktif (dipakai juga EmptyState / Listing). */
+    public static function prefill(string $type, ?string $cat, string|array|null $area, array $defs, array $q): array
     {
         $areas = Filters::areas($area);
         // Satu area: pilihan area form diisi, daftar filter menyebut area itu. Beberapa area: form

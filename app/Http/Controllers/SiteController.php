@@ -57,13 +57,16 @@ class SiteController extends Controller
         // Daftar tanpa ?halaman: halaman 1 = 1 batch server (12) — sama dengan Pages::listing
         // tanpa argumen paging. ?halaman=N (2..last) = N × 12 kartu; N melewati halaman terakhir
         // dijepit ke halaman terakhir; nilai rusak (0, negatif, huruf, array) = halaman 1.
-        $first = Pages::listing($type, $cat, $area, $raw, Pages::BATCH, asQuery: $asQuery, page: 1, batch: Pages::BATCH);
+        // $emptySearch: false — komponen Livewire (Listing) merender keadaan kosong pencariannya
+        // sendiri dari state komponen (satu kali per render), jadi Pages::listing tidak
+        // menghitungnya lagi di sini.
+        $first = Pages::listing($type, $cat, $area, $raw, Pages::BATCH, asQuery: $asQuery, page: 1, batch: Pages::BATCH, emptySearch: false);
         $page = Pages::pageParam($raw['halaman'] ?? null, $first['lastPage']) ?? 1;
         if ($page === 1) {
             return $first;
         }
 
-        return Pages::listing($type, $cat, $area, $raw, Pages::BATCH, asQuery: $asQuery, page: $page, batch: Pages::BATCH);
+        return Pages::listing($type, $cat, $area, $raw, Pages::BATCH, asQuery: $asQuery, page: $page, batch: Pages::BATCH, emptySearch: false);
     }
 
     /** /{type}/{cat}/{slug}: slug area menang atas slug vendor. */
