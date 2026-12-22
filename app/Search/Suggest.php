@@ -29,11 +29,23 @@ final class Suggest
     /** Panjang minimum kata yang boleh disarankan. */
     public const MIN_WORD = 4;
 
+    /** Batas kandidat koreksi yang diuji per lingkup (urut prioritas: yang pertama punya hasil menang). */
+    public const MAX_CANDIDATES = 5;
+
     /** Kamus ter-fold untuk isi kamus terakhir: ['key' => isi kamus, 'words' => […], 'byLen' => […]]. */
     private static ?array $dict = null;
 
     /** Memo hasil "punya hasil?" selama satu panggilan forChip(). */
     private static ?array $hits = null;
+
+    /** Jumlah kandidat yang diuji hasResults() pada panggilan forInScope() terakhir (untuk tes). */
+    private static int $probed = 0;
+
+    /** Jumlah kandidat yang diuji hasResults() pada forInScope() terakhir (maks. MAX_CANDIDATES). */
+    public static function lastProbeCount(): int
+    {
+        return self::$probed;
+    }
 
     /**
      * Saran untuk $q, atau null kalau tidak ada. $type = jenis acara terpilih (null = Semua):
@@ -95,6 +107,7 @@ final class Suggest
      */
     private static function forInScope(array $tokens, string $raw, ?string $picked, array $dict): ?string
     {
+        self::$probed = 0;
         $folded = self::foldJoin($tokens);
         $rawFold = Search::fold($raw);
 
@@ -139,8 +152,14 @@ final class Suggest
 
         usort($cands, fn ($a, $b) => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
 
+        // Hanya MAX_CANDIDATES kandidat teratas yang dicek ke pencarian global (tiap cek = satu
+        // panggilan GlobalSearch::search penuh): kandidat teratas sudah yang paling dekat.
         $seen = [];
+        $tried = 0;
         foreach ($cands as [, , $fixed, $at, $orig]) {
+            if ($tried >= self::MAX_CANDIDATES) {
+                break;
+            }
             if ($at >= 0 && $orig !== null) {
                 // Satu token dikoreksi: pakai ejaan asli entri kamus (frasa kamus dipecah per kata).
                 $parts = self::split($orig);
@@ -155,6 +174,8 @@ final class Suggest
                 continue;
             }
             $seen[$key] = true;
+            $tried++;
+            self::$probed = $tried;
             if (self::hasResults($cand, $picked)) {
                 return $cand;
             }
@@ -163,14 +184,18 @@ final class Suggest
         return null;
     }
 
-    /** Kueri $q punya ≥ 1 hasil global di lingkup $picked? (lihat GlobalSearch::search) */
+    /**
+     * Kueri $q punya ≥ 1 hasil global di lingkup $picked? (lihat GlobalSearch::search)
+     * log: false — menguji kandidat koreksi tidak pernah mencatat baris search_misses; hanya
+     * kueri yang benar-benar diketik pengunjung yang boleh tercatat (satu baris, di GlobalSearch::search).
+     */
     private static function hasResults(string $q, ?string $picked): bool
     {
         $key = $q."\x1f".($picked ?? '');
         if (self::$hits !== null && array_key_exists($key, self::$hits)) {
             return self::$hits[$key];
         }
-        $ok = GlobalSearch::search($q, $picked)['seeAll'] !== null;
+        $ok = GlobalSearch::search($q, $picked, log: false)['seeAll'] !== null;
         if (self::$hits !== null) {
             self::$hits[$key] = $ok;
         }

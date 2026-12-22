@@ -280,4 +280,35 @@ class GlobalSuggestTest extends TestCase
         $this->assertStringContainsString('class="gs-cat"', $tpl);
         $this->assertStringContainsString('data-gs-grid="wedding"', $tpl);
     }
+
+    /* ---------------- probing: tanpa pencatatan, dibatasi ---------------- */
+
+    public function test_probing_candidates_logs_only_the_typed_query(): void
+    {
+        $cookie = [(string) config('session.cookie') => 'test-session-id'];
+        // "ballrom" tanpa hasil, kandidat "ballroom" diuji lewat GlobalSearch::search(log: false).
+        $res = $this->call('GET', '/cari', ['q' => 'ballrom'], $cookie, [], ['HTTP_ACCEPT' => 'application/json']);
+        $res->assertOk();
+        $this->assertSame('ballroom', $res->json('suggestion'));
+        $this->assertSame(['ballrom'], \App\Models\SearchMiss::pluck('query')->all());
+        $this->assertGreaterThanOrEqual(1, Suggest::lastProbeCount());
+    }
+
+    public function test_internal_search_with_log_false_never_logs(): void
+    {
+        $this->call('GET', '/', [], [(string) config('session.cookie') => 'test-session-id']);
+        GlobalSearch::search('zzzzqqqq', null, false, false);
+        $this->assertSame(0, \App\Models\SearchMiss::count());
+        GlobalSearch::search('zzzzqqqq');
+        $this->assertSame(1, \App\Models\SearchMiss::count());
+    }
+
+    public function test_candidate_probes_are_capped(): void
+    {
+        foreach (['bogr', 'ballrom', 'jakrta selatn', 'katerng', 'zzzzz', 'dekorsi'] as $q) {
+            Suggest::for($q);
+            $this->assertLessThanOrEqual(Suggest::MAX_CANDIDATES, Suggest::lastProbeCount(), $q);
+        }
+        $this->assertSame(5, Suggest::MAX_CANDIDATES);
+    }
 }
