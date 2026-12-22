@@ -21,7 +21,7 @@ return [
         'disk' => 'r2_private',
         'max_per_vendor' => 3,                   // video siap per vendor
         'max_seconds' => 180,                    // 3 menit
-        'max_bytes' => 500 * 1024 * 1024,        // 500 MB
+        'max_bytes' => 150 * 1024 * 1024,        // 150 MB
         'height' => 720,                         // hasil konversi: 720p = sisi terpendek ≤ 720 (V3)
         'upload_ttl' => 15 * 60,                 // detik; umur tautan unggah bertanda tangan (V2)
         'part_size' => 16 * 1024 * 1024,         // unggahan per bagian (V2, multipart); S3: 5 MB–5 GB
@@ -30,9 +30,11 @@ return [
         // Jenis video yang diterima (label => MIME). Dipakai browser dan server; ekstensi kunci ikut label.
         'mime' => [
             'mp4' => 'video/mp4',
-            'mov' => 'video/quicktime',
             'webm' => 'video/webm',
         ],
+        // Konversi server-side (ffmpeg → 720p MP4 + sampul, App\Jobs\ProcessVendorVideo).
+        // Mati (default): unggahan yang selesai langsung 'ready' dan disajikan apa adanya.
+        'processing' => env('VIDEO_PROCESSING', false),
         // Alat ffmpeg untuk pemrosesan video (V3, App\Jobs\ProcessVendorVideo). Default /usr/bin
         // (server produksi); ubah lewat VIDEO_FFMPEG / VIDEO_FFPROBE kalau lokasinya lain.
         'ffmpeg' => env('VIDEO_FFMPEG', '/usr/bin/ffmpeg'),

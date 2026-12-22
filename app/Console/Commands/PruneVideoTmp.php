@@ -4,11 +4,13 @@ namespace App\Console\Commands;
 
 use App\Models\VendorVideo;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 use Throwable;
 
 /**
  * Hapus sisa unggahan video yang tidak pernah selesai: baris berstatus 'uploading' atau belum
- * tertaut ke vendor (vendor_id null) yang lebih tua dari config media.video.tmp_retention_hours,
+ * tertaut ke vendor (vendor_id null), kecuali baris 'ready' yang sudah punya vendor_id, yang
+ * lebih tua dari config media.video.tmp_retention_hours,
  * beserta objeknya di r2_private (tmp_key, key, poster_key). Dijadwalkan harian.
  *
  * Satu baris gagal (mis. R2 sedang error) tidak menghentikan sisanya: baris itu dilaporkan,
@@ -27,6 +29,8 @@ class PruneVideoTmp extends Command
 
         $stale = VendorVideo::query()
             ->unattached()
+            // Video siap milik vendor (mis. unggahan langsung 'ready' tanpa konversi) tidak pernah dihapus.
+            ->where(fn (Builder $w) => $w->where('status', '!=', VendorVideo::READY)->orWhereNull('vendor_id'))
             ->where('created_at', '<', $cutoff)
             ->get();
 

@@ -121,7 +121,13 @@ final class VendorVideoUploads
 
     public static function maxBytes(): int
     {
-        return (int) config('media.video.max_bytes', 500 * 1024 * 1024);
+        return (int) config('media.video.max_bytes', 150 * 1024 * 1024);
+    }
+
+    /** Konversi server-side (ffmpeg) aktif? Default tidak: unggahan selesai langsung 'ready'. */
+    public static function processingEnabled(): bool
+    {
+        return (bool) config('media.video.processing', false);
     }
 
     public static function maxPerVendor(): int
@@ -150,7 +156,7 @@ final class VendorVideoUploads
     /** @return list<string> MIME yang diterima (dari config media.video.mime). */
     public static function acceptedMimes(): array
     {
-        return array_values((array) config('media.video.mime', ['mp4' => 'video/mp4', 'mov' => 'video/quicktime', 'webm' => 'video/webm']));
+        return array_values((array) config('media.video.mime', ['mp4' => 'video/mp4', 'webm' => 'video/webm']));
     }
 
     /** Ekstensi kunci untuk MIME yang diterima, atau null. Kunci selalu dipilih server dari daftar ini. */
@@ -221,7 +227,7 @@ final class VendorVideoUploads
     {
         $ext = self::extensionFor($mime);
         if ($ext === null) {
-            throw new VideoLimitException('Format video tidak didukung. Pakai MP4, MOV, atau WebM.', 422);
+            throw new VideoLimitException('Format video tidak didukung. Pakai MP4 atau WebM.', 422);
         }
         if ($count >= self::maxPerVendor()) {
             throw new VideoLimitException('Maksimal '.self::maxPerVendor().' video per vendor.', 422);
@@ -242,6 +248,7 @@ final class VendorVideoUploads
                 'vendor_id' => $vendor?->id,
                 'upload_token' => $vendor ? null : $token,
                 'tmp_key' => $key,
+                'mime' => $mime,
                 's3_upload_id' => $uploadId,
                 'status' => VendorVideo::UPLOADING,
                 'expected_bytes' => $bytes,
@@ -318,6 +325,19 @@ final class VendorVideoUploads
             $video->bytes = $size;
             self::failAndClean($video, 'File lebih dari '.self::mbLabel(self::maxBytes()));
             throw new VideoLimitException('File lebih dari '.self::mbLabel(self::maxBytes()).'.', 422);
+        }
+
+        if (! self::processingEnabled()) {
+            // Tanpa konversi server-side: objek unggahan langsung jadi video siap tayang.
+            $video->forceFill([
+                'bytes' => $size,
+                'status' => VendorVideo::READY,
+                'key' => $video->tmp_key,
+                'tmp_key' => null,
+                'error' => null,
+            ])->save();
+
+            return $video;
         }
 
         $video->forceFill([
@@ -409,7 +429,7 @@ final class VendorVideoUploads
                 'upload_token' => null,
                 'sort' => $attached,
             ])->save();
-            if ($video->status === VendorVideo::PROCESSING) {
+            if (self::processingEnabled() && $video->status === VendorVideo::PROCESSING) {
                 ProcessVendorVideo::dispatch($video);
             }
             $attached++;

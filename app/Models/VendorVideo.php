@@ -12,8 +12,9 @@ use Throwable;
 
 /**
  * Satu video vendor. File ada di disk r2_private (config media.video.disk): potongan unggahan sementara
- * (tmp_key), mp4 final 720p (key), dan sampul (poster_key). Menghapus record = menghapus semua objeknya.
- * Status: uploading → processing → ready, atau failed (dengan pesan error).
+ * (tmp_key), video final (key; mp4 720p hasil konversi atau unggahan asli bila konversi mati), dan
+ * sampul (poster_key). Menghapus record = menghapus semua objeknya.
+ * Status: uploading → processing → ready, atau uploading → ready (konversi mati), atau failed.
  */
 class VendorVideo extends Model
 {

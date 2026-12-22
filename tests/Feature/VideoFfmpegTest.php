@@ -12,6 +12,13 @@ use Tests\TestCase;
  */
 class VideoFfmpegTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Tes ini menguji jalur konversi ffmpeg V3: nyalakan konversi server-side (default mati).
+        config(['media.video.processing' => true]);
+    }
+
     private function video(int $w = 1280, int $h = 720, string $codec = 'h264', string $pix = 'yuv420p'): array
     {
         return ['codec' => $codec, 'width' => $w, 'height' => $h, 'pix_fmt' => $pix, 'sar' => '1:1'];

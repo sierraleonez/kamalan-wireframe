@@ -51,7 +51,9 @@ class VendorMediaController extends Controller
             abort(404);
         }
 
-        return $this->serve($request, $row, (string) $row->key, 'video/mp4', self::CACHE_VIDEO);
+        $mime = filled($row->mime) ? (string) $row->mime : 'video/mp4';
+
+        return $this->serve($request, $row, (string) $row->key, $mime, self::CACHE_VIDEO);
     }
 
     /**
@@ -73,7 +75,7 @@ class VendorMediaController extends Controller
         $this->fallbackWebm = true;
 
         try {
-            return $this->serve($request, $row, (string) $row->key, 'video/mp4', self::CACHE_VIDEO);
+            return $this->serve($request, $row, (string) $row->key, filled($row->mime) ? (string) $row->mime : 'video/mp4', self::CACHE_VIDEO);
         } finally {
             $this->fallbackWebm = false;
         }
@@ -210,13 +212,19 @@ class VendorMediaController extends Controller
         // (Chromium resmi Linux), /media/video/{id}/webm menyajikan salinan WebM uji berdasarkan
         // path disk yang sama ({uuid}.mp4 → {uuid}.webm). Di produksi cabang ini tidak pernah ada
         // (tanpa penanda Caddy selalu 404); di sini cek dulu supaya berkas .mp4 tidak wajib ada.
-        if ($this->fallbackWebm && $mime === 'video/mp4') {
-            $webmKey = $key === '' ? '' : preg_replace('/\.mp4$/i', '.webm', $key);
-            if ($webmKey !== $key && $disk->exists($webmKey)) {
-                $key = $webmKey;
-                $mime = 'video/webm';
+        if ($this->fallbackWebm) {
+            if ($mime === 'video/webm') {
+                // Unggahan WebM asli: sudah WebM, sajikan apa adanya.
+            } elseif ($mime === 'video/mp4') {
+                $webmKey = $key === '' ? '' : preg_replace('/\.mp4$/i', '.webm', $key);
+                if ($webmKey !== $key && $disk->exists($webmKey)) {
+                    $key = $webmKey;
+                    $mime = 'video/webm';
+                } else {
+                    abort(404);   // /webm tanpa salinan .webm uji → 404 (bukan mengalirkan MP4)
+                }
             } else {
-                abort(404);   // /webm tanpa salinan .webm uji → 404 (bukan mengalirkan MP4)
+                abort(404);
             }
         }
         if (! $disk->exists($key)) {

@@ -113,7 +113,9 @@ class VendorVideoTest extends TestCase
     {
         $this->assertSame(3, config('media.video.max_per_vendor'));
         $this->assertSame(180, config('media.video.max_seconds'));
-        $this->assertSame(500 * 1024 * 1024, config('media.video.max_bytes'));
+        $this->assertSame(150 * 1024 * 1024, config('media.video.max_bytes'));
+        $this->assertFalse((bool) config('media.video.processing'), 'konversi server-side default mati');
+        $this->assertSame(['mp4' => 'video/mp4', 'webm' => 'video/webm'], config('media.video.mime'));
         $this->assertSame(720, config('media.video.height'));
         $this->assertSame(15 * 60, config('media.video.upload_ttl'));
         $this->assertSame(16 * 1024 * 1024, config('media.video.part_size'));
@@ -213,6 +215,28 @@ class VendorVideoTest extends TestCase
                 Storage::disk('r2_private')->assertExists($key);
             }
         }
+    }
+
+    public function test_prune_never_deletes_a_ready_row_that_has_a_vendor_id(): void
+    {
+        // V3 konversi mati: unggahan selesai langsung ready, key = objek unggahan (di bawah videos/tmp).
+        $readyOwned = $this->makeVideo([
+            'tmp_key' => null,
+            'key' => 'videos/tmp/'.Str::uuid().'.mp4',
+            'poster_key' => null,
+            'status' => VendorVideo::READY,
+        ]);
+        $this->putObjects($readyOwned);
+        // Baris lama (lebih tua dari batas retensi) — tetap tidak boleh dihapus.
+        VendorVideo::whereKey($readyOwned->id)->update(['created_at' => now()->subHours(25)]);
+
+        $this->artisan('media:prune-video-tmp')
+            ->expectsOutputToContain('0 unggahan video sementara dihapus.')
+            ->doesntExpectOutputToContain('gagal')
+            ->assertSuccessful();
+
+        $this->assertNotNull($readyOwned->fresh());
+        Storage::disk('r2_private')->assertExists($readyOwned->key);
     }
 
     public function test_disk_refuses_blank_private_bucket(): void

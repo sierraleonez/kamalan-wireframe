@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Catalog\Catalog;
 use App\Filament\Resources\Vendors\Pages\CreateVendor;
 use App\Filament\Resources\Vendors\Pages\EditVendor;
 use App\Jobs\ProcessVendorVideo;
@@ -49,6 +50,9 @@ class VendorVideoUploadTest extends TestCase
 
     private int $uploadSeq = 0;
 
+    /** Argumen GetObject terakhir yang ditandatangani (respons Caddy). */
+    public array $presignArgs = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -84,11 +88,19 @@ class VendorVideoUploadTest extends TestCase
             $command->shouldReceive('getName')->andReturn($name);
             $command->shouldReceive('toArray')->andReturn($args);
             $command->shouldReceive('offsetGet')->andReturnUsing(fn ($k) => $args[$k] ?? null);
+            $command->shouldReceive('offsetExists')->andReturnUsing(fn ($k) => array_key_exists($k, $args));
 
             return $command;
         });
         $s3->shouldReceive('createPresignedRequest')->andReturnUsing(function (CommandInterface $command, $expires) {
             $args = $command->toArray();
+            if ($command->getName() !== 'UploadPart') {
+                // GetObject (serah terima Caddy): tautan GET, bukan UploadPart.
+                $this->presignArgs = $args;
+                $q = http_build_query(['X-Amz-Expires' => 60, 'X-Amz-Signature' => 'sig'.md5(json_encode($args))]);
+
+                return new PsrRequest('GET', 'https://acc.r2.cloudflarestorage.com/private-bucket/'.$args['Key'].'?'.$q);
+            }
             $this->s3Calls[] = ['UploadPart', $args + ['expires' => $expires->getTimestamp(), 'expires_at' => $expires]];
             $q = http_build_query(['partNumber' => $args['PartNumber'], 'uploadId' => $args['UploadId'], 'X-Amz-Expires' => 900, 'X-Amz-Signature' => 'sig'.md5(json_encode($args))]);
 
@@ -147,7 +159,7 @@ class VendorVideoUploadTest extends TestCase
     {
         return $this->postJson('/admin/videos/start', array_merge([
             'upload_token' => $token,
-            'mime' => 'video/quicktime',
+            'mime' => 'video/mp4',
             'bytes' => 3 * 1024 * 1024 + 100,
         ], $payload));
     }
@@ -177,6 +189,19 @@ class VendorVideoUploadTest extends TestCase
         // Token formulir yang sedang diuji menggantikan token acak yang dibuat mount().
         $component->set('uploadToken', $token);
         $component->fillForm($this->requiredOnly())->call('create')->assertHasNoFormErrors();
+    }
+
+    /**
+     * Vendor yang baru dibuat lewat formulir create bisa tampil publik: punya minimal satu jenis acara
+     * dan ada di katalog statis (rute media memeriksa Catalog::vendor()).
+     */
+    private function makeVendorPublic(string $slug): Vendor
+    {
+        $vendor = Vendor::where('slug', $slug)->sole();
+        $vendor->occasions()->syncWithoutDetaching([Occasion::where('slug', 'wedding')->value('id')]);
+        Catalog::flush();
+
+        return $vendor;
     }
 
     // ---- start ------------------------------------------------------------
@@ -251,9 +276,10 @@ class VendorVideoUploadTest extends TestCase
     {
         $this->fakeS3();
 
-        $this->startEdit(['mime' => 'video/x-msvideo'])->assertStatus(422)->assertJsonPath('message', 'Format video tidak didukung. Pakai MP4, MOV, atau WebM.');
+        $this->startEdit(['mime' => 'video/x-msvideo'])->assertStatus(422)->assertJsonPath('message', 'Format video tidak didukung. Pakai MP4 atau WebM.');
+        $this->startEdit(['mime' => 'video/quicktime'])->assertStatus(422)->assertJsonPath('message', 'Format video tidak didukung. Pakai MP4 atau WebM.');
         $this->startEdit(['bytes' => config('media.video.max_bytes') + 1])->assertStatus(422)
-            ->assertJsonPath('message', 'File lebih dari 500 MB.');
+            ->assertJsonPath('message', 'File lebih dari 150 MB.');
         $this->startEdit(['duration_s' => 181])->assertStatus(422)->assertJsonPath('message', 'Durasi video lebih dari 180 detik.');
         $this->startEdit(['bytes' => 0])->assertStatus(422);
 
@@ -261,13 +287,17 @@ class VendorVideoUploadTest extends TestCase
         $this->assertSame([], $this->calls('CreateMultipartUpload'));
     }
 
-    public function test_start_accepts_mp4_mov_webm_only(): void
+    public function test_start_accepts_mp4_and_webm_only(): void
     {
         $this->fakeS3();
         $this->startEdit(['mime' => 'video/mp4'])->assertCreated();
-        $this->startEdit(['mime' => 'video/quicktime'])->assertCreated();
         $this->startEdit(['mime' => 'video/webm'])->assertCreated();
-        $this->assertSame(['mp4', 'mov', 'webm'], array_map(fn ($v) => pathinfo($v->tmp_key, PATHINFO_EXTENSION), VendorVideo::orderBy('id')->get()->all()));
+        $this->assertSame(['mp4', 'webm'], array_map(fn ($v) => pathinfo($v->tmp_key, PATHINFO_EXTENSION), VendorVideo::orderBy('id')->get()->all()));
+
+        // video/quicktime (MOV) tidak lagi diterima.
+        $this->startEdit(['mime' => 'video/quicktime'])->assertStatus(422)
+            ->assertJsonPath('message', 'Format video tidak didukung. Pakai MP4 atau WebM.');
+        $this->assertSame(2, VendorVideo::count());
     }
 
     public function test_start_requires_admin_and_valid_payload(): void
@@ -403,6 +433,7 @@ class VendorVideoUploadTest extends TestCase
 
     public function test_complete_finalises_checks_size_marks_processing_and_dispatches_job(): void
     {
+        config(['media.video.processing' => true]);
         $this->fakeS3();
         $this->headBytes = 3 * 1024 * 1024 + 99;
         $id = $this->startEdit()->assertCreated()->json('id');
@@ -432,6 +463,7 @@ class VendorVideoUploadTest extends TestCase
 
     public function test_complete_sorts_parts_and_does_not_repeat_s3_on_retry(): void
     {
+        config(['media.video.processing' => true]);
         $this->fakeS3();
         $id = $this->startEdit(['bytes' => 20 * 1024 * 1024])->assertCreated()->json('id');
 
@@ -449,11 +481,11 @@ class VendorVideoUploadTest extends TestCase
         $this->headBytes = config('media.video.max_bytes') + 1;
         $id = $this->startEdit()->assertCreated()->json('id');
 
-        $this->complete($id)->assertStatus(422)->assertJsonPath('message', 'File lebih dari 500 MB.');
+        $this->complete($id)->assertStatus(422)->assertJsonPath('message', 'File lebih dari 150 MB.');
 
         $video = VendorVideo::findOrFail($id);
         $this->assertSame(VendorVideo::FAILED, $video->status);
-        $this->assertSame('File lebih dari 500 MB', $video->error);
+        $this->assertSame('File lebih dari 150 MB', $video->error);
         $this->assertSame($video->tmp_key, $this->calls('DeleteObject')[0][1]['Key']);
         $this->assertSame('private-bucket', $this->calls('DeleteObject')[0][1]['Bucket']);
         Queue::assertNotPushed(ProcessVendorVideo::class);
@@ -461,6 +493,7 @@ class VendorVideoUploadTest extends TestCase
 
     public function test_complete_accepts_object_exactly_at_limit(): void
     {
+        config(['media.video.processing' => true]);
         $this->fakeS3();
         $this->headBytes = config('media.video.max_bytes');
         $id = $this->startEdit()->assertCreated()->json('id');
@@ -543,6 +576,7 @@ class VendorVideoUploadTest extends TestCase
     /** Pengunjung yang sudah masuk (is_admin false, aturan sama dengan User::canAccessPanel()): 403 JSON. */
     public function test_non_admin_logged_in_user_is_forbidden_on_every_video_endpoint(): void
     {
+        config(['media.video.processing' => true]);
         $this->assertFalse($this->visitor->is_admin);
 
         // --- start: tidak membuat baris, tidak ada panggilan S3 sama sekali.
@@ -694,6 +728,7 @@ class VendorVideoUploadTest extends TestCase
 
     public function test_create_page_rows_require_the_same_upload_token(): void
     {
+        config(['media.video.processing' => true]);
         $this->fakeS3();
         $token = (string) Str::uuid();
         $id = $this->startCreate($token)->assertCreated()->json('id');
@@ -743,6 +778,7 @@ class VendorVideoUploadTest extends TestCase
 
     public function test_create_flow_uploads_with_token_then_attach_on_create(): void
     {
+        config(['media.video.processing' => true]);
         $this->fakeS3();
         $token = (string) Str::uuid();
         $start = $this->startCreate($token)->assertCreated();
@@ -761,6 +797,7 @@ class VendorVideoUploadTest extends TestCase
 
         // Saat vendor dibuat lewat Livewire, video ditautkan dan job dikirim.
         $this->createVendorViaForm($token);
+        $this->makeVendorPublic('pendopo-cipete');
 
         $vendor = Vendor::where('slug', 'pendopo-cipete')->sole();
         $video->refresh();
@@ -774,6 +811,7 @@ class VendorVideoUploadTest extends TestCase
 
     public function test_create_does_not_touch_other_tokens(): void
     {
+        config(['media.video.processing' => true]);
         $this->fakeS3();
         $mine = (string) Str::uuid();
         $other = (string) Str::uuid();
@@ -835,7 +873,7 @@ class VendorVideoUploadTest extends TestCase
         $this->assertStringContainsString('vendorVideos(', $html);
         $this->assertStringContainsString($own, $html);
         $this->assertStringContainsString('Tambah video', $html);
-        $this->assertStringContainsString('video/mp4,video/quicktime,video/webm', $html);
+        $this->assertStringContainsString('video/mp4,video/webm', $html);
         $this->assertStringContainsString('Tunggu unggahan video selesai', $html);
         // Baris pending untuk token formulir ini ada di data existing komponen.
         $this->assertContains($id, array_column($component->instance()->pendingVideos(), 'id'));
@@ -858,6 +896,7 @@ class VendorVideoUploadTest extends TestCase
 
     public function test_delete_is_allowed_while_processing_and_deletes_objects(): void
     {
+        config(['media.video.processing' => true]);
         $this->fakeS3();
         $this->headBytes = 3 * 1024 * 1024;
         $id = $this->startEdit()->assertCreated()->json('id');
@@ -919,7 +958,7 @@ class VendorVideoUploadTest extends TestCase
         $this->fakeS3();
         $processing = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::PROCESSING, 'tmp_key' => 'videos/tmp/x.mp4', 'sort' => 0]);
         $ready = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::READY, 'tmp_key' => 'videos/tmp/y.mp4', 'key' => 'videos/104/y.mp4', 'poster_key' => 'videos/104/y.jpg', 'caption' => 'Resepsi malam', 'sort' => 1]);
-        $failed = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::FAILED, 'error' => 'File lebih dari 500 MB', 'tmp_key' => 'videos/tmp/z.mp4', 'sort' => 2]);
+        $failed = VendorVideo::create(['vendor_id' => $this->vendor->id, 'status' => VendorVideo::FAILED, 'error' => 'File lebih dari 150 MB', 'tmp_key' => 'videos/tmp/z.mp4', 'sort' => 2]);
 
         $component = Livewire::test(EditVendor::class, ['record' => $this->vendor->id]);
         $html = $component->html();
@@ -927,7 +966,7 @@ class VendorVideoUploadTest extends TestCase
         $this->assertStringContainsString('vendorVideos(', $html);
         $this->assertStringContainsString('data-testid="video-busy"', $html);
         $this->assertStringContainsString('Resepsi malam', $html);
-        $this->assertStringContainsString('File lebih dari 500 MB', $html);
+        $this->assertStringContainsString('File lebih dari 150 MB', $html);
 
         $rows = $component->instance()->videos();
         $this->assertSame([$processing->id, $ready->id, $failed->id], array_column($rows, 'id'));
@@ -976,5 +1015,126 @@ class VendorVideoUploadTest extends TestCase
             $this->assertStringNotContainsString('response-content-disposition', $part['url']);
             $this->assertStringNotContainsString('X-Amz-Expires=0', $part['url']);
         }
+    }
+
+    // ---- V3: konversi server-side mati (default) ---------------------------------------
+
+    public function test_processing_off_complete_marks_ready_with_uploaded_key_and_dispatches_nothing(): void
+    {
+        $this->assertFalse((bool) config('media.video.processing'), 'default: konversi mati');
+        $this->fakeS3();
+        $this->headBytes = 3 * 1024 * 1024 + 99;
+        $id = $this->startEdit()->assertCreated()->json('id');
+        $uploadedKey = VendorVideo::findOrFail($id)->tmp_key;
+
+        $this->complete($id)->assertOk()
+            ->assertJsonPath('id', $id)
+            ->assertJsonPath('status', VendorVideo::READY)
+            ->assertJsonPath('status_label', 'Siap');
+
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame(VendorVideo::READY, $video->status);
+        $this->assertSame($uploadedKey, $video->key);
+        $this->assertNull($video->tmp_key);
+        $this->assertSame(3 * 1024 * 1024 + 99, $video->bytes);
+        $this->assertSame('video/mp4', $video->mime);
+        $this->assertNull($video->error);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_processing_off_attach_to_vendor_of_a_ready_row_pushes_nothing(): void
+    {
+        $this->assertFalse((bool) config('media.video.processing'));
+        $this->fakeS3();
+        $token = (string) Str::uuid();
+        $id = $this->startCreate($token)->assertCreated()->json('id');
+
+        // Halaman create: selesai unggah → langsung ready, tanpa job.
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => $token])
+            ->assertOk()->assertJsonPath('status', VendorVideo::READY);
+        $video = VendorVideo::findOrFail($id);
+        $this->assertNull($video->vendor_id);
+        $this->assertNotNull($video->key);
+        $this->assertNull($video->tmp_key);
+        Queue::assertNothingPushed();
+
+        // Vendor baru dibuat lewat Livewire: baris ready ditautkan, tetap tidak ada job.
+        $this->createVendorViaForm($token);
+        $vendor = $this->makeVendorPublic('pendopo-cipete');
+        $video->refresh();
+        $this->assertSame($vendor->id, $video->vendor_id);
+        $this->assertSame(0, $video->sort);
+        Queue::assertNothingPushed();
+
+        // attachToVendor langsung untuk baris ready juga tidak mengirim job.
+        $token2 = (string) Str::uuid();
+        $id2 = $this->startCreate($token2)->assertCreated()->json('id');
+        $this->postJson("/admin/videos/{$id2}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => $token2])->assertOk();
+        $this->assertSame(1, VendorVideoUploads::attachToVendor($vendor, $token2));
+        $this->assertSame($vendor->id, VendorVideo::find($id2)->vendor_id);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_complete_rejects_151_mb_object(): void
+    {
+        $this->fakeS3();
+        $this->headBytes = 151 * 1024 * 1024;
+        $id = $this->startEdit(['bytes' => 3 * 1024 * 1024])->assertCreated()->json('id');
+
+        $this->complete($id)->assertStatus(422)->assertJsonPath('message', 'File lebih dari 150 MB.');
+
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame(VendorVideo::FAILED, $video->status);
+        $this->assertSame('File lebih dari 150 MB', $video->error);
+        $this->assertSame($video->tmp_key, $this->calls('DeleteObject')[0][1]['Key']);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_processing_off_finished_webm_is_served_with_webm_content_type(): void
+    {
+        $this->fakeS3();
+        $token = (string) Str::uuid();
+        $id = $this->startCreate($token, ['mime' => 'video/webm'])->assertCreated()->json('id');
+        $this->postJson("/admin/videos/{$id}/attach", ['parts' => [['part' => 1, 'etag' => '"e"']]], ['X-Upload-Token' => $token])
+            ->assertOk()->assertJsonPath('status', VendorVideo::READY);
+        $this->createVendorViaForm($token);
+        $vendor = $this->makeVendorPublic('pendopo-cipete');
+
+        $video = VendorVideo::findOrFail($id);
+        $this->assertSame($vendor->id, $video->vendor_id);
+        $this->assertSame('video/webm', $video->mime);
+        $this->assertStringEndsWith('.webm', $video->key);
+        $this->assertTrue($video->isReady());
+
+        // Lewat Caddy (serah terima ke R2): Content-Type dan ResponseContentType mengikuti mime baris.
+        $this->s3Calls = [];
+        $this->presignArgs = [];
+        $this->fakeS3();
+        config(['media.video.proxy_secret' => 'test-secret', 'media.video.accel_fallback' => false]);
+        $this->app['auth']->forgetGuards();
+        $this->flushHeaders();
+        $res = $this->withHeaders([\App\Support\CaddyVideo::PROXY_HEADER => 'test-secret'])->get('/media/video/'.$id);
+        $res->assertOk();
+        $this->assertSame('video/webm', $res->headers->get('content-type'));
+        $this->assertSame('video/webm', $this->presignArgs['ResponseContentType'] ?? null);
+        $this->assertSame($video->key, $this->presignArgs['Key'] ?? null);
+    }
+
+    public function test_ready_video_without_mime_falls_back_to_video_mp4(): void
+    {
+        $token = (string) Str::uuid();
+        $video = VendorVideo::create([
+            'upload_token' => $token, 'status' => VendorVideo::READY,
+            'key' => 'videos/tmp/legacy.mp4', 'mime' => null, 'sort' => 0,
+        ]);
+        $this->createVendorViaForm($token);
+        $this->makeVendorPublic('pendopo-cipete');
+        Storage::disk('r2_private')->put($video->key, 'mp4-bytes');
+        config(['media.video.accel_fallback' => true]);
+        auth()->logout();
+        $this->flushHeaders();
+        $res = $this->get('/media/video/'.$video->id);
+        $res->assertOk();
+        $this->assertSame('video/mp4', $res->headers->get('content-type'));
     }
 }

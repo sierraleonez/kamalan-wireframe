@@ -31,6 +31,8 @@ class ProcessVendorVideoTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Tes ini menguji job ffmpeg V3: nyalakan konversi server-side (default mati).
+        config(['media.video.processing' => true]);
         Storage::fake('r2_private');
         $this->vendor = Vendor::firstOrFail();
     }

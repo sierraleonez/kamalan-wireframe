@@ -117,7 +117,7 @@ class VendorVideoController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /** Halaman create: tandai unggahan selesai; baris tetap berstatus processing dan menunggu ditautkan ke vendor baru. */
+    /** Halaman create: tandai unggahan selesai; baris menunggu ditautkan ke vendor baru (processing bila konversi aktif, ready bila mati). */
     public function attach(Request $request, VendorVideo $video): JsonResponse
     {
         $this->authorizeRow($request, $video);
