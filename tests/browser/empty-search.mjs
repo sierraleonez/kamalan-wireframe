@@ -1,4 +1,5 @@
 // Uji browser keadaan kosong pencarian di halaman daftar (card P3c-2) — Playwright 390px & 1280px.
+// Mulai server dengan: scripts/test-server.sh up <wt> 8042
 // Jalankan: BASE=http://127.0.0.1:8042 node tests/browser/empty-search.mjs [chromium|webkit]
 // Butuh server lokal berisi demo katalog (Tests\Support\DemoCatalogSeeder) dan Playwright.
 import { chromium, webkit } from 'playwright';

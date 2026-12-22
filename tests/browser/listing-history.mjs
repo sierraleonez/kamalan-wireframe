@@ -5,6 +5,7 @@
 // navigasi putus. Di sini: tiap muat halaman / kedatangan SPA ≤ 3 panggilan history, dan 10
 // navigasi SPA cepat + centang filter di WebKit selesai tanpa error.
 //
+// Mulai server dengan: scripts/test-server.sh up <wt> 8039
 // Jalankan: BASE=http://127.0.0.1:8039 node tests/browser/listing-history.mjs
 // Butuh server lokal berisi demo katalog (Tests\Support\DemoCatalogSeeder) dan Playwright
 // (Chromium + WebKit; PLAYWRIGHT_BROWSERS_PATH atau ~/.cache/ms-playwright).

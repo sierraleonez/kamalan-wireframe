@@ -1,4 +1,5 @@
 // Uji browser daftar tanpa batas (card #14, P2b) — Playwright di 390px (HP) dan 1280px (desktop).
+// Mulai server dengan: scripts/test-server.sh up <wt> 8041
 // Jalankan: BASE=http://127.0.0.1:8041 node tests/browser/infinite-scroll.mjs [chromium|webkit]
 // Butuh server lokal berisi demo katalog (Tests\Support\DemoCatalogSeeder) dan Playwright.
 import { chromium, webkit } from 'playwright';

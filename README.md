@@ -205,14 +205,54 @@ BASE=http://127.0.0.1:8000 node tests/browser/smoke.mjs   # alur di browser, des
 lewat `Tests\Support\DemoCatalogSeeder`) di setiap tes, jadi tidak perlu MySQL dan tes tidak
 bergantung pada data yang diedit tim.
 
-Tes paritas slug JS membutuhkan node (image `kamalan-php` tidak punya node; tanpa node tes itu di-skip):
-`docker run --rm -e APP_URL=https://kamalan.eventaries.cloud -v "$PWD":/app -w /app kamalan-php:latest sh -c 'apk add --no-cache nodejs >/dev/null && php artisan test'`.
+Tes paritas slug JS membutuhkan node (image `kamalan-php` tidak punya node; tanpa node tes itu di-skip);
+lihat bagian **Menjalankan tes (Running tests)** di bawah untuk perintah suite lengkapnya.
 
 Membandingkan dengan halaman yang disetujui (situs di port 8123):
 
 ```sh
 node tests/browser/compare-design.mjs /tmp/banding 1280 light   # juga: 390, dark
 ```
+
+### Menjalankan tes (Running tests)
+
+Untuk kerja di worktree. PHP hanya ada di docker (`kamalan-php:latest`); node + Playwright jalan
+di host dari `node_modules` (image tidak punya node, jadi tes slug JS di-skip tanpa `apk add`).
+
+```sh
+# Suite lengkap (yang dijalankan scripts/test-suite.sh juga; nodejs di-apk-add untuk tes slug JS):
+docker run --rm -e APP_URL=https://kamalan.eventaries.cloud -v <wt>:/app -w /app \
+  kamalan-php:latest sh -c 'apk add --no-cache nodejs >/dev/null && php artisan test'
+
+# Satu tes saja (--filter):
+docker run --rm -e APP_URL=https://kamalan.eventaries.cloud -v <wt>:/app -w /app \
+  kamalan-php:latest sh -c 'apk add --no-cache nodejs >/dev/null && php artisan test --filter NamaTes'
+```
+
+Lewat skrip (dari root worktree):
+
+```sh
+scripts/wt-setup.sh <wt>                       # vendor (cp -a), node_modules (symlink), .env, npm run build
+scripts/test-suite.sh <wt> [--filter NamaTes]  # suite di container, ber-lock per worktree
+scripts/test-server.sh up <wt> [port]          # server browser, port default 8042; cetak BASE=...
+scripts/test-server.sh status <wt> [port]
+scripts/test-server.sh down <wt> [port]
+```
+
+- `wt-setup.sh` melewati langkah yang sudah selesai; aman dijalankan berulang. `.env` disalin dari
+  checkout utama dan isinya tidak pernah dicetak.
+- `test-server.sh up` menjalankan container `ktest-<basename>` sebagai user host, dengan sqlite
+  dan views terkompilasi di `/tmp/ktest-<basename>/`, lalu migrasi + seed `Tests\Support\DemoCatalogSeeder`.
+  Kalau container worktree itu sudah jalan, `up` hanya mencetak `BASE`-nya; kalau ada `ktest-*` lain
+  yang jalan, `up` menolak dan menyebut namanya. `down` menghapus container dan `/tmp/ktest-<basename>/`.
+- `test-suite.sh` memegang lock `/tmp/ktest-<basename>.lock` (tunggu maks. 10 menit) supaya suite
+  dan server tidak pernah memakai worktree yang sama bersamaan — keduanya menulis
+  `storage/framework/testing`. `test-server.sh up` menolak selama lock dipegang. Container suite
+  jalan sebagai root karena `apk add nodejs`; setelah selesai `storage/`, `bootstrap/cache/`,
+  `public/`, dan `.phpunit.result.cache` di-chown balik ke user host.
+- Tes browser memakai `BASE` dari `test-server.sh up`. Jalankan **satu engine browser pada satu
+  waktu** (chromium atau webkit, jangan keduanya bersamaan) — memori ketat; satu server `ktest-*`
+  dan satu browser sekaligus.
 
 ## Benchmark
 

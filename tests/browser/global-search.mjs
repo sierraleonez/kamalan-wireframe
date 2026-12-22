@@ -1,4 +1,5 @@
 // Uji browser pencarian global di header (card #16, P3b) — Playwright di 390px dan 1280px.
+// Mulai server dengan: scripts/test-server.sh up <wt> 8033
 // Jalankan: BASE=http://127.0.0.1:8033 node tests/browser/global-search.mjs [chromium|webkit]
 // Butuh server lokal berisi demo katalog (Tests\Support\DemoCatalogSeeder) dan Playwright (node_modules).
 import { chromium, webkit } from 'playwright';

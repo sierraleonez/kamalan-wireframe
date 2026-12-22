@@ -1,5 +1,5 @@
 // Smoke test browser: alur utama di desktop dan HP.
-// Pakai: BASE=http://127.0.0.1:8000 node tests/browser/smoke.mjs
+// Pakai: scripts/test-server.sh up <wt> <port> lalu BASE=http://127.0.0.1:<port> node tests/browser/smoke.mjs
 import { chromium } from 'playwright';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8000';

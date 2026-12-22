@@ -1,5 +1,6 @@
 // Uji browser status kosong pencarian global (card P3c-3) — Playwright di 390px dan 1280px,
 // panel header dan halaman /cari, termasuk setelah satu navigasi SPA (wire:navigate).
+// Mulai server dengan: scripts/test-server.sh up <wt> 8041
 // Jalankan: BASE=http://127.0.0.1:8041 node tests/browser/global-search-empty.mjs [chromium|webkit]
 // Butuh server lokal berisi demo katalog (Tests\Support\DemoCatalogSeeder) dan Playwright.
 import { chromium, webkit } from 'playwright';
