@@ -20,12 +20,37 @@ exec 9>"$root/lock"
 flock -n 9 || { echo "Another deploy is running" >&2; exit 1; }
 
 point() { ln -sfn "$1" "$root/current.new" && mv -Tf "$root/current.new" "$root/current"; }
+# PHP caches where a path leads (realpath cache: 120 s; opcache: until the worker restarts), so switching
+# a symlink alone can leave it running the old release. The site root is therefore a real directory, web/,
+# whose small index.php names the release directly. Rewriting that file is noticed within seconds.
+publish() {
+  local dir=$root/releases/$1/public front=index.php item base
+  [[ ! -f "$dir/front.php" ]] || front=front.php
+  mkdir -p "$root/web"
+  for item in "$dir"/*; do
+    base=$(basename "$item")
+    case $base in index.php | front.php) ;; *) ln -sfn "$root/current/public/$base" "$root/web/$base" ;; esac
+  done
+  cp "$dir/.htaccess" "$root/web/.htaccess.new" && mv -f "$root/web/.htaccess.new" "$root/web/.htaccess"
+  printf "<?php\nheader('X-Release: %s');\nrequire '%s';\n" "$1" "$dir/$front" > "$root/web/index.php.new"
+  point "$root/releases/$1"
+  mv -f "$root/web/index.php.new" "$root/web/index.php"
+}
+running() { curl -sS --max-time 10 -o /dev/null -D - "$url/up?$RANDOM$RANDOM" 2>/dev/null | tr -d '\r' | sed -n 's/^[Xx]-[Rr]elease: //p'; }
+# Several matches in a row, because requests are spread over several workers.
+wait_for_php() {
+  local ok=0 end=$((SECONDS + ${KAMALAN_WAIT:-150}))
+  while (( SECONDS < end )); do
+    if [[ "$(running)" == "$1" ]]; then ok=$((ok + 1)); else ok=0; fi
+    (( ok < 12 )) || return 0
+    sleep 0.5
+  done
+  return 1
+}
 healthy() {
-  local want got i
-  want=$(cat "$root/current/public/version.txt")
+  local i
   for i in 1 2 3 4 5 6; do
-    got=$(curl -fsS --max-time 10 "$url/version.txt?$RANDOM$i" 2>/dev/null || true)
-    if [[ "$got" == "$want" ]] && curl -fsS --max-time 15 -o /dev/null "$url/up" && curl -fsS --max-time 15 -o /dev/null "$url/"; then return 0; fi
+    if curl -fsS --max-time 15 -o /dev/null "$url/up?$RANDOM$i" && curl -fsS --max-time 15 -o /dev/null "$url/?$RANDOM$i"; then return 0; fi
     sleep 5
   done
   return 1
@@ -34,8 +59,12 @@ healthy() {
 previous=$(readlink "$root/current" 2>/dev/null || true)
 
 if (( rollback )); then
-  point "$rel"
-  (cd "$rel" && rm -f bootstrap/cache/catalog.php && php artisan up)
+  cd "$rel"
+  php artisan down --retry=30
+  rm -f bootstrap/cache/catalog.php
+  publish "$name"
+  wait_for_php "$name" || echo "PHP did not confirm $name in time" >&2
+  php artisan up
   healthy || { echo "Rolled back to $name, but the site is not healthy" >&2; exit 1; }
   echo "Rolled back to $name. The database was not changed."
   exit 0
@@ -85,21 +114,39 @@ php artisan migrate --force
 
 trap 'echo "Switching releases failed; the site may be in maintenance mode. Backup: $backup" >&2' ERR
 rm -f bootstrap/cache/catalog.php
-point "$rel"
+publish "$name"
 if [[ ! -L "$web" ]]; then
   # First release only: the old site directory is kept next to the new link.
   mv "$web" "$web.before-pipeline"
-  ln -s "$root/current/public" "$web"
+  ln -s "$root/web" "$web"
+elif [[ "$(readlink "$web")" != "$root/web" ]]; then
+  # v1.0.1 linked straight to its release. PHP may remember that path, so make the old file forward here.
+  if [[ -n "$previous" && ! -f "$previous/public/front.php" ]]; then
+    cp "$previous/public/index.php" "$previous/public/front.php"
+    printf "<?php\nrequire '%s';\n" "$root/web/index.php" > "$previous/public/index.php.new"
+    mv -f "$previous/public/index.php.new" "$previous/public/index.php"
+  fi
+  ln -sfn "$root/web" "$web.new" && mv -Tf "$web.new" "$web"
 fi
-php artisan up
 trap - ERR
 
-if ! healthy; then
+# Still in maintenance mode: old code must not serve visitors on the new database.
+good=1
+wait_for_php "$name" || { good=0; echo "PHP is still not running $name" >&2; }
+if (( good )); then
+  php artisan up
+  healthy || good=0
+fi
+
+if (( ! good )); then
   if [[ "$pending" == 0 && -n "$previous" ]]; then
-    point "$previous"
+    php artisan down --retry=30
+    publish "$(basename "$previous")"
+    wait_for_php "$(basename "$previous")" || true
+    php artisan up
     echo "Health check failed; switched back to $previous" >&2
   else
-    echo "Health check failed. Migrations ran, so it was NOT rolled back automatically. Backup: $backup" >&2
+    echo "Health check failed. Migrations ran, so it was NOT rolled back automatically; the site may be in maintenance mode. Backup: $backup" >&2
   fi
   exit 1
 fi
