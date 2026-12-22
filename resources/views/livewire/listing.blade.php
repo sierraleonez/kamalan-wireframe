@@ -11,13 +11,7 @@
   @if ($p['banner'])
     @include('partials.category-banner', ['slides' => $p['banner']['slides'], 'interval' => $p['banner']['interval']])
   @endif
-  <div class="list-head">
-    <p class="eyebrow">{{ $p['eyebrow'] }}</p>
-    <h1 class="display">{{ $p['h1'] }}</h1>
-    @if ($p['intro'])
-      @foreach ($p['intro'] as $para)<p class="lead">{{ $para }}</p>@endforeach
-    @endif
-  </div>
+  <h1 class="sr">{{ $p['h1'] }}</h1>
 
   @php
     // Kotak cari (kartu #15): form GET biasa ke alamat kan ini (jalan tanpa JS; Enter mengirim q

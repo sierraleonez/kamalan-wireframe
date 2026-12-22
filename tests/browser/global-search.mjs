@@ -87,8 +87,10 @@ async function desktop(browser, dark = false) {
         ok(!!vbox && vbox.y >= pbox.y && vbox.y + vbox.height <= pbox.y + pbox.height, 'baris vendor pertama terlihat tanpa scroll panel (' + Math.round(vbox?.y ?? -1) + '..' + Math.round((vbox?.y ?? 0) + (vbox?.height ?? 0)) + ' dalam panel ' + Math.round(pbox.y) + '..' + Math.round(pbox.y + pbox.height) + ')');
     }
     const allHref = await page.locator('#gs-all').getAttribute('href');
-    ok(/^\/(wedding|corporate|ulang-tahun|baby-kids|social-gathering|perayaan)\/vendor\?q=ballroom$/.test(allHref), 'Lihat semua → /{jenis}/vendor?q=ballroom (' + allHref + ')');
-    ok((await page.locator('#gs-all').innerText()).includes('Lihat semua hasil "ballroom"'), 'label Lihat semua memakai kueri');
+    ok(allHref === '/cari?q=ballroom', 'Semua: Lihat semua → /cari?q=ballroom (' + allHref + ')');
+    const allLabel = (await page.locator('#gs-all .gs-t').innerText()).trim();
+    ok(/^Lihat semua hasil \(\d+\)$/.test(allLabel), 'Semua: label Lihat semua = "Lihat semua hasil (N)" tanpa jenis acara (' + allLabel + ')');
+    ok(!/Wedding|Corporate|Ulang Tahun|Baby|Social|Celebration|Perayaan/i.test(allLabel), 'Semua: label Lihat semua tidak menyebut jenis acara');
     {
         // "+N lainnya" = tautan ke daftar lihat semua, bukan teks mati; tidak termasuk indeks keyboard.
         const more = page.locator('.gs-grp[data-grp="cat"] .gs-more');
@@ -254,7 +256,7 @@ async function recents(browser) {
     await page.reload();
     await page.waitForSelector('[data-gs]');
     const q = '#gs-q';
-    // Simpan 7 kueri lewat Enter di Lihat semua → kembali ke /.
+    // Simpan 7 kueri lewat Enter di Lihat semua (Semua → /cari?q=…) → kembali ke /.
     for (const term of ['venue', 'catering', 'eo', 'dekorasi', 'dokumentasi', 'hiburan', 'rooftop']) {
         await page.goto(BASE + '/');
         await page.waitForSelector('[data-gs]');
@@ -262,7 +264,7 @@ async function recents(browser) {
         await page.locator(q).fill(term);
         await page.waitForSelector('#gs-all');
         await page.keyboard.press('Enter');
-        await page.waitForURL((u) => u.pathname.endsWith('/vendor') && u.searchParams.get('q') === term);
+        await page.waitForURL((u) => u.pathname === '/cari' && u.searchParams.get('q') === term);
     }
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('kamalan_search_recent') || '[]'));
     ok(stored.length === 5 && stored[0] === 'rooftop', 'maks. 5, terbaru di depan: ' + JSON.stringify(stored));
@@ -327,9 +329,9 @@ async function noResultAndNoJs(browser) {
     await page.waitForSelector('[data-gs-empty]:visible');
     ok((await page.locator('[data-gs-empty]').innerText()).includes('Tidak ada hasil untuk "zzzzqqq"'), 'pesan tanpa hasil memakai kueri');
     ok(await page.locator('#gs-all').count() === 0, 'tidak ada Lihat semua saat tanpa hasil');
-    // "Lihat semua" tanpa JS: form GET ke /wedding/vendor?q=.
+    // "Lihat semua" tanpa JS: form GET ke /cari?q= (Semua).
     const action = await page.locator('.nsearch-form').getAttribute('action');
-    ok(action === '/wedding/vendor', 'form tanpa JS → /wedding/vendor');
+    ok(action === '/cari', 'form tanpa JS → /cari');
     ok(await page.locator('.nsearch-form').getAttribute('method') === 'GET', 'form GET');
     await ctx.close();
 
@@ -343,7 +345,7 @@ async function noResultAndNoJs(browser) {
     ok(nojsHtml.includes('data-gs-noscript') && nojsHtml.includes('id="gs-tpl"'), 'tanpa JS: <noscript> + form GET ada di HTML');
     const tplJson = await p2.evaluate(() => document.getElementById('gs-tpl')?.textContent || '');
     const tpl = JSON.parse(tplJson);
-    ok(/<form class="nsearch-form" data-gs-form method="GET" action="\/wedding\/vendor" role="search"/.test(tpl) && tpl.includes('onclick='), 'tanpa JS: HTML form GET + onclick pembuka tersedia untuk <noscript>');
+    ok(/<form class="nsearch-form" data-gs-form method="GET" action="\/cari" role="search"/.test(tpl) && tpl.includes('onclick='), 'tanpa JS: HTML form GET + onclick pembuka tersedia untuk <noscript>');
     await p2.evaluate(() => {
         const nav = document.querySelector('.nav-right');
         nav.insertAdjacentHTML('afterbegin', JSON.parse(document.getElementById('gs-tpl').textContent));
@@ -353,8 +355,8 @@ async function noResultAndNoJs(browser) {
     });
     ok(await p2.locator('.nsearch-form').isVisible(), 'tanpa JS: form cari terlihat di desktop');
     await p2.locator('.nsearch-form input').fill('ballroom');
-    await Promise.all([p2.waitForURL(/\/wedding\/vendor\?q=ballroom/), p2.locator('.nsearch-form input').press('Enter')]);
-    ok(p2.url().endsWith('/wedding/vendor?q=ballroom'), 'tanpa JS: GET /wedding/vendor?q=ballroom');
+    await Promise.all([p2.waitForURL(/\/cari\?q=ballroom/), p2.locator('.nsearch-form input').press('Enter')]);
+    ok(p2.url().endsWith('/cari?q=ballroom'), 'tanpa JS: GET /cari?q=ballroom');
     await ctx2.close();
     ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
 }
@@ -520,6 +522,79 @@ async function spaNavigate(browser) {
     }
 }
 
+// Card #36: chip "Semua" → Enter dan "Lihat semua" membuka halaman hasil semua jenis acara /cari?q=…;
+// chip jenis acara tetap ke /{type}/vendor?q=…
+async function semuaGoesToCariResults(browser) {
+    console.log('\n== chip Semua: Enter & Lihat semua → /cari?q=…; chip jenis acara → /{type}/vendor ==');
+    {
+        // Semua + Enter → /cari dengan q.
+        const { ctx, page, errors } = await openPage(browser, { width: 1280, height: 900 });
+        await page.evaluate(() => localStorage.clear());
+        await page.reload();
+        await page.waitForSelector('[data-gs]');
+        const q = '#gs-q';
+        await page.locator(q).click();
+        await page.keyboard.type('ballroom', { delay: 20 });
+        await page.waitForSelector('.gs-grp');
+        ok(await page.locator('.gs-chip[data-type=""]').getAttribute('aria-checked') === 'true', 'chip Semua aktif (aria-checked)');
+        ok(await page.locator('#gs-all').getAttribute('href') === '/cari?q=ballroom', 'Semua: href Lihat semua = /cari?q=ballroom');
+        // Enter pada kolom cari (tanpa baris tersorot) → Lihat semua = /cari?q=ballroom.
+        await Promise.all([page.waitForURL((u) => u.pathname === '/cari' && u.searchParams.get('q') === 'ballroom'), page.keyboard.press('Enter')]);
+        const u1 = new URL(page.url());
+        ok(u1.pathname === '/cari' && u1.searchParams.get('q') === 'ballroom' && !u1.searchParams.has('type'), 'Semua + Enter → /cari?q=ballroom tanpa type (' + page.url() + ')');
+        ok(await page.locator('[data-cari-results]').isVisible() && /^Di semua jenis acara: \d+ vendor cocok\.$/.test(await page.locator('[data-cari-count]').innerText()), 'halaman /cari menampilkan hasil semua jenis acara (' + await page.locator('[data-cari-count]').innerText() + ')');
+        await ctx.close();
+        ok(errors.length === 0, 'Semua + Enter tanpa error JS: ' + errors.join(' | '));
+    }
+    {
+        // Semua + klik "Lihat semua" → /cari dengan q.
+        const { ctx, page, errors } = await openPage(browser, { width: 1280, height: 900 });
+        await page.evaluate(() => localStorage.clear());
+        await page.reload();
+        await page.waitForSelector('[data-gs]');
+        const q = '#gs-q';
+        await page.locator(q).click();
+        await page.keyboard.type('ballroom', { delay: 20 });
+        await page.waitForSelector('.gs-grp');
+        const label = (await page.locator('#gs-all .gs-t').innerText()).trim();
+        ok(/^Lihat semua hasil \(\d+\)$/.test(label), 'Semua: label Lihat semua = "Lihat semua hasil (N)" (' + label + ')');
+        ok(!/Wedding|Corporate|Ulang Tahun|Baby|Social|Celebration|Perayaan/i.test(label), 'Semua: label Lihat semua tidak menyebut jenis acara');
+        await Promise.all([page.waitForURL((u) => u.pathname === '/cari' && u.searchParams.get('q') === 'ballroom'), page.locator('#gs-all').click()]);
+        const u2 = new URL(page.url());
+        ok(u2.pathname === '/cari' && u2.searchParams.get('q') === 'ballroom' && !u2.searchParams.has('type'), 'Semua + klik Lihat semua → /cari?q=ballroom tanpa type (' + page.url() + ')');
+        ok(await page.locator('[data-cari-results]').isVisible(), 'halaman /cari menampilkan hasil');
+        ok(await page.locator('.cari-all').getAttribute('href') === '/cari?q=ballroom', 'halaman /cari: Lihat semua untuk Semua tetap /cari?q=ballroom');
+        await ctx.close();
+        ok(errors.length === 0, 'Semua + Lihat semua tanpa error JS: ' + errors.join(' | '));
+    }
+    {
+        // Chip jenis acara (Corporate) + Enter → /{type}/vendor.
+        const { ctx, page, errors } = await openPage(browser, { width: 1280, height: 900 });
+        await page.evaluate(() => localStorage.clear());
+        await page.reload();
+        await page.waitForSelector('[data-gs]');
+        const q = '#gs-q';
+        await page.locator(q).click();
+        await page.keyboard.type('ballroom', { delay: 20 });
+        await page.waitForSelector('.gs-grp');
+        const chipCall = page.waitForResponse((r) => r.url().includes('/cari?') && r.url().includes('type=corporate'));
+        await page.locator('.gs-chip[data-type="corporate"]').click();
+        await chipCall;
+        await page.waitForSelector('.gs-grp');
+        await page.waitForTimeout(80);
+        ok(await page.locator('.gs-chip[data-type="corporate"]').getAttribute('aria-checked') === 'true', 'chip Corporate aktif');
+        ok(await page.locator('#gs-all').getAttribute('href') === '/corporate/vendor?q=ballroom', 'Corporate: href Lihat semua = /corporate/vendor?q=ballroom');
+        // Fokus kembali ke kolom cari (seperti pengunjung yang mengetik lalu Enter), chip Corporate tetap aktif.
+        await page.locator(q).click();
+        await page.waitForTimeout(80);
+        // Enter pada kolom cari setelah chip Corporate dipilih → /corporate/vendor?q=ballroom.
+        await Promise.all([page.waitForURL((u) => u.pathname === '/corporate/vendor' && u.searchParams.get('q') === 'ballroom'), page.keyboard.press('Enter')]);
+        ok(new URL(page.url()).pathname === '/corporate/vendor' && new URL(page.url()).searchParams.get('q') === 'ballroom', 'chip jenis acara + Enter → /corporate/vendor?q=ballroom (' + page.url() + ')');
+        await ctx.close();
+        ok(errors.length === 0, 'chip jenis acara + Enter tanpa error JS: ' + errors.join(' | '));
+    }
+}
+
 const ENGINE = (process.argv[2] || process.env.ENGINE || 'chromium').toLowerCase();
 const browser = await (ENGINE === 'webkit' ? webkit : chromium).launch();
 try {
@@ -533,6 +608,7 @@ try {
     await noResultAndNoJs(browser);
     await phone(browser);
     await phone(browser, true);
+    await semuaGoesToCariResults(browser);
 } finally {
     await browser.close();
 }

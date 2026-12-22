@@ -223,7 +223,18 @@ class GlobalSuggestTest extends TestCase
         $html = $this->get('/cari?q=ballroom')->assertOk()->getContent();
         $this->assertStringContainsString('data-cari-results', $html);
         $this->assertStringContainsString('Venue di Corporate', $html);
-        $this->assertStringContainsString('Lihat semua hasil "ballroom"', $html);
+        // Semua jenis acara (card #36): halaman tidak menautkan dirinya sendiri — satu-satunya
+        // href="/cari?q=ballroom" adalah chip "Semua" yang aktif; tanpa "Lihat semua hasil (N)";
+        // baris "+N lainnya" jadi <span> yang mengarahkan ke chip jenis acara.
+        $total = array_sum(GlobalSearch::search('ballroom')['groups'][0]['counts']);
+        $this->assertSame(1, substr_count($html, 'href="/cari?q=ballroom"'));
+        $this->assertStringNotContainsString('class="gs-all cari-all"', $html);
+        $this->assertStringNotContainsString('<a class="gs-more"', $html);
+        $this->assertStringNotContainsString('Lihat semua hasil ('.$total.')', $html);
+        $this->assertStringContainsString('pilih jenis acara di atas untuk melihat semuanya', $html);
+        // Chip jenis acara tetap ada dan menaut ke /cari?q=ballroom&type=….
+        $this->assertStringContainsString('href="/cari?q=ballroom&amp;type=wedding"', $html);
+        $this->assertStringContainsString('href="/cari?q=ballroom&amp;type=corporate"', $html);
         $this->assertStringNotContainsString('data-cari-empty', $html);
         $this->assertStringNotContainsString('data-cari-suggest-toggle', $html);
         // Kueri dengan hasil tidak pernah diberi saran (walau salah satu katanya "mirip" kata kamus).

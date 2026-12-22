@@ -217,6 +217,24 @@ class SiteTest extends TestCase
         $this->get('/wedding/venue/hitung')->assertNotFound();
     }
 
+    public function test_listing_pages_hide_the_intro_and_keep_only_a_visually_hidden_h1(): void
+    {
+        // Kartu #35: judul & pengantar di atas daftar tidak tampil; h1 tetap ada untuk pembaca layar.
+        // (Kelas .list-head masih dipakai halaman lain, mis. /tersimpan, jadi hanya div pembungkus daftar
+        // yang dicek lewat .lv di listing.)
+        foreach (['/wedding/venue' => 'Venue pernikahan di Jabodetabek', '/wedding/venue/jakarta-selatan' => 'Venue pernikahan di Jakarta Selatan', '/wedding/vendor' => 'Semua vendor pernikahan'] as $path => $h1) {
+            $html = $this->get($path)->assertOk()->getContent();
+            $this->assertStringNotContainsString('class="lead"', $html, $path);
+            $this->assertStringContainsString('<h1 class="sr">'.$h1.'</h1>', $html, $path);
+            // Pembungkus daftar tidak lagi membuka dengan blok judul/eyebrow sebelum bar cari.
+            $start = strpos($html, 'class="lv"');
+            $this->assertNotFalse($start, $path);
+            $head = substr($html, $start, 1800);
+            $this->assertStringNotContainsString('<p class="eyebrow">', $head, $path);
+            $this->assertStringNotContainsString('class="list-head"', $head, $path);
+        }
+    }
+
     public function test_saved_data_returns_cards_for_valid_keys_only(): void
     {
         $this->getJson('/tersimpan/data?keys=v:wedding:ballroom-kebayoran,b:wedding:paket-intimate-wedding-150-pax,v:corporate:taman-cilandak,x:y:z')

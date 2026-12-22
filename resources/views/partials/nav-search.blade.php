@@ -1,4 +1,4 @@
-{{-- Pencarian global di header (card #16, P3b). Tanpa JS: form GET biasa ke /{type}/vendor?q=… --}}
+{{-- Pencarian global di header (card #16, P3b). Tanpa JS: form GET biasa ke /cari?q=… (Semua); chip jenis acara ditangani JS. --}}
 {{-- Mode <noscript> (tanpa JS): tombol membuka form GET di tempat (data-gs="noscript" + onclick).
      Dengan JS: data-gs jadi "on" (onclick no-op) dan @click Alpine memanggil openPhone($event). --}}
 <div class="nsearch" {{ !empty($noscript) ? 'data-gs="noscript"' : 'data-gs' }} data-cfg="{{ json_encode($search) }}" x-data="globalSearch()" @keydown.escape="onEsc($event)" @focusin="onFocusIn($event)">
@@ -104,7 +104,7 @@
           <template x-if="hasResults && seeAll">
             <a class="gs-all" id="gs-all" role="option" :href="seeAll.href" :data-see-all="seeAll.type" :aria-selected="(activeId === 'gs-all').toString()" :class="{ on: activeId === 'gs-all' }"
               @mousemove="active = flat.length" @click="onSeeAll($event)">
-              <span class="gs-t" x-text="'Lihat semua hasil &quot;' + trimmed + '&quot;'"></span>
+              <span class="gs-t" x-text="seeAllLabel"></span>
               <span class="gs-arrow" aria-hidden="true">→</span>
             </a>
           </template>

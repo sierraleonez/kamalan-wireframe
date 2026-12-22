@@ -685,9 +685,7 @@ final class Pages
             'areas' => $areas,
             'crumb' => P::crumb($crumb),
             'banner' => $pick !== null ? Catalog::image('categoryHeroes', $pick) : null,
-            'eyebrow' => count($base).' '.($pick === null ? 'vendor '.mb_strtolower($typeNoun) : mb_strtolower($catName)).' · '.$where,
             'h1' => $h1,
-            'intro' => $zero ? null : ($pick === null ? Copy::allIntro($type, $areas ?: null, count($base)) : Copy::listingIntro($type, $pick, $areas ?: null, count($base))),
             'catNoun' => $catNoun,
             'emptySearch' => $emptySearch,
             'query' => $q,
@@ -1453,6 +1451,10 @@ final class Pages
         $counts = $data['groups'][0]['counts'] ?? [];
         $hasResults = ! empty($data['groups']) || ! empty($data['vendors']) || ! empty($data['bundles']);
 
+        // Tanpa jenis acara dipilih (Semua): "Lihat semua" di /cari?q=… akan menautkan halaman ke
+        // dirinya sendiri (card #36), jadi baris "+N lainnya" tidak bertautan dan mengarahkan ke
+        // chip jenis acara di atas; baris "Lihat semua hasil (N)" tidak dirender sama sekali.
+        $allTypes = ($data['seeAll']['type'] ?? null) === null;
         $groups = [];
         foreach ($data['groups'] ?? [] as $g) {
             $groups[] = [
@@ -1462,7 +1464,12 @@ final class Pages
                     'meta' => $r['meta'].' vendor',
                     'href' => $r['href'],
                 ], $g['rows']),
-                'more' => ($g['more'] ?? 0) > 0 ? ['label' => $g['moreText'].' · Lihat semua', 'href' => $data['seeAll']['href'] ?? null] : null,
+                'more' => ($g['more'] ?? 0) > 0 ? [
+                    'label' => $allTypes
+                        ? '+'.($g['more'] ?? 0).' lainnya, pilih jenis acara di atas untuk melihat semuanya'
+                        : $g['moreText'].' · Lihat semua',
+                    'href' => $allTypes ? null : ($data['seeAll']['href'] ?? null),
+                ] : null,
             ];
         }
         if (! empty($data['vendors'])) {

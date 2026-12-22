@@ -103,7 +103,7 @@ async function panel(browser, width, height, label, afterSpa = false) {
     const inpVal = await page.locator(width >= 1024 ? '#gs-q' : '#gs-qp').inputValue();
     ok(inpVal === 'ballroom', 'kolom cari berisi "ballroom" setelah klik saran');
     ok((await page.locator('.gs-grp').first().innerText()).length > 0, 'hasil "ballroom" dirender');
-    ok(/^\/(wedding|corporate)\/vendor\?q=ballroom$/.test(await page.locator('#gs-all').getAttribute('href')), 'Lihat semua → /{type}/vendor?q=ballroom (' + (await page.locator('#gs-all').getAttribute('href')) + ')');
+    ok(await page.locator('#gs-all').getAttribute('href') === '/cari?q=ballroom', 'Semua: Lihat semua → /cari?q=ballroom (' + (await page.locator('#gs-all').getAttribute('href')) + ')');
     ok(await page.locator('[data-gs-tips]:visible').count() === 0, 'tips/grid tidak tampil saat ada hasil');
     await closePanel(page, width);
 
@@ -194,7 +194,8 @@ async function cari(browser, width, height, label) {
     await page.waitForSelector('[data-cari-results]');
     ok(page.url().includes('/cari?q=ballroom'), 'klik saran → /cari?q=ballroom (' + page.url() + ')');
     ok(await page.locator('[data-cari-empty]').count() === 0 && await page.locator('[data-cari-results]').isVisible(), 'hasil "ballroom" tampil, status kosong hilang');
-    ok(await page.locator('.cari-all .gs-t').innerText() === 'Lihat semua hasil "ballroom"', 'tautan Lihat semua hasil');
+    ok(/^Lihat semua hasil \(\d+\)$/.test(await page.locator('.cari-all .gs-t').innerText()), 'tautan Lihat semua hasil (N) untuk Semua (' + (await page.locator('.cari-all .gs-t').innerText()) + ')');
+    ok(await page.locator('.cari-all').getAttribute('href') === '/cari?q=ballroom', 'tautan Lihat semua hasil → /cari?q=ballroom');
     ok(await page.locator('.cari-chips .gs-chip.on').innerText() === 'Semua', 'chip tetap Semua di hasil');
     await shot(page, `${width}-cari-results`);
 

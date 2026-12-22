@@ -116,7 +116,8 @@ class MultiAreaFilterTest extends TestCase
     {
         $html = $this->get('/wedding/venue/jakarta-selatan')->assertOk()->getContent();
         $this->assertStringContainsString('Venue pernikahan di Jakarta Selatan', $html);
-        $this->assertStringContainsString('class="lead"', $html);
+        $this->assertStringContainsString('<h1 class="sr">Venue pernikahan di Jakarta Selatan</h1>', $html);
+        $this->assertStringNotContainsString('class="lead"', $html);
         $this->assertStringContainsString('<link rel="canonical" href="'.url('/wedding/venue/jakarta-selatan').'">', $html);
 
         // ?area=di halaman pendarat: area itu + area pendarat tampil, judul/tulisan tetap milik pendarat.
@@ -125,8 +126,6 @@ class MultiAreaFilterTest extends TestCase
         $this->assertSame($direct['total'], $p['total']);
         $this->assertStringContainsString('Jakarta Selatan', $p['h1']);
         $this->assertSame($p['h1'], $p['title']); // judul & h1 milik area pendarat
-        $this->assertNotEmpty($p['intro']);
-        $this->assertStringContainsString('Jakarta Selatan', $p['intro'][0]);
         $this->assertSame('jakarta-selatan,depok', $p['area']);
         $on = array_column(array_filter($p['areaGroup']['options'], fn ($o) => $o['on']), 'id');
         $this->assertSame(['jakarta-selatan', 'depok'], array_values($on));
@@ -751,8 +750,12 @@ class MultiAreaFilterTest extends TestCase
     {
         $total = count($this->slugs('wedding', 'venue', ['jakarta-selatan', 'depok']));
         $t = Livewire::withQueryParams(['area' => 'jakarta-selatan,depok'])->test(Listing::class, ['type' => 'wedding', 'cat' => 'venue']);
-        $t->assertSee($total.' venue');
-        $t->assertSee('Jakarta Selatan &amp; Depok', false);
+        $t->assertSee('<b>'.$total.'</b> venue', false);
+        // Kartu #35: label area tidak lagi tampil di atas daftar; h1 tersembunyi memuatnya.
+        $t->assertSee('<h1 class="sr">Venue pernikahan di Jakarta Selatan &amp; Depok</h1>', false);
+        $p = $t->viewData('p');
+        $this->assertSame(['jakarta-selatan', 'depok'], $p['areas']);
+        $this->assertSame(['Jakarta Selatan', 'Depok'], array_column(array_filter($p['chips'], fn ($c) => $c['key'] === 'area'), 'label'));
     }
 
     /* ---------------- pendarat biasa vs daftar query (asQuery) ---------------- */

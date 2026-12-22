@@ -760,14 +760,6 @@ Alpine.data('globalSearch', () => ({
     get trimmed() {
         return String(this.q || '').replace(/\s+/g, ' ').trim();
     },
-    get scopedType() {
-        return this.type || (this.data && this.data.seeAll ? this.data.seeAll.type : '');
-    },
-    get scopedName() {
-        const t = this.scopedType;
-        const hit = this.cfg.types.find((x) => x.slug === t);
-        return hit ? hit.name : (this.data && this.data.seeAll ? this.data.seeAll.name : 'semua acara');
-    },
 
     /* ---------- buka / tutup ---------- */
     openPhone(evt) {
@@ -980,6 +972,14 @@ Alpine.data('globalSearch', () => ({
     get seeAll() {
         return this.data && this.data.seeAll ? this.data.seeAll : null;
     },
+    // Label "Lihat semua": Semua (tanpa jenis acara) = total vendor lintas jenis acara, tanpa
+    // menyebut nama jenis acara; jenis acara dipilih = kueri seperti semula.
+    get seeAllLabel() {
+        const s = this.seeAll;
+        if (!s) return '';
+        if (this.type === '' && s.type === null) return 'Lihat semua hasil (' + (s.total ?? s.count ?? 0) + ')';
+        return 'Lihat semua hasil "' + this.trimmed + '"';
+    },
     get hasResults() {
         return this.flat.length > 0;
     },
@@ -1131,7 +1131,13 @@ Alpine.data('globalSearch', () => ({
     submit() {
         const q = this.trimmed;
         if (q === '') return;
-        this.go('/' + (this.scopedType || this.cfg.default) + '/vendor?q=' + encodeURIComponent(q).replace(/%20/g, '+'));
+        // Chip Semua (tanpa jenis acara) → halaman hasil semua jenis acara /cari?q=…. Chip jenis
+        // acara tetap ke daftar jenis acara itu /{type}/vendor?q=… (card #36).
+        if (this.type === '') {
+            this.go('/cari?q=' + encodeURIComponent(q).replace(/%20/g, '+'));
+            return;
+        }
+        this.go('/' + this.type + '/vendor?q=' + encodeURIComponent(q).replace(/%20/g, '+'));
     },
     onSubmit(e) {
         e.preventDefault();

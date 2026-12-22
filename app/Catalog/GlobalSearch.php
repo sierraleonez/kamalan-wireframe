@@ -19,13 +19,15 @@ namespace App\Catalog;
  *   terbanyak saat "Semua").
  * - Bundle: maks. BUNDLE_LIMIT; judul, nama + kategori + area EO, dan anggota bundle dicocokkan
  *   dengan Search::tokens / Search::fold yang sama.
- * - "Lihat semua hasil 'q'" → /{type}/vendor?q=…; dengan Semua = jenis acara dengan hasil terbanyak.
+ * - "Lihat semua hasil 'q'" → /{type}/vendor?q=… untuk satu jenis acara yang dipilih; untuk
+ *   Semua (tanpa jenis acara) → /cari?q=… (halaman hasil semua jenis acara, card #36), labelnya
+ *   tanpa nama jenis acara dan menyebut total vendor yang cocok lintas jenis acara.
  *
  * Bentuk JSON: 'groups' = satu grup ringkasan (atau [] kalau tidak ada hasil):
  *   ['type' => null, 'total' => semua vendor yang cocok, 'rows' => [4 baris maks.],
  *    'more' => sisa baris yang tidak tampil, 'moreText' => '+N lainnya di …',
  *    'counts' => [jenis acara => jumlah vendor cocok]]
- * ('type' => null = gabungan semua jenis acara; counts dipakai untuk "Lihat semua"). Baris
+ * ('type' => null = gabungan semua jenis acara; counts dipakai untuk hitungan per jenis acara). Baris
  * kategori/area membawa 'type' (jenis acaranya) dan 'typeName'. Dulu bentuknya satu grup per
  * jenis acara, yang membuat "Kategori & area" berulang dan mendorong Vendor ke bawah lipatan.
  * Top-level array adalah bentuk JSON endpoint; header() adalah props untuk panel header di
@@ -114,7 +116,8 @@ final class GlobalSearch
             ], Pages::catRow($slug));
         }
         return [
-            'action' => '/'.self::DEFAULT_TYPE.'/vendor',
+            // Tanpa JS (form GET biasa): Semua → /cari?q=…; chip jenis acara ditangani JS (submit()).
+            'action' => '/cari',
             'types' => $types,
             'default' => self::DEFAULT_TYPE,
             'max' => Search::MAX_LENGTH,
@@ -230,12 +233,21 @@ final class GlobalSearch
         $out['vendors'] = array_slice($ordered, 0, self::VENDOR_LIMIT);
         $out['bundles'] = $bundles;
         $out['best'] = $best;
-        $out['seeAll'] = $best === null ? null : [
+        // "Lihat semua": untuk jenis acara yang dipilih → daftar jenis acara itu; untuk Semua →
+        // halaman hasil semua jenis acara /cari?q=… (card #36). Tanpa hasil: tidak ada tautan.
+        $out['seeAll'] = $best === null ? null : ($picked !== null ? [
             'type' => $best['type'],
             'name' => $best['name'],
             'count' => $best['count'],
+            'total' => $total,
             'href' => self::seeAllHref($best['type'], $q),
-        ];
+        ] : [
+            'type' => null,
+            'name' => null,
+            'count' => $total,
+            'total' => $total,
+            'href' => self::allResultsHref($q),
+        ]);
 
         // Card P3c-3: tanpa hasil → "Ada N hasil di {Type} →" (jenis acara lain yang punya hasil)
         // dan saran ejaan "Maksud kamu: …?". Dengan hasil: keduanya tidak pernah dikirim.
@@ -286,6 +298,12 @@ final class GlobalSearch
     public static function seeAllHref(string $type, string $q): string
     {
         return Present::allVendorsPath($type, ['q' => $q]);
+    }
+
+    /** "Lihat semua" untuk Semua (tanpa jenis acara): halaman hasil semua jenis acara /cari?q=…. */
+    public static function allResultsHref(string $q): string
+    {
+        return '/cari?'.http_build_query(['q' => $q]);
     }
 
     private static function catGroup(string $type, string $cat, int $count, string $q): array
