@@ -343,4 +343,26 @@ class VendorVideoTest extends TestCase
             $this->assertTrue(Schema::hasColumn('vendor_videos', $column), "kolom $column hilang");
         }
     }
+
+    public function test_s3_upload_id_column_is_text_after_widen_migration(): void
+    {
+        // R2 mengembalikan UploadId multipart lebih dari 255 karakter; string(255) membuat
+        // CreateMultipartUpload gagal di MySQL. sqlite tidak menegakkan panjang varchar, jadi
+        // tipe kolomnya diperiksa langsung.
+        $migration = require database_path('migrations/2026_12_22_000004_widen_vendor_videos_s3_upload_id.php');
+
+        // Migrasi sudah jalan saat tes naik: kolomnya sudah text sebelum up() dipanggil lagi.
+        $this->assertSame('text', Schema::getColumnType('vendor_videos', 's3_upload_id'));
+        $migration->up();
+        $this->assertSame('text', Schema::getColumnType('vendor_videos', 's3_upload_id'));
+
+        // Kolom tetap nullable dan ada di tabel.
+        $this->assertTrue(Schema::hasColumn('vendor_videos', 's3_upload_id'));
+
+        // down() mengembalikan ke string(255) (sqlite melaporkannya 'varchar'), lalu up() memperlebar lagi.
+        $migration->down();
+        $this->assertContains(Schema::getColumnType('vendor_videos', 's3_upload_id'), ['string', 'varchar']);
+        $migration->up();
+        $this->assertSame('text', Schema::getColumnType('vendor_videos', 's3_upload_id'));
+    }
 }

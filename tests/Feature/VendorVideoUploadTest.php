@@ -495,6 +495,47 @@ class VendorVideoUploadTest extends TestCase
         $this->assertNull(VendorVideoUploads::clientOrNull(Storage::disk('r2_private')));
     }
 
+    public function test_start_stores_long_r2_upload_id_unchanged_and_returns_the_plan(): void
+    {
+        // R2 mengembalikan UploadId multipart lebih dari 255 karakter (di produksi MySQL dulu gagal
+        // dengan "Data too long for column 's3_upload_id'"). sqlite tidak menegakkan panjang varchar,
+        // jadi yang dijaga di sini: UploadId 600 karakter tersimpan utuh dan rencana unggah dikembalikan
+        // dengan UploadId yang sama di setiap tautan UploadPart.
+        $longId = substr(str_repeat('R2-upload-id-', 50), 0, 600);   // 600 karakter
+        $this->assertSame(600, strlen($longId));
+
+        $this->fakeS3(['createMultipartUpload' => function (array $args) use ($longId) {
+            $this->s3Calls[] = ['CreateMultipartUpload', $args];
+
+            return new Result(['UploadId' => $longId, 'Key' => $args['Key'], 'Bucket' => $args['Bucket']]);
+        }]);
+
+        $res = $this->startEdit();
+        $res->assertCreated()
+            ->assertJsonStructure(['id', 'part_size', 'part_count', 'parts', 'expires_at'])
+            ->assertJsonPath('part_count', 1);
+
+        $video = VendorVideo::findOrFail($res->json('id'));
+        $this->assertSame(VendorVideo::UPLOADING, $video->status);
+        $this->assertSame($longId, $video->s3_upload_id);
+        $this->assertSame($longId, $video->fresh()->s3_upload_id);
+
+        // Rencana unggah memakai UploadId penuh pada setiap bagian.
+        $parts = $res->json('parts');
+        $this->assertCount(1, $parts);
+        $this->assertSame(1, $parts[0]['part']);
+        $this->assertSame($longId, $this->calls('UploadPart')[0][1]['UploadId']);
+        $this->assertStringContainsString('uploadId='.rawurlencode($longId), $parts[0]['url']);
+
+        // start() langsung (bukan lewat HTTP) juga menyimpan UploadId utuh dan mengembalikan rencana.
+        $plan = VendorVideoUploads::start($this->vendor, 'video/mp4', 1024);
+        $this->assertSame($longId, $plan['video']->s3_upload_id);
+        $this->assertSame($longId, $plan['video']->fresh()->s3_upload_id);
+        $this->assertSame('private-bucket', $this->calls('CreateMultipartUpload')[1][1]['Bucket']);
+        $this->assertCount(1, $plan['parts']);
+        $this->assertStringContainsString('uploadId='.rawurlencode($longId), $plan['parts'][0]['url']);
+    }
+
     public function test_count_limit_for_create_page_is_per_upload_token(): void
     {
         $this->fakeS3();
