@@ -213,9 +213,22 @@ final class EmptyState
             }
         }
 
+        // Saran salah ketik "Maksud kamu: …?" (card P3c-3): koreksi dari Suggest::forChip pada jenis
+        // acara halaman ini. Tautan = halaman ini dengan q diganti (filter, area & urutan tetap),
+        // bentuk yang sama dengan chip kata populer. null kalau tak ada saran.
+        $suggestion = null;
+        $fix = \App\Search\Suggest::forChip($search, $type);
+        if ($fix !== null) {
+            $suggestion = [
+                'q' => $fix,
+                'href' => $all ? $path(null, $areaQuery + $keepArg + $sort + ['q' => $fix]) : $path(implode(',', $keepAreas), $keepArg + $sort + ['q' => $fix]),
+            ];
+        }
+
         return [
             'q' => $search,
             'noun' => $noun,
+            'suggestion' => $suggestion,
             'filterLine' => $hasFilters ? 'dengan filter: '.implode(', ', $filters) : null,
             'ways' => $ways,
             'popular' => $popular,

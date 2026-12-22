@@ -828,4 +828,26 @@ class EmptySearchStateTest extends TestCase
         $html = $this->get('/wedding/venue/depok?tipe=outdoor&q=ballroom%20kebayoran')->assertOk()->getContent();
         $this->assertStringContainsString('Cari “ballroom kebayoran” di semua vendor', $this->emptyBlock($html));
     }
+
+    /* ---------------- saran "Maksud kamu" (card P3c-3) ---------------- */
+
+    public function test_did_you_mean_link_replaces_q_and_keeps_page_and_filters(): void
+    {
+        $html = $this->get('/wedding/venue?q=ballrom')->assertOk()->getContent();
+        $block = $this->emptyBlock($html);
+        $this->assertMatchesRegularExpression('#Maksud kamu: <b><a data-empty-suggest-link href="/wedding/venue\?q=ballroom"[^>]*>ballroom</a></b>\?#', $block);
+
+        // Filter (area) tetap, q diganti.
+        $html = $this->get('/wedding/venue?area=depok&q=ballrom')->assertOk()->getContent();
+        $block = $this->emptyBlock($html);
+        preg_match('#data-empty-suggest-link href="([^"]+)"#', $block, $m);
+        $href = html_entity_decode($m[1] ?? '');
+        $this->assertStringContainsString('q=ballroom', $href);
+        $this->assertStringContainsString('depok', $href);
+        $this->assertStringNotContainsString('ballrom&', $href.'&');
+
+        // Tanpa saran → tidak ada baris.
+        $block = $this->emptyBlock($this->get('/wedding/venue?q=zzzzqqqq')->assertOk()->getContent());
+        $this->assertStringNotContainsString('Maksud kamu', $block);
+    }
 }

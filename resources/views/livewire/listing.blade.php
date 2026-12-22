@@ -200,8 +200,10 @@
             @if ($es['filterLine'])
               <p class="muted" style="margin:8px 0 0">{{ $es['filterLine'] }}</p>
             @endif
-            {{-- Slot saran salah ketik "Maksud kamu" (card P3c-3): sisipkan di sini, di bawah judul
-                 & baris filter, sebelum jalan keluar. Belum diimplementasikan di kartu ini. --}}
+            @if (! empty($es['suggestion']))
+              {{-- Saran salah ketik (card P3c-3): halaman ini, filter tetap, q diganti. --}}
+              <p class="didyou" data-empty-suggest style="margin:10px 0 0">Maksud kamu: <b><a data-empty-suggest-link href="{{ $es['suggestion']['href'] }}" wire:navigate>{{ $es['suggestion']['q'] }}</a></b>?</p>
+            @endif
             @if ($es['ways'])
               <ul class="exit" aria-label="Cara lain">
                 @foreach ($es['ways'] as $w)
