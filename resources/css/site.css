@@ -553,8 +553,6 @@ details.faq p{padding:0 0 16px;font-size:15px;max-width:60ch}
 .mbar .btn{flex:1;padding:14px 18px}
 
 /* ---------- listing: sidebar desktop (≥1024px), bar HP (<1024px) ---------- */
-.list-head{padding-bottom:8px}
-.list-head .lead{max-width:62ch}
 .list-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 @media(min-width:1024px){.list-layout{grid-template-columns:260px minmax(0,1fr);gap:28px;align-items:start}}
 .lmain{min-width:0}
@@ -600,7 +598,9 @@ button.is-disabled:not(.on){pointer-events:none}
 .freset{font-size:13.5px;font-weight:500;color:var(--text-2);padding:0 2px;border-bottom:1px solid var(--line);background:none;border-top:0;border-left:0;border-right:0;cursor:pointer}
 .freset:hover{color:var(--text)}
 
-/* bar desktop: slot pencarian + jumlah + urutan + chip aktif, menempel di atas grid */
+/* bar desktop: slot pencarian + jumlah + urutan + chip aktif, menempel di atas grid.
+   margin-top 18px = jarak antarbagian yang sama dengan .lresults; tanpa judul/pengantar di atasnya
+   (kartu #35), jarak crumb/banner ke bar cari = 18px. */
 .dbar{display:none}
 @media(min-width:1024px){
   .dbar{display:flex;flex-direction:column;gap:10px;padding:14px 0 12px;margin-top:18px;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);position:sticky;top:calc(env(safe-area-inset-top,0px) + 16px);z-index:20;background:var(--canvas)}

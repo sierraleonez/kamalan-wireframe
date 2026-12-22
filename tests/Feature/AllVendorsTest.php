@@ -41,7 +41,7 @@ class AllVendorsTest extends TestCase
             $res = $this->get('/'.$type.'/vendor')->assertOk();
 
             $res->assertSeeInOrder(['<nav class="crumb"', '<a href="/" wire:navigate>Beranda</a>', '<a href="/'.$type.'" wire:navigate>'.e($t['name']).'</a>', '<span class="here">Semua vendor</span>', '</nav>'], false)
-                ->assertSee('<h1 class="display">Semua vendor '.e($t['noun']).'</h1>', false)
+                ->assertSee('<h1 class="sr">Semua vendor '.e($t['noun']).'</h1>', false)
                 ->assertSee('<title>Semua vendor '.e($t['noun']).' — Kamalan Event Hub</title>', false)
                 ->assertSee('<link rel="canonical" href="'.url('/'.$type.'/vendor').'">', false)
                 ->assertSee('<meta property="og:title" content="Semua vendor '.e($t['noun']).' — Kamalan Event Hub">', false)
@@ -106,7 +106,7 @@ class AllVendorsTest extends TestCase
                 $this->assertSame(array_column($own['results'], 'href'), array_column($picked['results'], 'href'), "$type/$cat");
                 $this->assertSame($own['h1'], $picked['h1']);
                 $this->assertSame($own['filters'], $picked['filters'], "$type/$cat");
-                $res->assertSee('<h1 class="display">'.e($own['h1']).'</h1>', false)
+                $res->assertSee('<h1 class="sr">'.e($own['h1']).'</h1>', false)
                     ->assertSee('<b>'.$own['total'].'</b> '.e($own['catNoun']), false);
                 // Filter khas kategori tampil di baris filter (sama seperti halamannya sendiri).
                 foreach ($own['filters'] as $f) {
