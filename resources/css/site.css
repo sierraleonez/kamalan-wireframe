@@ -1017,12 +1017,14 @@ html:has(.viewer[open]){overflow:hidden}
 /* Layar penuh HP / panel desktop. */
 .gs-pop{
   position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;
-  height:100vh;height:100dvh;
+  /* Tinggi dari inset:0, bukan 100vh/100dvh: satuan vh di WebKit membulat jadi 843.98 di viewport 844. */
   background:var(--canvas);color:var(--text);
   padding-top:env(safe-area-inset-top,0px);
   padding-bottom:env(safe-area-inset-bottom,0px);
 }
 html.gs-open,html.gs-open body{overflow:hidden}
+/* backdrop-filter di header membuat blok penampung untuk turunan fixed (WebKit): panel jadi setinggi header, bukan viewport. */
+html.gs-open .nav{backdrop-filter:none;-webkit-backdrop-filter:none}
 .gs-head{display:flex;align-items:center;gap:6px;padding:10px var(--pad) 6px;flex:none}
 .gs-back{flex:none;display:grid;place-items:center;width:44px;height:44px;margin-left:-10px;border:0;border-radius:50%;background:transparent;color:var(--text);cursor:pointer}
 .gs-back:hover{background:var(--tint)}
