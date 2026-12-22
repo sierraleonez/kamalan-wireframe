@@ -20,6 +20,12 @@ final class Filters
         ['id' => '500-plus', 'label' => '500+', 'min' => 500, 'max' => 100000],
     ];
 
+    /**
+     * Chip cepat di bar HP (satu baris per kategori): kunci filter + jumlah pilihan yang ditampilkan di
+     * bawah sheet "Filter". Grup yang sama di sidebar desktop tetap memakai semua pilihannya.
+     */
+    public const QUICK = ['area' => 4, 'kapasitas' => 3, 'harga' => 3, 'halal' => 1];
+
     /** Price bands in full rupiah. */
     private const PRICE_BANDS = [
         'total' => [
@@ -81,8 +87,28 @@ final class Filters
         return null;
     }
 
-    public static function defs(string $type, string $cat): array
+    /**
+     * Filter halaman semua vendor /{type}/vendor saat kategori belum dipilih ("Semua"): Area
+     * (dipilih terpisah lewat $area) plus "Hanya terverifikasi". Tanpa harga dan kapasitas karena
+     * satuannya beda per kategori (juta per acara, ribu per pax, ribu per pcs).
+     */
+    public static function allDefs(): array
     {
+        return [self::flag('terverifikasi', 'Hanya terverifikasi', 'Kamalan', fn ($v) => Present::verified($v))];
+    }
+
+    /** Semua kunci band yang dikenal (semua kategori), untuk bawa-pilihan antarhalaman. */
+    public static function allBandKeys(): array
+    {
+        return ['kapasitas', 'harga', 'tipe'];
+    }
+
+    public static function defs(string $type, ?string $cat): array
+    {
+        if ($cat === null) {
+            return self::allDefs();
+        }
+
         $f = [];
 
         if (in_array($cat, ['venue', 'catering', 'eo', 'av-produksi'], true)) {
@@ -139,7 +165,10 @@ final class Filters
         return $f;
     }
 
-    /** Buang kunci yang tidak dikenal filter halaman ini dan nilai yang tidak sah. */
+    /**
+     * Buang kunci yang tidak dikenal filter halaman ini dan nilai yang tidak sah. Kunci `area`
+     * (beberapa area, "a,b") ikut dinormalkan: urut seperti daftar area, duplikat & slug tak dikenal dibuang.
+     */
     public static function normalize(array $defs, array $q): array
     {
         $out = [];
@@ -151,21 +180,102 @@ final class Filters
                 $out[$d['key']] = $val;
             }
         }
+        if (array_key_exists('area', $q) && ($areas = self::areas($q['area'])) !== []) {
+            $out['area'] = implode(',', $areas);
+        }
+        
+        return $out;
+    }
+
+    /**
+     * Nilai ?area= (satu slug, atau daftar dipisah koma; boleh array dari PHP) → daftar slug area yang
+     * sah, unik, urut seperti urutan area di katalog. Kosong = semua area. Di halaman kategori
+     * ({type}/{cat}/{area}), area dari path ($base) ikut dihitung: ?area= lain menambah area,
+     * dan ?area= yang sama atau kosong tetap area pendarat itu.
+     *
+     * @return list<string>
+     */
+    public static function areas(mixed $raw, mixed $base = null): array
+    {
+        // Daftar area bisa berupa: string dipisah koma ("a,b"), daftar slug, atau campurannya;
+        // $base (satu slug atau daftar slug) ditambahkan sebelum normalisasi. Pakai variadic
+        // (mixed ...$base): argumen array $base yang di-unpack (...$fq) terpecah jadi beberapa
+        // parameter; `array $base` ber-tipe hanya menangkap yang pertama sehingga sisanya hilang.
+        $base = func_get_args();
+        array_shift($base);
+        $queue = [$raw];
+        foreach ($base as $b) {
+            $queue[] = $b;
+        }
+        $parts = [];
+        while ($queue !== []) {
+            $x = array_shift($queue);
+            if (is_array($x)) {
+                array_push($queue, ...array_values($x));
+            } elseif (is_string($x) || is_int($x)) {
+                foreach (explode(',', (string) $x) as $piece) {
+                    $parts[] = $piece;
+                }
+            }
+        }
+        $want = [];
+        $valid = Catalog::areas();
+        foreach ($parts as $p) {
+            $p = is_string($p) ? trim($p) : null;
+            if ($p !== null && isset($valid[$p])) {
+                $want[$p] = true;
+            }
+        }
+
+        // Urutan katalog. Jangan pakai isset($want[$slug]): kunci numerik ('0' dari slug angka) tidak bisa dibedakan dari indeks array_keys().
+        return array_values(array_filter(array_map('strval', array_keys($valid)), fn ($slug) => isset($want[$slug])));
+    }
+
+    /** Label area untuk teks: "Jakarta Selatan", "Jakarta Selatan & Depok", … (kosong = semua area). */
+    public static function areaLabel(array $areas, string $fallback = 'Jabodetabek'): string
+    {
+        $names = array_map(fn ($a) => Catalog::area($a)['name'], array_values(array_filter($areas, fn ($a) => Catalog::area($a))));
+        if (! $names) {
+            return $fallback;
+        }
+
+        return count($names) === 1 ? $names[0] : implode(', ', array_slice($names, 0, -1)).' & '.end($names);
+    }
+
+    /**
+     * Apakah vendor ada di salah satu area terpilih? $area: slug, daftar slug, atau null = semua area.
+     * (Vendor tanpa area hanya cocok saat semua area dipilih.)
+     */
+    public static function inAreas(array $v, string|array|null $area): bool
+    {
+        return $area === null || $area === '' || in_array($v['area'] ?? null, (array) $area, true);
+    }
+
+    /** Filter yang aktif; `area` dihitung aktif kalau ada minimal satu area terpilih. */
+    public static function active(array $defs, array $q): array
+    {
+        $out = array_values(array_filter($defs, fn ($d) => isset(self::normalize([$d], $q)[$d['key']])));
+        if (array_key_exists('area', $q) && self::areas($q['area']) !== []) {
+            $out[] = ['key' => 'area', 'kind' => 'area'];
+        }
 
         return $out;
     }
 
-    public static function active(array $defs, array $q): array
-    {
-        return array_values(array_filter($defs, fn ($d) => isset(self::normalize([$d], $q)[$d['key']])));
-    }
-
+    /** Terapkan filter aktif ke daftar vendor. `area` (bila ada di $q) menyaring beberapa area sekaligus. */
     public static function apply(array $vendors, array $defs, array $q): array
     {
         $act = self::active($defs, $q);
+        $areas = self::areas($q['area'] ?? null);
 
-        return array_values(array_filter($vendors, function ($v) use ($act, $q) {
+        return array_values(array_filter($vendors, function ($v) use ($act, $q, $areas) {
             foreach ($act as $d) {
+                if ($d['key'] === 'area') {
+                    if (! self::inAreas($v, $areas)) {
+                        return false;
+                    }
+                    continue;
+                }
                 if (! ($d['test'])($v, (string) $q[$d['key']])) {
                     return false;
                 }
@@ -177,6 +287,9 @@ final class Filters
 
     public static function valueLabel(array $d, array $q): string
     {
+        if ($d['kind'] === 'area') {
+            return implode(', ', array_map(fn ($a) => Catalog::area($a)['name'], self::areas($q['area'] ?? null)));
+        }
         if ($d['kind'] === 'flag') {
             return $d['label'];
         }
@@ -186,9 +299,55 @@ final class Filters
 
     public static function chipLabel(array $d, array $q): string
     {
+        if ($d['kind'] === 'area') {
+            return self::valueLabel($d, $q);
+        }
+
         return $d['kind'] === 'flag' || ! empty($d['plain'])
             ? self::valueLabel($d, $q)
             : $d['label'].': '.self::valueLabel($d, $q);
+    }
+
+    /**
+     * Opsi chip cepat untuk bar HP: Area (selalu ada) + grup lain yang dikenal kategori ini
+     * (Kapasitas, Kisaran harga; Halal untuk catering), maksimal beberapa opsi per chip.
+     * Nilai opsi: flag → ['id' => '1', 'label' => label].
+     *
+     * @return list<array{key:string,label:string,short:string,flag:bool,options:list<array{id:string,label:string}>}>
+     */
+    public static function quick(string $type, ?string $cat): array
+    {
+        $out = [];
+        $defs = $cat === null ? [] : self::defs($type, $cat);
+        foreach (self::QUICK as $key => $cap) {
+            if ($key === 'area') {
+                $out[] = [
+                    'key' => 'area', 'label' => 'Area', 'short' => 'Area', 'flag' => false, 'multi' => true,
+                    'options' => array_map(fn ($a) => ['id' => $a['slug'], 'label' => $a['short']], Catalog::areas()),
+                ];
+                continue;
+            }
+            foreach ($defs as $d) {
+                if ($d['key'] !== $key) {
+                    continue;
+                }
+                $short = match ($key) {
+                    'harga' => 'Harga',
+                    'kapasitas' => 'Kapasitas',
+                    default => $d['label'],
+                };
+                if ($d['kind'] === 'flag') {
+                    $out[] = ['key' => $key, 'label' => $d['label'], 'short' => $short, 'flag' => true, 'multi' => false, 'options' => [['id' => '1', 'label' => $d['label']]]];
+                } else {
+                    $out[] = [
+                        'key' => $key, 'label' => $d['label'], 'short' => $short, 'flag' => false, 'multi' => false,
+                        'options' => array_map(fn ($o) => ['id' => $o['id'], 'label' => $o['label']], array_slice($d['options'], 0, $cap)),
+                    ];
+                }
+            }
+        }
+
+        return $out;
     }
 
     public static function sort(array &$list, string $sort): void

@@ -372,23 +372,65 @@ final class Copy
         return implode(' ', array_slice($s, 0, 2));
     }
 
-    public static function listingIntro(string $type, string $cat, ?string $area, int $total): array
+    /** "Jakarta Selatan", "Jakarta Selatan, Depok, Bekasi" → "Jakarta Selatan, Depok, dan Bekasi". */
+    private static function joinNames(array $names): string
     {
-        $where = $area ? Catalog::area($area)['name'] : 'Jabodetabek';
+        $n = count($names);
+        if ($n <= 1) {
+            return (string) ($names[0] ?? '');
+        }
+        if ($n === 2) {
+            return $names[0].' dan '.$names[1];
+        }
+
+        return implode(', ', array_slice($names, 0, -1)).', dan '.$names[$n - 1];
+    }
+
+    /**
+     * $area: satu slug (halaman pendarat /{type}/{cat}/{area}), daftar slug (beberapa area,
+     * ?area=a,b), atau null = semua area Jabodetabek.
+     */
+    public static function listingIntro(string $type, string $cat, string|array|null $area, int $total): array
+    {
+        $areas = is_array($area) ? Filters::areas($area) : ($area ? [$area] : []);
+        $names = array_map(fn ($a) => Catalog::area($a)['name'], $areas);
+        $where = $names ? self::joinNames($names) : 'Jabodetabek';
         $noun = mb_strtolower(Catalog::category($cat)['h1'][$type] ?? Catalog::category($cat)['name']);
 
         $p1 = 'Kami mendatangi '.$total.' '.($cat === 'venue' ? 'gedung, ballroom, dan ruang outdoor' : 'vendor '.mb_strtolower(Catalog::category($cat)['name'])).' di '.$where
             .' sepanjang 2026. '.($cat === 'venue' ? 'Kapasitas di halaman ini kami hitung sendiri per layout, bukan angka brosur. ' : '')
             .'Harga "mulai dari" adalah harga yang dikutip vendor ke kami bulan ini.';
 
-        if ($type === 'wedding' && $cat === 'venue' && $area === 'jakarta-selatan') {
+        if ($type === 'wedding' && $cat === 'venue' && $areas === ['jakarta-selatan']) {
             $p2 = 'Kebayoran dan Kuningan didominasi ballroom 300–1.000 pax. Cilandak dan Jagakarsa punya lebih banyak taman dan rumah joglo untuk akad pagi. Kalau ingin bebas memilih catering, perhatikan tanda "catering bebas" di tiap kartu.';
         } elseif ($type === 'corporate') {
             $p2 = 'Untuk acara kantor, yang menggugurkan pilihan biasanya bukan suasana tapi batasan: jumlah peserta, kemampuan AV, parkir bus, dan faktur pajak. Filter di bawah dibuat untuk mencoret, bukan memilih.';
         } else {
-            $hoods = $area ? implode(' dan ', array_slice(Catalog::area($area)['hoods'], 0, 2)) : 'Jakarta Selatan dan Tangerang Selatan';
+            $hoods = $names
+                ? implode(' dan ', array_unique(array_merge(...array_map(fn ($a) => array_slice(Catalog::area($a)['hoods'], 0, 2), $areas))))
+                : 'Jakarta Selatan dan Tangerang Selatan';
             $p2 = 'Pilihan '.$noun.' paling banyak ada di sekitar '.$hoods.'. Setiap kartu menampilkan harga mulai dan kapasitas, jadi kamu bisa mencoret sebelum menghubungi siapa pun.';
         }
+
+        return [$p1, $p2];
+    }
+
+    /** Pengantar halaman semua vendor /{type}/vendor (semua kategori): netral kategori. */
+    public static function allIntro(string $type, string|array|null $area, int $total): array
+    {
+        $names = array_map(fn ($a) => Catalog::area($a)['name'], is_array($area) ? Filters::areas($area) : ($area ? [$area] : []));
+        $where = $names ? self::joinNames($names) : 'Jabodetabek';
+        $noun = mb_strtolower(Catalog::type($type)['noun']);
+
+        $cats = array_map(fn ($c) => mb_strtolower(Catalog::category($c)['name']), Catalog::type($type)['cats'] ?? []);
+        $list = count($cats) > 1 ? implode(', ', array_slice($cats, 0, -1)).' hingga '.end($cats) : ($cats[0] ?? 'vendor');
+        $p1 = 'Kami mendatangi '.$total.' vendor '.$noun.' di '.$where.' — '.$list.' — '
+            .'sepanjang 2026. Harga "mulai dari" adalah harga yang dikutip vendor ke kami bulan ini; '
+            .'satuan harganya berbeda per kategori, jadi cek rinciannya di halaman tiap vendor.';
+
+        $p2 = $type === 'corporate'
+            ? 'Untuk acara kantor, mulai dari jumlah peserta, kemampuan AV, parkir bus, sampai faktur pajak. Pilih kategori di atas untuk memakai filter khasnya.'
+            : 'Pilih kategori di atas untuk memakai filter khasnya, atau lihat semuanya dulu: tiap kartu memuat kategori, kawasan, dan kapasitasnya sendiri, jadi kamu bisa mencoret sebelum menghubungi siapa pun.';
 
         return [$p1, $p2];
     }

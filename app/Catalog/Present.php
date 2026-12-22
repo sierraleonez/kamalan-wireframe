@@ -196,12 +196,98 @@ final class Present
         return '/'.$b['type'].'/bundle/'.$b['slug'];
     }
 
-    public static function listingPath(string $type, string $cat, ?string $area = null, array $q = []): string
+    /**
+     * Alamat listing kategori. Satu area = halaman pendarat /{type}/{cat}/{area} (judul & tulisan
+     * sendiri). Beberapa area, atau $asQuery = true, = /{type}/{cat}?area=a,b (query dinormalkan:
+     * urut daftar area, duplikat & slug tak dikenal dibuang). Tanpa area & filter: /{type}/{cat}.
+     *
+     * @param  string|array|null  $area  satu slug, daftar slug, atau null
+     * @param  array  $q  filter lain di query string; nilai kosong dibuang
+     */
+    public static function listingPath(string $type, string $cat, string|array|null $area = null, array $q = [], bool $asQuery = false): string
+    {
+        $areas = Filters::areas($area);
+        $seg = null;
+        if (count($areas) === 1 && ! $asQuery) {
+            $seg = $areas[0];
+        } elseif ($areas !== []) {
+            $q = ['area' => implode(',', $areas)] + $q;
+        }
+
+        return self::path('/'.$type.'/'.$cat.($seg ? '/'.$seg : ''), $q);
+    }
+
+    /**
+     * Alamat dengan query string. Nilai kosong/null dibuang. Area (daftar koma ?area=a,b) selalu
+     * ditulis lebih dulu, halaman daftar (?halaman=N) setelah filter/urut, pencarian (q) selalu
+     * paling akhir supaya tautan stabil (mis. ?area=a,b&tipe=indoor&halaman=2&q=…).
+     */
+    private static function path(string $base, array $q): string
     {
         $q = array_filter($q, fn ($v) => $v !== null && $v !== '');
+        $ordered = [];
+        if (isset($q['area'])) {
+            $ordered['area'] = $q['area'];
+            unset($q['area']);
+        }
+        // Halaman daftar (?halaman=N, card #14): setelah area & filter/urut, sebelum pencarian
+        // (q tetap paling akhir supaya tautan stabil: ?area=a,b&tipe=indoor&halaman=2&q=…).
+        if (isset($q['halaman'])) {
+            $halaman = $q['halaman'];
+            unset($q['halaman']);
+            if (isset($q['q'])) {
+                $search = $q['q'];
+                unset($q['q']);
+                $ordered += $q;
+                $ordered['halaman'] = $halaman;
+                $ordered['q'] = $search;
+            } else {
+                $ordered += $q;
+                $ordered['halaman'] = $halaman;
+            }
+        } elseif (isset($q['q'])) {
+            $search = $q['q'];
+            unset($q['q']);
+            $ordered += $q;
+            $ordered['q'] = $search;
+        } else {
+            $ordered += $q;
+        }
+        $qs = self::query($ordered);
+
+        return $base.($qs !== '' ? '?'.$qs : '');
+    }
+
+    /** Query string RFC 3986, tapi koma pada daftar area (?area=a,b) dibiarkan supaya URL rapi. */
+    private static function query(array $q): string
+    {
         $qs = http_build_query($q, '', '&', PHP_QUERY_RFC3986);
 
-        return '/'.$type.'/'.$cat.($area ? '/'.$area : '').($qs !== '' ? '?'.$qs : '');
+        return isset($q['area']) && is_string($q['area']) && str_contains($q['area'], ',')
+            ? str_replace('area='.rawurlencode($q['area']), 'area='.str_replace('%2C', ',', rawurlencode($q['area'])), $qs)
+            : $qs;
+    }
+
+    /**
+     * Alamat halaman semua vendor /{type}/vendor. Halaman ini hanya satu, jadi area dan filter
+     * dibawa di query string: ?area=jakarta-selatan&kategori=venue&… (area beberapa: ?area=a,b).
+     *
+     * @param  array  $q  kunci query (kategori, area, filter, urut); nilai kosong dibuang
+     * @param  string|null  $anchor  bagian yang dituju, mis. 'daftar' sesudah ganti kategori
+     */
+    public static function allVendorsPath(string $type, array $q = [], ?string $anchor = null): string
+    {
+        if (isset($q['area'])) {
+            $areas = Filters::areas($q['area']);
+            if ($areas !== []) {
+                $q['area'] = implode(',', $areas);
+            } else {
+                unset($q['area']);
+            }
+        }
+        $path = self::path('/'.$type.'/vendor', $q);
+
+        return $path.(str_contains($path, '?') && $anchor ? '#'.$anchor : '');
     }
 
     /* ---------- WhatsApp ---------- */
@@ -288,6 +374,7 @@ final class Present
     {
         return [
             'key' => self::savedKey('v', $type, $v['slug']),
+            'slug' => $v['slug'],
             'name' => $v['name'],
             'href' => self::vendorPath($v, $type),
             'tone' => self::tone($v['slug']),
@@ -296,6 +383,7 @@ final class Present
             'verifiedMonth' => self::verifiedMonth($v),
             'rating' => self::cardRating($v),
             'cat' => Catalog::category($v['cat'])['name'],
+            'catHref' => '/'.$type.'/'.$v['cat'],
             'chip' => $v['cat'] === 'venue' && $v['setting'] ? self::settingText($v['setting']) : Catalog::category($v['cat'])['name'],
             'meta' => implode(' · ', array_filter(array_merge([$v['hood'], self::capText($v, $type)], self::extras($v, $type)))),
             // Tanpa chip foto (kartu "serupa" di halaman detail), suasana pindah ke meta.
@@ -314,6 +402,7 @@ final class Present
 
         return [
             'key' => self::savedKey('b', $b['type'], $b['slug']),
+            'slug' => 'bundle-'.$b['type'].'-'.$b['slug'],
             'name' => $b['title'],
             'href' => self::bundlePath($b),
             'tone' => self::tone($b['slug']),

@@ -227,14 +227,75 @@ BASE=http://127.0.0.1:8000 node tests/browser/smoke.mjs   # alur di browser, des
 lewat `Tests\Support\DemoCatalogSeeder`) di setiap tes, jadi tidak perlu MySQL dan tes tidak
 bergantung pada data yang diedit tim.
 
-Tes paritas slug JS membutuhkan node (image `kamalan-php` tidak punya node; tanpa node tes itu di-skip):
-`docker run --rm -e APP_URL=https://kamalan.eventaries.cloud -v "$PWD":/app -w /app kamalan-php:latest sh -c 'apk add --no-cache nodejs >/dev/null && php artisan test'`.
+Tes paritas slug JS membutuhkan node (image `kamalan-php` tidak punya node; tanpa node tes itu di-skip);
+lihat bagian **Menjalankan tes (Running tests)** di bawah untuk perintah suite lengkapnya.
 
 Membandingkan dengan halaman yang disetujui (situs di port 8123):
 
 ```sh
 node tests/browser/compare-design.mjs /tmp/banding 1280 light   # juga: 390, dark
 ```
+
+### Menjalankan tes (Running tests)
+
+Untuk kerja di worktree. PHP hanya ada di docker (`kamalan-php:latest`); node + Playwright jalan
+di host dari `node_modules` (image tidak punya node, jadi tes slug JS di-skip tanpa `apk add`).
+
+```sh
+# Lewat skrip (override env, chown balik, lock -- lihat poin di bawah):
+scripts/test-suite.sh <wt> [--filter NamaTes]
+
+# Manual, kalau perlu tanpa skrip (override env seperti di bawah tidak ikut terpasang di sini):
+docker run --rm -e APP_URL=https://kamalan.eventaries.cloud -v <wt>:/app -w /app \
+  kamalan-php:latest sh -c 'apk add --no-cache nodejs >/dev/null && php artisan test'
+```
+
+Lewat skrip (dari root worktree):
+
+```sh
+scripts/wt-setup.sh <wt>                       # vendor (cp -a), node_modules (symlink), .env, npm run build
+scripts/test-suite.sh <wt> [--filter NamaTes]  # suite di container (ktest-suite-<basename>), ber-lock per worktree
+scripts/test-server.sh up <wt> [port]          # server browser, port default 8042; cetak BASE=...
+scripts/test-server.sh status <wt> [port]
+scripts/test-server.sh down <wt> [port]
+```
+
+- `wt-setup.sh` melewati langkah yang sudah selesai; aman dijalankan berulang. `.env` disalin dari
+  checkout utama dan isinya tidak pernah dicetak.
+- Kedua skrip menolak nama worktree (basename) yang tidak cocok dengan `^[A-Za-z0-9._-]+$` sebelum
+  memakai nama itu di container atau menghapus apa pun.
+- `.env` worktree ikut ter-mount bersama `/app`, dan `.env` di checkout utama berisi kunci R2 asli.
+  Supaya server tes dan suite tidak pernah memakai kredensial asli, kedua skrip (`test-server.sh`
+  lewat berkas env container, `test-suite.sh` lewat `-e`) menimpa `R2_PRIVATE_ACCESS_KEY_ID`,
+  `R2_PRIVATE_SECRET_ACCESS_KEY`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, dan `MAIL_PASSWORD`
+  dengan nilai kosong serta `MAIL_MAILER=log`. Nama bucket **tidak** dikosongkan: `R2_PRIVATE_BUCKET`
+  diisi `ktest-private` dan `R2_BUCKET` `ktest-public` (dummy, non-kosong, dan berbeda) karena
+  `VendorVideo::disk()` di `app/Models/VendorVideo.php` menolak jalan kalau bucket privat kosong atau
+  sama dengan bucket publik — bucket kosong membuat tes `VendorVideoTest` gagal.
+  `R2_PRIVATE_ENDPOINT` dibiarkan kosong (kosong berarti ikut `R2_ENDPOINT`).
+- `test-server.sh up` menjalankan container `ktest-<basename>` sebagai user host, dengan sqlite
+  dan views terkompilasi di `/tmp/ktest-<basename>/`, lalu migrasi + seed `Tests\Support\DemoCatalogSeeder`.
+  Kalau container worktree itu sudah jalan, `up` hanya mencetak `BASE`-nya; kalau ada `ktest-*` lain
+  yang jalan, `up` menolak dan menyebut namanya. Nilai env (termasuk `APP_KEY`) masuk lewat
+  `--env-file <state>/docker.env` supaya tidak muncul di command line/`ps`, tetapi tetap terlihat di
+  `docker inspect` (`Config.Env`); berkas itu dihapus langsung setelah container jalan (dan tidak
+  pernah dicetak oleh skrip). `down` menghapus container dan `/tmp/ktest-<basename>/`.
+- `test-suite.sh` memegang lock `/tmp/ktest-<basename>.lock` (tunggu maks. 10 menit) supaya suite
+  dan server tidak pernah memakai worktree yang sama bersamaan — keduanya menulis
+  `storage/framework/testing`. `test-server.sh up` menolak selama lock dipegang. Lock server dilepas
+  begitu `up` selesai, jadi `test-suite.sh` juga menolak dengan pesan jelas kalau container
+  `ktest-<basename>` sedang jalan (matikan dulu dengan `test-server.sh down`). Container suite bernama
+  `ktest-suite-<basename>`, jalan dengan `--init`, dan jalan sebagai root karena `apk add nodejs`.
+  Di dalam container `php artisan test` dijalankan di latar belakang lalu ditunggu: trap `EXIT`
+  me-`chown -hR` `storage/`, `bootstrap/cache/`, `public/`, dan `.phpunit.result.cache` balik ke user
+  host tanpa mengikuti symlink, dan trap `INT`/`TERM` (termasuk `docker kill -s TERM
+  ktest-suite-<basename>`) mengirim `TERM` ke `php artisan test`, menunggu sampai berhenti, lalu
+  keluar dengan kode 143 (trap `EXIT` tetap jalan). Run yang tetap macet dihapus dengan
+  `docker rm -f ktest-suite-<basename>`. `--filter` diteruskan ke container lewat env `TEST_FILTER`
+  (`-e`).
+- Tes browser memakai `BASE` dari `test-server.sh up`. Jalankan **satu engine browser pada satu
+  waktu** (chromium atau webkit, jangan keduanya bersamaan) — memori ketat; satu server `ktest-*`
+  dan satu browser sekaligus.
 
 ## Benchmark
 

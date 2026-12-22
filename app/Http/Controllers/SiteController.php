@@ -33,7 +33,40 @@ class SiteController extends Controller
     {
         abort_unless(Catalog::hasCategory($type, $cat), 404);
 
-        return $this->page('listing', Pages::listing($type, $cat, $area, $request->query()));
+        // Halaman pendarat /{type}/{cat}/{area} dengan ?area= lain dijawab di alamatnya sendiri
+        // (beberapa area tampil, judul & tulisan tetap milik halaman area itu; tanpa lompatan URL
+        // yang bisa berputar). Tautan internal selalu menuju /{type}/{cat}?area=a,b.
+        return $this->page('listing', $this->listingProps($type, $cat, $area, $request->query(), asQuery: $area !== null && $request->query->has('area')));
+    }
+
+    /** /{type}/vendor: semua vendor jenis acara ini; kategori & area lewat query string. */
+    public function allVendors(Request $request, string $type): Response
+    {
+        return $this->page('listing', $this->listingProps($type, null, null, $request->query()));
+    }
+
+    /**
+     * Props daftar + ?halaman=N (card #14): halaman N dihitung dengan ukuran batch server
+     * (Pages::BATCH, 12) dan ditampilkan utuh di server tanpa JS (kartu 1..N*12, tautan
+     * "Halaman berikutnya/sebelumnya"). Nilai tidak sah (0, negatif, huruf, di luar halaman
+     * terakhir, array halaman[]=x) = halaman 1, tidak pernah 500.
+     */
+    private function listingProps(string $type, ?string $cat, ?string $area, \Symfony\Component\HttpFoundation\InputBag|array $query, bool $asQuery = false): array
+    {
+        $raw = $query instanceof \Symfony\Component\HttpFoundation\InputBag ? $query->all() : $query;
+        // Daftar tanpa ?halaman: halaman 1 = 1 batch server (12) — sama dengan Pages::listing
+        // tanpa argumen paging. ?halaman=N (2..last) = N × 12 kartu; N melewati halaman terakhir
+        // dijepit ke halaman terakhir; nilai rusak (0, negatif, huruf, array) = halaman 1.
+        // $emptySearch: false — komponen Livewire (Listing) merender keadaan kosong pencariannya
+        // sendiri dari state komponen (satu kali per render), jadi Pages::listing tidak
+        // menghitungnya lagi di sini.
+        $first = Pages::listing($type, $cat, $area, $raw, Pages::BATCH, asQuery: $asQuery, page: 1, batch: Pages::BATCH, emptySearch: false);
+        $page = Pages::pageParam($raw['halaman'] ?? null, $first['lastPage']) ?? 1;
+        if ($page === 1) {
+            return $first;
+        }
+
+        return Pages::listing($type, $cat, $area, $raw, Pages::BATCH, asQuery: $asQuery, page: $page, batch: Pages::BATCH, emptySearch: false);
     }
 
     /** /{type}/{cat}/{slug}: slug area menang atas slug vendor. */
@@ -144,11 +177,18 @@ class SiteController extends Controller
 
         $back = null;
         $origin = parse_url((string) ($data['asal'] ?? ''), PHP_URL_PATH) ?: '';
+        $originQuery = [];
+        parse_str((string) parse_url((string) ($data['asal'] ?? ''), PHP_URL_QUERY), $originQuery);
         $seg = array_values(array_filter(explode('/', $origin)));
         if (count($seg) >= 2 && Catalog::hasCategory($seg[0], $seg[1]) && (! isset($seg[2]) || Catalog::area($seg[2]))) {
-            $a = isset($seg[2]) ? Catalog::area($seg[2]) : null;
+            // Area: dari query ?area= (bisa beberapa) ditambah segmen area halaman pendarat.
+            $areas = \App\Catalog\Filters::areas($originQuery['area'] ?? null, $seg[2] ?? null);
+            $where = \App\Catalog\Filters::areaLabel($areas);
             $noun = Catalog::category($seg[1])['h1'][$seg[0]] ?? Catalog::category($seg[1])['name'];
-            $back = ['href' => Present::listingPath($seg[0], $seg[1], $a['slug'] ?? null), 'label' => 'Lanjut lihat '.mb_strtolower($noun).($a ? ' di '.$a['name'] : '')];
+            $back = [
+                'href' => Present::listingPath($seg[0], $seg[1], $areas ?: null, $areas ? [] : [], asQuery: count($areas) > 1),
+                'label' => 'Lanjut lihat '.mb_strtolower($noun).($areas ? ' di '.$where : ''),
+            ];
         } elseif (Catalog::type($data['jenis'])) {
             $back = ['href' => '/'.$data['jenis'], 'label' => 'Lanjut menjelajah '.Catalog::type($data['jenis'])['name']];
         }

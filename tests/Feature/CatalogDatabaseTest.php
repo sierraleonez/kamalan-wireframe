@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Catalog\Catalog;
+use App\Catalog\Pages;
 use App\Models\Bundle;
 use App\Models\Lead;
 use App\Models\Vendor;
@@ -90,6 +91,46 @@ class CatalogDatabaseTest extends TestCase
                 // Hanya kolom ekspor lama; kolom baru (teks vendor, rincian) diuji terpisah.
                 $this->assertEquals($strip($row), $strip(array_intersect_key($built[$kind][$slug], $row)), "$kind.$slug");
             }
+        }
+    }
+
+    /** Cache katalog lama (tanpa kunci 'search') dianggap basi: dibangun ulang, bukan membuat pencarian selalu kosong. */
+    public function test_stale_catalog_cache_without_search_key_is_rebuilt(): void
+    {
+        $file = base_path('bootstrap/cache/catalog.php');
+        $backup = is_file($file) ? file_get_contents($file) : null;
+        config(['catalog.file_cache' => true]);
+
+        try {
+            // Cache basi: katalog lama yang dibangun sebelum P3a (tanpa kunci 'search').
+            $stale = Catalog::build();
+            unset($stale['search']);
+            Catalog::flush(); // lupakan data di memori; flush() juga menghapus file, jadi tulis sesudahnya.
+            file_put_contents($file, '<?php return '.var_export($stale, true).';');
+            $this->assertArrayNotHasKey('search', require $file);
+
+            // Dibaca lewat file cache: kunci 'search' hilang → dianggap basi, dibangun ulang.
+            $data = Catalog::data();
+            $this->assertArrayHasKey('search', $data);
+            $this->assertNotEmpty($data['search']);
+            // File cache di disk ikut ditulis ulang dengan kunci 'search' untuk semua vendor.
+            $fresh = require $file;
+            $this->assertArrayHasKey('search', $fresh);
+            $this->assertSame(array_keys($fresh['vendors']), array_keys($fresh['search']));
+            $this->assertSame($fresh['search'], Catalog::searchText());
+
+            // Pencarian bekerja, bukan nol hasil: langsung di Pages::listing dan lewat halaman.
+            $slugs = array_map(fn ($c) => explode('/', $c['href'])[3], Pages::listing('wedding', 'venue', null, ['q' => 'ballroom kebayoran'])['results']);
+            $this->assertContains('ballroom-kebayoran', $slugs);
+            $this->get('/wedding/venue?q=ballroom%20kebayoran')->assertOk()->assertSee("Hasil untuk 'ballroom kebayoran'", false);
+        } finally {
+            Catalog::flush();
+            if ($backup === null) {
+                @unlink($file);
+            } else {
+                file_put_contents($file, $backup);
+            }
+            Catalog::flush();
         }
     }
 

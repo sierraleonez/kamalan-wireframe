@@ -76,8 +76,14 @@ Route::withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \I
 Route::get('/privasi', [S::class, 'privacy']);
 Route::get('/go/{ref}', [S::class, 'go'])->where('ref', '[A-Z]{3}-[0-9]{4}');
 
+// Pencarian global di header (card #16): JSON baca saja, 60 permintaan/menit per IP.
+Route::get('/cari', App\Http\Controllers\GlobalSearchController::class)->middleware('throttle:60,1');
+
 Route::get('/{type}', [S::class, 'branch'])->where('type', $type);
 Route::get('/{type}/bundle', [S::class, 'bundles'])->where('type', $type);
 Route::get('/{type}/bundle/{slug}', [S::class, 'bundle'])->where(['type' => $type, 'slug' => $slug]);
+// Semua vendor satu jenis acara: satu halaman, pilihan kategori & area lewat query string.
+// Harus di atas /{type}/{cat}; "vendor" dicegah jadi slug kategori (Catalog::RESERVED_CATEGORY).
+Route::get('/{type}/vendor', [S::class, 'allVendors'])->where('type', $type);
 Route::get('/{type}/{cat}', [S::class, 'listing'])->where(['type' => $type, 'cat' => $slug]);
 Route::get('/{type}/{cat}/{slug}', [S::class, 'areaOrVendor'])->where(['type' => $type, 'cat' => $slug, 'slug' => $slug]);

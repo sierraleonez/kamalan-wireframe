@@ -133,5 +133,10 @@
 </div>
 @endguest
 @endif
+@if ($search = \App\Catalog\GlobalSearch::header((bool) auth()->user()?->is_admin))
+<noscript data-gs-noscript><style>.nsearch[data-gs="noscript"] .nsearch-btn{display:none}.nsearch[data-gs="noscript"] .nsearch-form{display:flex}</style></noscript>
+<script type="application/json" id="gs-tpl">@json(view('partials.nav-search', ['search' => $search, 'noscript' => true])->render())</script>
+<script>if (!window.Alpine) { var n = document.querySelector('noscript[data-gs-noscript]'), h = n && n.textContent, d = h ? h.indexOf('<style>') : -1, e = h ? h.lastIndexOf('</style>') : -1; if (d >= 0 && e > d) { var st = document.createElement('style'); st.textContent = h.slice(d + 7, e); document.head.appendChild(st); setTimeout(function () { if (window.Alpine) return; var t = document.getElementById('gs-tpl'), nav = document.querySelector('.nav-right'); if (!t || !nav || nav.querySelector('[data-gs]')) return; try { nav.insertAdjacentHTML('afterbegin', JSON.parse(t.textContent)); t.remove(); } catch (x) {} }, 0); } }</script>
+@endif
 </body>
 </html>

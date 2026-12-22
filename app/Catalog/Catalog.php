@@ -22,8 +22,14 @@ final class Catalog
     public const RESERVED = [
         'admin', 'livewire', 'filament', 'storage', 'build', 'brand', 'css', 'js', 'fonts', 'up',
         'go', 'bundle', 'koleksi', 'tersimpan', 'kasih-tau-kami', 'daftarkan-usaha',
-        'masuk', 'keluar', 'akun', 'auth', 'privasi', 'ulasan', 'media',
+        'masuk', 'keluar', 'akun', 'auth', 'privasi', 'ulasan', 'media', 'cari',
     ];
+
+    /**
+     * Kata yang tidak boleh jadi slug kategori: segmen kedua URL /{type}/{cat}. "vendor" dipakai
+     * halaman semua vendor /{type}/vendor, jadi tidak ada kategori yang boleh memakainya.
+     */
+    public const RESERVED_CATEGORY = ['vendor'];
 
     /** Pola rute untuk {type}: slug, kecuali kata di RESERVED. */
     public static function typePattern(): string
@@ -46,14 +52,22 @@ final class Catalog
             return self::$data = self::build();
         }
 
-        if (! is_file($cache)) {
-            $tmp = $cache.'.'.getmypid().'.tmp';
-            file_put_contents($tmp, '<?php return '.var_export(self::build(), true).';');
-            rename($tmp, $cache);
-            self::invalidate($cache);
+        if (is_file($cache)) {
+            $data = require $cache;
+            // Cache lama (dibangun sebelum kunci 'search' ada, mis. sebelum P3a ter-deploy) tidak
+            // punya teks pencarian: semua kueri akan cocok dengan nol vendor. Anggap basi, bangun ulang.
+            if (is_array($data) && array_key_exists('search', $data)) {
+                return self::$data = $data;
+            }
         }
 
-        return self::$data = require $cache;
+        $built = self::build();
+        $tmp = $cache.'.'.getmypid().'.tmp';
+        file_put_contents($tmp, '<?php return '.var_export($built, true).';');
+        rename($tmp, $cache);
+        self::invalidate($cache);
+
+        return self::$data = $built;
     }
 
     /** Buang cache; permintaan berikutnya membangun ulang dari database. */
@@ -113,16 +127,27 @@ final class Catalog
 
         $cats = [];
         foreach ($categories as $c) {
+            // Slug yang dipakai halaman lain (mis. "vendor" → /{type}/vendor) bukan kategori: URLs
+            // /{type}/vendor harus tetap halaman semua vendor, jadi baris itu diabaikan.
+            if (in_array($c->slug, self::RESERVED_CATEGORY, true)) {
+                continue;
+            }
             $cats[$c->slug] = ['slug' => $c->slug, 'name' => $c->name, 'code' => $c->code, 'unit' => $c->unit, 'h1' => []];
         }
         foreach ($links as $l) {
-            $types[$occasions[$l->occasion_id]->slug]['cats'][] = $categories[$l->category_id]->slug;
+            $slug = $categories[$l->category_id]->slug;
+            if (isset($cats[$slug])) {
+                $types[$occasions[$l->occasion_id]->slug]['cats'][] = $slug;
+            }
         }
         // h1 berurutan mengikuti jenis acara, seperti di ekspor lama.
         $byOcc = $links->groupBy('occasion_id');
         foreach ($occasions as $o) {
             foreach ($byOcc[$o->id] ?? [] as $l) {
-                $cats[$categories[$l->category_id]->slug]['h1'][$o->slug] = $l->h1;
+                $slug = $categories[$l->category_id]->slug;
+                if (isset($cats[$slug])) {
+                    $cats[$slug]['h1'][$o->slug] = $l->h1;
+                }
             }
         }
 
@@ -252,6 +277,18 @@ final class Catalog
             $refs[$v->ref] = ['v', $v->slug];
         }
 
+        // Teks pencarian per vendor (Search): hanya baris di $vendors — himpunan yang sama dengan
+        // daftar publik — jadi vendor yang tidak tampil di daftar publik tidak pernah punya entri
+        // dan tidak pernah cocok. Tidak ikut diekspor ke view/OG; hanya dibaca Search::filter().
+        $searchFor = [
+            'categories' => array_map(fn ($c) => $c['name'], $cats),
+            'areas' => array_map(fn ($a) => ['name' => $a['name'], 'short' => $a['short']], $areas),
+        ];
+        $search = [];
+        foreach ($vendors as $slug => $v) {
+            $search[$slug] = Search::text($v, $searchFor);
+        }
+
         $members = DB::table('bundle_members')->orderBy('sort')->get()->groupBy('bundle_id');
         $bundles = [];
         foreach (DB::table('bundles')->orderBy('sort')->orderBy('id')->get() as $b) {
@@ -323,6 +360,22 @@ final class Catalog
             fn ($id) => $slugs[$id] ?? null, json_decode($settings['home.'.$key] ?? '[]', true) ?: [])));
         $home = ['vendors' => $pick('vendors', $slugOf), 'bundles' => $pick('bundles', $bundleSlug), 'collections' => $pick('collections', $collectionSlug)];
 
+        // Kamus saran ejaan (card P3c-3, App\Search\Suggest): nama vendor yang tampil di daftar
+        // publik (punya minimal satu jenis acara), nama kategori, dan nama area. Dibangun di sini
+        // supaya ikut dibangun ulang tiap kali cache katalog dibangun ulang.
+        $dictionary = [];
+        foreach ($vendors as $v) {
+            if ($v['types'] !== []) {
+                $dictionary[] = $v['name'];
+            }
+        }
+        foreach ($cats as $c) {
+            $dictionary[] = $c['name'];
+        }
+        foreach ($areas as $a) {
+            $dictionary[] = $a['name'];
+        }
+
         return [
             'images' => $images,
             'home' => $home,
@@ -333,10 +386,33 @@ final class Catalog
             'types' => $types,
             'categories' => $cats,
             'vendors' => $vendors,
+            'search' => $search,
+            'suggest' => array_values(array_unique(array_filter($dictionary, fn ($s) => trim((string) $s) !== ''))),
             'bundles' => $bundles,
             'collections' => $collections,
             'refs' => $refs,
         ];
+    }
+
+    /**
+     * Kamus saran ejaan: nama vendor publik, nama kategori, nama area.
+     *
+     * @return list<string>
+     */
+    public static function suggestDictionary(): array
+    {
+        return self::data()['suggest'] ?? [];
+    }
+
+    /**
+     * Teks pencarian per slug vendor, dibangun untuk semua vendor yang tampil di daftar publik.
+     * Kosong (bukan error) kalau katalog lama belum memilikinya; vendor tanpa entri tidak cocok.
+     *
+     * @return array<string,string>
+     */
+    public static function searchText(): array
+    {
+        return self::data()['search'] ?? [];
     }
 
     /** Slug yang dipilih admin untuk bagian beranda ('vendors', 'bundles', 'collections'); [] = otomatis. */
@@ -421,13 +497,21 @@ final class Catalog
         return $t !== null && in_array($cat, $t['cats'], true);
     }
 
-    /** Vendor untuk jenis acara × kategori × (area). */
-    public static function vendorsOf(string $type, string $cat, ?string $area = null): array
+    /**
+     * Vendor untuk jenis acara × kategori × (area). $cat = null: semua kategori jenis acara ini,
+     * dengan urutan kategori seperti di halaman jenis acara (urutan editorial dijaga di dalamnya).
+     * $area boleh satu slug, daftar slug (beberapa area sekaligus), atau null = semua area.
+     */
+    public static function vendorsOf(string $type, ?string $cat, string|array|null $area = null): array
     {
+        $cats = $cat === null ? (self::type($type)['cats'] ?? []) : [$cat];
+        $areas = $area === null ? null : (array) $area;
         $out = [];
-        foreach (self::data()['vendors'] as $v) {
-            if ($v['cat'] === $cat && in_array($type, $v['types'], true) && ($area === null || $v['area'] === $area)) {
-                $out[] = $v;
+        foreach ($cats as $c) {
+            foreach (self::data()['vendors'] as $v) {
+                if ($v['cat'] === $c && in_array($type, $v['types'], true) && ($areas === null || in_array($v['area'], $areas, true))) {
+                    $out[] = $v;
+                }
             }
         }
 
