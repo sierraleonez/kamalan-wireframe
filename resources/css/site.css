@@ -553,6 +553,8 @@ details.faq p{padding:0 0 16px;font-size:15px;max-width:60ch}
 .mbar .btn{flex:1;padding:14px 18px}
 
 /* ---------- listing: sidebar desktop (≥1024px), bar HP (<1024px) ---------- */
+.list-head{padding-bottom:8px}
+.list-head .lead{max-width:62ch}
 .list-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 @media(min-width:1024px){.list-layout{grid-template-columns:260px minmax(0,1fr);gap:28px;align-items:start}}
 .lmain{min-width:0}
