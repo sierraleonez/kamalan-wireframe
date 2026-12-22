@@ -22,6 +22,8 @@
         <env name="CACHE_STORE" value="array"/>
         <env name="CATALOG_FILE_CACHE" value="false"/>
         <env name="MEDIA_DISK" value="public"/>
+        <env name="APP_URL" value="https://kamalan.eventaries.cloud" force="true"/>
+        <env name="R2_PRIVATE_BUCKET" value="testing" force="true"/>
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="DB_URL" value=""/>

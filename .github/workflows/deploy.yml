@@ -1,0 +1,104 @@
+# Pull request: test. Merge to main: test, deploy to production, tag the release.
+# Deploys only run while the repository variable DEPLOY_ENABLED is "true".
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Runs on main queue up, so an older commit can never deploy after a newer one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: intl, gd, mbstring, pdo_sqlite, zip
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: cp .env.example .env
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: php artisan key:generate
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: php artisan test
+
+      - name: Pack the release
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+          git rev-parse HEAD > public/version.txt
+          tar -czf "$RUNNER_TEMP/release.tar.gz" \
+            --exclude=./.git --exclude=./.github --exclude=./node_modules --exclude=./tests \
+            --exclude=./storage --exclude=./public/storage --exclude=./docs --exclude=./prototype \
+            --exclude=./bench --exclude='./.env*' --exclude='./bootstrap/cache/*.php' .
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: release
+          path: ${{ runner.temp }}/release.tar.gz
+          retention-days: 7
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://kamalan.co.id
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - name: Upload and activate
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
+          HOST: ${{ secrets.PROD_HOST }}
+          PORT: ${{ secrets.PROD_PORT }}
+          SSH_USER: ${{ secrets.PROD_USER }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/prod
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          remote() { ssh -i ~/.ssh/prod -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -p "$PORT" "$SSH_USER@$HOST" "$@"; }
+          # The attempt number gives a re-run its own directory, so a live release is never overwritten.
+          release="v1.0.$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          remote "set -e; umask 022; d=\$HOME/deploy/kamalan/releases/$release; mkdir \$d; tar -xzf - -C \$d" < release.tar.gz
+          remote "bash \$HOME/deploy/kamalan/releases/$release/deploy/prod-activate.sh $release"
+
+  tag:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the commit that is now live
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v1.0.$GITHUB_RUN_NUMBER"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1 ||
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
