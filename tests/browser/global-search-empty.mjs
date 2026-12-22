@@ -194,8 +194,7 @@ async function cari(browser, width, height, label) {
     await page.waitForSelector('[data-cari-results]');
     ok(page.url().includes('/cari?q=ballroom'), 'klik saran → /cari?q=ballroom (' + page.url() + ')');
     ok(await page.locator('[data-cari-empty]').count() === 0 && await page.locator('[data-cari-results]').isVisible(), 'hasil "ballroom" tampil, status kosong hilang');
-    ok(/^Lihat semua hasil \(\d+\)$/.test(await page.locator('.cari-all .gs-t').innerText()), 'tautan Lihat semua hasil (N) untuk Semua (' + (await page.locator('.cari-all .gs-t').innerText()) + ')');
-    ok(await page.locator('.cari-all').getAttribute('href') === '/cari?q=ballroom', 'tautan Lihat semua hasil → /cari?q=ballroom');
+    ok(await page.locator('.cari-all').count() === 0, 'Semua: tanpa tautan Lihat semua (halaman ini sendiri, card #36)');
     ok(await page.locator('.cari-chips .gs-chip.on').innerText() === 'Semua', 'chip tetap Semua di hasil');
     await shot(page, `${width}-cari-results`);
 
@@ -275,8 +274,59 @@ async function spaFlow(browser, width, height, label) {
     await ctx.close();
     ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
 }
+
+// Card #38: panel desktop 1366x768 tanpa hasil — chip jenis acara tampak utuh (membungkus, tanpa geser horizontal),
+// badan panel bisa di-scroll (roda mouse + keyboard) sampai tile kategori terakhir dan CTA, dan dasar panel tidak melewati layar.
+async function overflowDesktop(browser) {
+    console.log(`\n== ${ENGINE} desktop 1366x768: panel tidak meluap ==`);
+    const { ctx, page, errors } = await openPage(browser, { width: 1366, height: 768 });
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.nav-right [data-gs][data-gs="on"]');
+    await page.evaluate(() => localStorage.clear());
+    await typeInPanel(page, 1366, 'zzqx');
+    await page.waitForSelector('[data-gs-empty]:visible');
+    await page.waitForSelector('[data-gs-grid] .gs-cat');
+    const popBox = async () => page.locator('.gs-pop').evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; });
+    const box = await popBox();
+    ok(box.bottom <= 768, `dasar panel (${Math.round(box.bottom)}) <= tinggi layar 768`);
+    const chips = await page.locator('.gs-chip').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); const p = el.parentElement.getBoundingClientRect(); return { l: r.left >= p.left - 0.5, r: r.right <= p.right + 0.5, vis: r.width > 0 && r.height > 0 }; }));
+    ok(chips.length > 1 && chips.every((c) => c.l && c.r && c.vis), `semua ${chips.length} chip jenis acara tampak utuh di baris chip`);
+    ok(await page.locator('.gs-chips').evaluate((el) => el.scrollWidth <= el.clientWidth), 'baris chip tanpa geser horizontal');
+    const scr = page.locator('.gs-scroll');
+    ok(await scr.evaluate((el) => el.scrollHeight > el.clientHeight), 'badan panel lebih tinggi dari area tampil (perlu scroll)');
+    const inside = (loc) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); const s = document.querySelector('.gs-scroll').getBoundingClientRect(); return r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5; });
+    const lastTile = page.locator('[data-gs-grid] .gs-cat').last();
+    const cta = page.locator('[data-gs-demand]');
+    // Roda mouse di atas badan panel menggulir badan panel (bukan halaman).
+    const pageY0 = await page.evaluate(() => window.scrollY);
+    await scr.hover();
+    await page.mouse.wheel(0, 2000);
+    await page.waitForTimeout(400);
+    ok(await scr.evaluate((el) => el.scrollTop > 0), 'roda mouse menggulir badan panel');
+    ok(await page.evaluate(() => window.scrollY) === pageY0, 'halaman di belakang tidak ikut tergulir');
+    ok(await inside(lastTile), 'tile kategori terakhir tampak penuh di dalam panel setelah digulir');
+    ok(await inside(cta), 'CTA "Biar kami carikan" tampak penuh di dalam panel setelah digulir');
+    // Keyboard: gulir balik ke atas, lalu fokus ke CTA lewat Tab/scrollIntoView bawaan fokus.
+    await scr.evaluate((el) => { el.scrollTop = 0; });
+    await cta.focus();
+    await page.waitForTimeout(200);
+    ok(await inside(cta), 'fokus keyboard ke CTA membawanya ke dalam area tampil');
+    // Tiap chip dipilih: dasar panel tetap di dalam layar dan chip tetap utuh.
+    const n = await page.locator('.gs-chip').count();
+    for (let i = 1; i < n; i++) {
+        await page.locator('.gs-chip').nth(i).click();
+        await page.waitForTimeout(500);
+        const b = await popBox();
+        const name = (await page.locator('.gs-chip').nth(i).innerText()).trim();
+        ok(b.bottom <= 768, `chip "${name}": dasar panel ${Math.round(b.bottom)} <= 768`);
+    }
+    await shot(page, '1366-overflow');
+    await ctx.close();
+    ok(errors.length === 0, 'tanpa error JS: ' + errors.join(' | '));
+}
 const browser = await launcher.launch();
 try {
+    if (process.env.ONLY === 'overflow') { await overflowDesktop(browser); } else {
     await panel(browser, 1280, 900, 'desktop');
     await panel(browser, 390, 844, 'hp');
     await panel(browser, 1280, 900, 'desktop', true);
@@ -285,6 +335,8 @@ try {
     await cari(browser, 390, 844, 'hp');
     await spaFlow(browser, 1280, 900, 'desktop');
     await spaFlow(browser, 390, 844, 'hp');
+    await overflowDesktop(browser);
+    }
 } catch (e) {
     failed++;
     console.log('  FAIL exception: ' + (e && e.stack ? e.stack : e));

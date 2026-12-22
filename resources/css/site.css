@@ -1126,9 +1126,10 @@ span.gs-more:hover{text-decoration:none}
 .gs-pop ::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px}
 @media(min-width:1024px){
   /* Desktop: panel turun tepat di bawah kolom cari, rata kanan dengan kolom (anchor .nsearch position:relative). */
-  .gs-pop{position:absolute;inset:auto;top:calc(100% + 8px);right:0;left:auto;transform:none;width:min(680px,calc(100vw - 32px));height:auto;max-height:min(72vh,620px);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:0 30px 70px -30px rgba(2,42,91,.55);overflow:hidden;padding:0}
+  .gs-pop{position:absolute;inset:auto;top:calc(100% + 8px);right:0;left:auto;transform:none;width:min(680px,calc(100vw - 32px));height:auto;max-height:min(72vh,620px,calc(100vh - 96px));border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:0 30px 70px -30px rgba(2,42,91,.55);overflow:hidden;padding:0}
   .gs-head{display:none}
-  .gs-chips{padding-top:12px}
+  /* Chip jenis acara membungkus ke baris berikutnya (bukan geser horizontal tersembunyi); badan panel yang menyusut + scroll. */
+  .gs-chips{padding-top:12px;flex-wrap:wrap;overflow-x:visible}
   .gs-scroll{padding-bottom:16px}
 }
 @media (prefers-reduced-motion: reduce){.gs-pop{transition:none}}

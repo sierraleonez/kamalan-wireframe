@@ -166,7 +166,7 @@ async function desktopTypeNarrow(browser) {
     ok(await page.locator(q).inputValue() === 'a/b', '"/" di dalam input tetap jadi karakter biasa');
     await page.keyboard.press('Escape');
     await page.locator(q).fill('');
-    await page.locator('h1').first().click();
+    await page.mouse.click(5, 5);
 
     await page.keyboard.press('/');
     await page.keyboard.type('ballroom', { delay: 20 });
@@ -563,7 +563,7 @@ async function semuaGoesToCariResults(browser) {
         const u2 = new URL(page.url());
         ok(u2.pathname === '/cari' && u2.searchParams.get('q') === 'ballroom' && !u2.searchParams.has('type'), 'Semua + klik Lihat semua → /cari?q=ballroom tanpa type (' + page.url() + ')');
         ok(await page.locator('[data-cari-results]').isVisible(), 'halaman /cari menampilkan hasil');
-        ok(await page.locator('.cari-all').getAttribute('href') === '/cari?q=ballroom', 'halaman /cari: Lihat semua untuk Semua tetap /cari?q=ballroom');
+        ok(await page.locator('.cari-all').count() === 0, 'halaman /cari untuk Semua: tanpa tautan Lihat semua (card #36)');
         await ctx.close();
         ok(errors.length === 0, 'Semua + Lihat semua tanpa error JS: ' + errors.join(' | '));
     }
