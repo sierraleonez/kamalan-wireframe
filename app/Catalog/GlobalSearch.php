@@ -107,6 +107,7 @@ final class GlobalSearch
             $grids[$slug] = array_map(fn ($c) => [
                 'name' => $c['name'],
                 'icon' => $c['icon'],
+                'd' => Icons::path($c['icon']),
                 'tone' => $c['tone'],
                 'href' => $c['href'],
                 'image' => $c['image'] ? ['url' => $c['image']['url'], 'alt' => $c['image']['alt']] : null,

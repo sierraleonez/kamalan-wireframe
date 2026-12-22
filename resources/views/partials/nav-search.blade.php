@@ -120,23 +120,26 @@
           </ul>
           <p class="cari-grid-title">Atau pilih kategori di bawah ini</p>
           <div class="gs-cats" data-gs-cats>
-            @foreach ($search['grids'] as $slug => $items)
-            <ul class="gs-grid" data-gs-grid="{{ $slug }}" x-show="gridType === @js($slug)">
-              @foreach ($items as $c)
-              <li><a class="gs-cat" href="{{ $c['href'] }}" wire:navigate>
-                <div class="ic {{ $c['tone'] }}{{ $c['image'] ? ' has-img' : '' }}">
-                  @if ($c['image'])
-                  <img src="{{ $c['image']['url'] }}" alt="{{ $c['image']['alt'] }}" loading="lazy" decoding="async">
-                  <span class="on"><x-icon :name="$c['icon']" />{{ $c['name'] }}</span>
-                  @else
-                  <x-icon :name="$c['icon']" />
-                  @endif
-                </div>
-                @unless ($c['image'])<div class="nm">{{ $c['name'] }}</div>@endunless
-              </a></li>
-              @endforeach
+            {{-- Grid dirender di klien dari cfg.grids[gridType] (data sama dengan halaman kategori;
+                 tidak diduplikasi sebagai markup per jenis acara di template). Tanpa JS tidak ada panel. --}}
+            <ul class="gs-grid" data-gs-grid x-bind:data-gs-grid="gridType">
+              <template x-for="c in gridItems" :key="gridType + c.href">
+                <li><a class="gs-cat" :href="c.href" wire:navigate>
+                  <div class="ic" :class="c.tone + (c.image ? ' has-img' : '')">
+                    <template x-if="c.image">
+                      <img :src="c.image.url" :alt="c.image.alt" loading="lazy" decoding="async">
+                    </template>
+                    <template x-if="c.image">
+                      <span class="on"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#022A5B" stroke-width="2" aria-hidden="true"><path :d="c.d"></path></svg><span x-text="c.name"></span></span>
+                    </template>
+                    <template x-if="!c.image">
+                      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#022A5B" stroke-width="2" aria-hidden="true"><path :d="c.d"></path></svg>
+                    </template>
+                  </div>
+                  <template x-if="!c.image"><div class="nm" x-text="c.name"></div></template>
+                </a></li>
+              </template>
             </ul>
-            @endforeach
           </div>
           <div class="cari-demand gs-demand">
             <a class="btn btn-orange" data-gs-demand :href="demandHref" @click="onDemand($event)">Biar kami carikan →</a>

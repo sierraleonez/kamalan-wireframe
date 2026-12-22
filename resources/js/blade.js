@@ -958,6 +958,11 @@ Alpine.data('globalSearch', () => ({
     get gridType() {
         return this.type || this.cfg.default || '';
     },
+    // Ubin kategori jenis acara yang sedang aktif (data dari cfg.grids, dirender x-for di klien).
+    get gridItems() {
+        const g = this.cfg.grids && this.cfg.grids[this.gridType];
+        return Array.isArray(g) ? g : [];
+    },
     get demandHref() {
         return (this.cfg.demand || '/kasih-tau-kami?cari=') + encodeURIComponent(this.trimmed);
     },

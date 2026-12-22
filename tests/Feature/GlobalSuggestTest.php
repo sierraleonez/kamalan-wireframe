@@ -278,7 +278,10 @@ class GlobalSuggestTest extends TestCase
         $this->assertStringContainsString('data-gs-demand', $tpl);
         $this->assertStringContainsString('data-gs-elsewhere', $tpl);
         $this->assertStringContainsString('class="gs-cat"', $tpl);
-        $this->assertStringContainsString('data-gs-grid="wedding"', $tpl);
+        // Grid dirender di klien dari cfg.grids[gridType]: tidak ada markup ubin per jenis acara.
+        $this->assertStringContainsString('x-for="c in gridItems"', $tpl);
+        $this->assertStringNotContainsString('data-gs-grid="wedding"', $tpl);
+        $this->assertStringNotContainsString('href="/wedding/venue"', html_entity_decode(preg_replace('/data-cfg="[^"]*"/', '', $tpl)));
     }
 
     /* ---------------- probing: tanpa pencatatan, dibatasi ---------------- */
