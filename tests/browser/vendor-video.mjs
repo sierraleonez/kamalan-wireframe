@@ -431,6 +431,35 @@ await droppedRow.locator('[data-testid="video-delete-confirm"]').click();
 await page.waitForFunction((id) => !document.querySelector(`[data-testid="video-row"][data-id="${id}"]`), droppedId, { timeout: 10000 });
 ok(await page.locator(`${rowSel}[data-id="${droppedId}"]`).count() === 0, 'drop: baris hasil drop dibersihkan (dihapus)');
 
+// A4b. Dua berkas sekaligus: berkas 2 harus keluar dari "Memeriksa video…" (mulai mengunggah) selagi berkas 1
+// masih mengunggah (PUT bagian berkas 1 ditahan); lalu keduanya Siap.
+{
+    step('A4b. dua berkas sekaligus');
+    const rowsBefore2 = await page.locator(rowSel).count();
+    holdNextPut = 1;   // hanya PUT bagian pertama (berkas 1) yang ditahan
+    const heldBefore = held.length;
+    await page.setInputFiles('[data-testid="video-input"]', [
+        { name: 'dua-a.webm', mimeType: 'video/webm', buffer: sampleBytes },
+        { name: 'dua-b.webm', mimeType: 'video/webm', buffer: sampleBytes },
+    ]);
+    ok(await waitFor(() => held.length === heldBefore + 1, 20000), 'dua berkas: PUT berkas 1 ditahan (masih mengunggah)');
+    const states = () => page.locator('[data-testid="video-upload"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-status')));
+    ok(await waitFor(async () => { const st = await states(); return st.length === 2 && st.every((x) => x === 'uploading'); }, 15000), 'dua berkas: berkas 2 sudah mengunggah selagi berkas 1 belum selesai', JSON.stringify(await states()));
+    ok(await releaseHeld() >= 1, 'dua berkas: PUT berkas 1 dilepas');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="video-row"]').length >= n + 2, rowsBefore2, { timeout: 30000 });
+    await page.waitForFunction(() => !document.querySelector('form#form button[type="submit"]')?.hasAttribute('data-video-busy'), null, { timeout: 10000 });
+    const newIds = [];
+    for (const r of await page.locator(rowSel).all()) { const id = await idFromRow(r); if (!idsBefore.includes(String(id))) newIds.push(id); }
+    ok(newIds.length === 2, 'dua berkas: keduanya muncul sebagai baris resmi', JSON.stringify(newIds));
+    for (const id of newIds) {
+        const r = page.locator(`${rowSel}[data-id="${id}"]`);
+        ok((await r.locator('[data-testid="video-status"]').textContent()).trim() === 'Siap', `dua berkas: video ${id} Siap`);
+        await r.locator('[data-testid="video-delete"]').click();
+        await r.locator('[data-testid="video-delete-confirm"]').click();
+        await page.waitForFunction((x) => !document.querySelector(`[data-testid="video-row"][data-id="${x}"]`), id, { timeout: 10000 });
+    }
+}
+
 // A5. Video yang semua bingkainya hitam: sampul kosong terdeteksi (dicoba ulang di waktu lain), lalu TIDAK ada
 // sampul yang diunggah (payload /start tanpa poster_mime, tanpa PUT sampul) → baris Siap dengan placeholder "Sampul".
 if (blackBytes) {

@@ -395,7 +395,8 @@
                 probe.release();
             }
             if (item.cancelled) { this.uploads = this.uploads.filter((u) => u !== item); this.syncBusy(); return; }
-            await this.startUpload(file, { duration: probe.duration, width: probe.width, height: probe.height, poster }, item);
+            // Tidak di-await: unggahan berjalan paralel, sedangkan pemeriksaan berkas berikutnya tetap berurutan.
+            this.startUpload(file, { duration: probe.duration, width: probe.width, height: probe.height, poster }, item);
         },
 
         async startUpload(file, meta = {}, existingItem = null) {
