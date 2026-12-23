@@ -41,4 +41,4 @@ for i in $(seq 1 120); do
 done
 [ "$code" = "200" ] || { echo "server tidak siap"; docker logs "$NAME" 2>&1 | grep -v "Accepted\|Closing" | tail -30; exit 1; }
 
-BASE=http://127.0.0.1:$APP_PORT node "$WT/tests/browser/vendor-video-v4.mjs"
+BASE=http://127.0.0.1:$APP_PORT node "$WT/tests/browser/${SCRIPT:-vendor-video-v4.mjs}"
