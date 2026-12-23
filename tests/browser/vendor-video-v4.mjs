@@ -192,15 +192,21 @@ await page.locator('dialog.viewer .viewer-nav.next').click();
 await page.waitForTimeout(400);
 ok(await page.evaluate(() => window.__playing ? window.__playing.paused : null) === true, 'video yang sedang berputar berhenti saat pindah entri penampil');
 ok(await page.locator('dialog.viewer video').count() === 0, 'entri foto tidak menampilkan <video>');
+media.length = 0;   // hanya permintaan BARU setelah panah yang dihitung
 await page.locator('dialog.viewer .viewer-nav.prev').click();
 await page.waitForFunction(() => { const v = document.querySelector('dialog.viewer video.viewer-video'); return v && v.getAttribute('aria-label') === 'Putar video 2 dari 2, 0:02'; }, null, { timeout: 5000 });
 ok(true, 'navigasi penampil kembali ke entri video');
 // Autoplay lewat panah: Chromium tanpa H.264 menolak MP4 (src error), jadi terbukti bila berputar ATAU media diminta.
-const reqBefore = media.filter((m) => m.url.endsWith('/media/video/2')).length;
 await page.waitForFunction(() => { const v = document.querySelector('dialog.viewer video.viewer-video'); return v && (!v.paused || v.readyState > 0 || v.networkState === 2 || v.error); }, null, { timeout: 8000 }).catch(() => {});
 await page.waitForTimeout(500);
-const viaArrow = await page.locator('dialog.viewer video.viewer-video').evaluate((v) => ({ paused: v.paused, t: v.currentTime, src: v.getAttribute('src') }));
-ok(viaArrow.src.endsWith('/media/video/2') && ((!viaArrow.paused && viaArrow.t > 0) || media.filter((m) => m.url.endsWith('/media/video/2')).length > 0 || reqBefore > 0), 'next video autoplays via arrow, the previous one pauses', JSON.stringify(viaArrow));
+await page.waitForFunction(() => { const v = document.querySelector('dialog.viewer video.viewer-video'); return v && !v.paused && v.currentTime > 0; }, null, { timeout: 5000 }).catch(() => {});
+const viaArrow = await page.locator('dialog.viewer video.viewer-video').evaluate((v) => ({ rs: v.readyState, ns: v.networkState, err: v.error && v.error.code, paused: v.paused, t: v.currentTime, src: v.getAttribute('src') }));
+const newReq = media.filter((m) => m.url.endsWith('/media/video/2')).length;
+// Tidak ada H.264 di Playwright (MP4 ditolak, error 4; Chromium lalu paused=true, WebKit tetap paused=false), jadi currentTime tidak maju.
+// Bukti: permintaan media BARU setelah panah (media dikosongkan sebelum klik); di WebKit juga video tidak paused
+// (tanpa autoplay paused=true). Chromium: hanya bukti permintaan.
+const playing = ENGINE === 'webkit' ? (!viaArrow.paused) : true;
+ok(viaArrow.src.endsWith('/media/video/2') && newReq > 0 && playing, 'next video autoplays via arrow, the previous one pauses', JSON.stringify({ ...viaArrow, newReq }));
 ok(await page.evaluate(() => window.__playing.paused), 'next video autoplays via arrow, the previous one pauses: video sebelumnya tetap berhenti');
 ok(await page.evaluate(() => [...document.querySelectorAll('video')].filter((v) => !v.paused).length <= 1), 'paling banyak satu <video> berputar setelah panah');
 await page.locator('dialog.viewer .viewer-x').click();
