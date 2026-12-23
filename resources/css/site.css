@@ -226,11 +226,18 @@ a.chip:hover,button.chip:hover{border-color:var(--text-3);color:var(--text)}
    menggeser kotak h2 (h2 tetap di atas karena align-items:center), sehingga pusat tautan 3-5px
    meleset dari pusat h2. Jarak ke .intro sudah diatur margin-top .intro (10px). */
 @media (max-width:799px){
-  .sec-head:has(.more){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center}
+  .sec-head:has(.more){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,calc(44% - 16px));column-gap:16px;align-items:center}
   .sec-head:has(.more)>div{display:contents}
   .sec-head:has(.more) .eyebrow{grid-column:1 / -1;grid-row:1}
   .sec-head:has(.more) h2{grid-column:1;grid-row:2;min-width:0;margin-bottom:0}
-  .sec-head:has(.more)>.more{grid-column:2;grid-row:2;align-self:center;margin-left:0;white-space:nowrap;min-height:40px}
+  /* Tanpa .intro, jarak ke konten di bawah kembali ke margin-bottom h2 yang dinolkan (6px; 10px di beranda). */
+  .sec-head:has(.more):not(:has(.intro)){padding-bottom:6px}
+  .page-home .sec-head:has(.more):not(:has(.intro)){padding-bottom:10px}
+  /* Kolom 2 = 44% baris dikurangi column-gap 16px (minmax(0,1fr) auto memakai max-content tautan;
+     max-width:44% di item grid dihitung terhadap track-nya sendiri, bukan baris). Tautan memakai
+     lebar kolom (max-width:100%) atau lebih kecil bila muat, rata kanan, boleh membungkus;
+     kolom 1 tetap >= 56% - 16px. */
+  .sec-head:has(.more)>.more{grid-column:2;grid-row:2;align-self:center;justify-self:end;margin-left:0;white-space:normal;text-align:right;max-width:100%;min-height:40px}
   .sec-head:has(.more) .intro{grid-column:1 / -1;grid-row:3}
 }
 
