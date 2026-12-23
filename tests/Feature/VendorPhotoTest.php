@@ -73,6 +73,17 @@ class VendorPhotoTest extends TestCase
         $this->assertSame(2, $this->vendor()->vendorPhotos()->count());
     }
 
+    public function test_processed_uploads_leave_the_form_state_so_save_never_reads_deleted_temp_files(): void
+    {
+        // Produksi: file sementara dihapus setelah diproses, tapi state kotak unggah masih menunjuknya;
+        // validasi ukuran saat Simpan membaca file itu -> UnableToRetrieveMetadata.
+        $lw = Livewire::test(EditVendor::class, ['record' => 104])
+            ->fillForm(['new_photos' => [UploadedFile::fake()->image('a.jpg', 800, 600)]])
+            ->assertNotified('1 foto ditambahkan');
+        $this->assertSame([], array_values((array) $lw->get('data.new_photos')));
+        $lw->call('save')->assertHasNoFormErrors();
+    }
+
     public function test_link_button_downloads_images_and_reports_bad_links(): void
     {
         Http::fake([

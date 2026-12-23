@@ -122,6 +122,7 @@ class EditVendor extends EditRecord
      *  diproses (dan dihapus) dilewati, kalau pembaruan yang sama datang dua kali. */
     public function addPhotoFiles(array $files, bool $refresh = true): void
     {
+        $submitted = array_keys($files);
         $files = array_filter($files, fn ($f) => is_string($f) || ($f instanceof TemporaryUploadedFile && $f->exists()));
         $this->addPhotos(array_map(fn ($file) => [
             is_string($file) ? basename($file) : $file->getClientOriginalName(),
@@ -139,6 +140,11 @@ class EditVendor extends EditRecord
         if ($files) {
             // Kunci state = serverId di FilePond: kotak unggah membuang file yang sudah diproses.
             $this->dispatch('vendor-photos-processed', keys: array_map('strval', array_keys($files)));
+        }
+        if ($refresh && $submitted) {
+            // File sementara sudah dihapus di atas; buang juga dari state kotak unggah. Kalau tidak, Simpan
+            // memvalidasi ukuran file yang sudah tidak ada -> UnableToRetrieveMetadata (notifikasi galat).
+            $this->data['new_photos'] = array_diff_key((array) ($this->data['new_photos'] ?? []), array_flip($submitted));
         }
     }
 
