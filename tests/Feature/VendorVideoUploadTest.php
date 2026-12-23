@@ -107,7 +107,12 @@ class VendorVideoUploadTest extends TestCase
             if ($command->getName() !== 'UploadPart') {
                 // GetObject (serah terima Caddy): tautan GET, bukan UploadPart.
                 $this->presignArgs = $args;
-                $q = http_build_query(['X-Amz-Expires' => 60, 'X-Amz-Signature' => 'sig'.md5(json_encode($args))]);
+                $q = http_build_query([
+                    'response-content-type' => $args['ResponseContentType'] ?? 'application/octet-stream',
+                    'X-Amz-Content-Sha256' => 'UNSIGNED-PAYLOAD', 'X-Amz-Algorithm' => 'AWS4-HMAC-SHA256',
+                    'X-Amz-Credential' => 'key/20261221/auto/s3/aws4_request', 'X-Amz-Date' => '20261221T000000Z',
+                    'X-Amz-SignedHeaders' => 'host', 'X-Amz-Expires' => 60, 'X-Amz-Signature' => 'sig'.md5(json_encode($args)),
+                ]);
 
                 return new PsrRequest('GET', 'https://acc.r2.cloudflarestorage.com/private-bucket/'.$args['Key'].'?'.$q);
             }

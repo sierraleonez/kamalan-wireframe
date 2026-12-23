@@ -291,6 +291,19 @@ ok(!sent['cookie'], 'R2 tidak menerima Cookie', sent['cookie'] || '(tidak ada)')
 ok(!sent['x-kamalan-proxy'] && !sent['x-kamalan-private'] && !sent['x-kamalan-host'], 'R2 tidak menerima header internal X-Kamalan-*', JSON.stringify(Object.keys(sent).filter((k) => k.startsWith('x-kamalan'))));
 ok(!sent['x-forwarded-for'] && !sent['x-forwarded-proto'] && !sent['x-forwarded-host'], 'R2 tidak menerima X-Forwarded-*', JSON.stringify(Object.keys(sent).filter((k) => k.startsWith('x-forwarded'))));
 ok(/X-Amz-Signature=/.test(lastP?.query || ''), 'tautan yang dipakai Caddy membawa X-Amz-Signature (presign)', String(lastP?.query).slice(0, 40) + '...');
+// Regresi produksi (Caddy 2.11.4): query tanda tangan HARUS sampai ke R2 utuh. Bentuk persis yang dibuat
+// aws-sdk-php: 8 parameter berurutan, tanpa "/" atau "+" mentah di nilai (semua %2F), path = kunci objek.
+const wantQ = ['response-content-type', 'X-Amz-Content-Sha256', 'X-Amz-Algorithm', 'X-Amz-Credential', 'X-Amz-Date', 'X-Amz-SignedHeaders', 'X-Amz-Expires', 'X-Amz-Signature'];
+const gotQ = String(lastP?.query || '').split('&').map((kv) => kv.split('=')[0]);
+ok(JSON.stringify(gotQ) === JSON.stringify(wantQ), 'R2 menerima 8 parameter query SigV4 lengkap dan berurutan (bukan tanpa query)', gotQ.join(','));
+ok(/^response-content-type=video%2Fmp4&/.test(lastP?.query || '') && /X-Amz-Credential=[^&/+]+%2F[^&/+]+%2Fauto%2Fs3%2Faws4_request&/.test(lastP?.query || ''), 'nilai query di-escape persis seperti SDK (%2F, tanpa "/" mentah)', String(lastP?.query).replace(/(Credential=)[^&]*/, '$1…').replace(/(Signature=)[^&]*/, '$1…').slice(0, 90));
+ok(/^private-bucket\/videos\/[A-Za-z0-9._\/-]+\.mp4$/.test(lastP?.path || ''), 'path ke R2 = kunci objek apa adanya', lastP?.path);
+// Klien yang mengirim Authorization/Cookie tidak boleh membuatnya sampai ke R2 (R2 menolak presigned + Authorization = 400).
+resetLog();
+const withCreds = await req(`${BASE}/media/video/${id}`, { headers: { Authorization: 'Bearer klien', Cookie: 'laravel_session=klien' } });
+ok(withCreds.status === 200, 'Authorization/Cookie dari klien: tetap 200', String(withCreds.status));
+const credSent = logLines().filter((e) => e.mode === 'presign').map((e) => lower(e.headers)).pop() || {};
+ok(!credSent['authorization'] && !credSent['cookie'], 'R2 tidak menerima Authorization/Cookie kiriman klien', JSON.stringify(Object.keys(credSent).filter((k) => k === 'authorization' || k === 'cookie')));
 ok(!sent['range'], 'permintaan penuh tanpa Range ke R2', sent['range'] || '(tidak ada)');
 
 // ---------- 4. seek: Range → 206 + Content-Range benar, byte tepat ----------

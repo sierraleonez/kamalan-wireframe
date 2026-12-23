@@ -12,6 +12,7 @@ use App\Support\CaddyVideo;
 use App\Support\VendorVideoUploads;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\Request;
+use Illuminate\Session\CookieSessionHandler;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
@@ -165,6 +166,13 @@ class VendorMediaController extends Controller
         // Store ini tidak pernah di-save dan tidak memasang cookie; start() hanya memuat isi sesi
         // dari handler (untuk id cookie yang tidak valid Store memakai id acak → kosong → bukan admin).
         $session = app('session')->driver();
+        // Driver `cookie` (produksi) membaca payload dari cookie REQUEST lewat handler, dan handler itu
+        // baru diberi request oleh StartSession, yang sengaja tidak dipakai rute ini. Tanpa ini
+        // CookieSessionHandler::read() melempar "property cookies on null" (500 untuk admin).
+        $handler = $session->getHandler();
+        if ($handler instanceof CookieSessionHandler) {
+            $handler->setRequest($request);
+        }
         $session->setId($sessionId);
         $session->start();
         $userId = $session->get($key);

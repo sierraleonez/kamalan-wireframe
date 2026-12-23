@@ -81,8 +81,10 @@ class VendorVideoPlaybackTest extends TestCase
             $expiresAt = $expires instanceof \DateTimeInterface ? $expires->getTimestamp() : (int) $expires;
             $this->presigns[] = ['name' => $command->getName(), 'args' => $args, 'expires' => $expiresAt];
             $host = $overrides['host'] ?? 'acc123.r2.cloudflarestorage.com';
+            // Himpunan + urutan parameter sama dengan yang dibuat aws-sdk-php untuk R2 (dilihat di produksi).
             $q = http_build_query([
-                'X-Amz-Algorithm' => 'AWS4-HMAC-SHA256', 'X-Amz-Credential' => 'key/20261221/auto/s3/aws4_request',
+                'response-content-type' => $args['ResponseContentType'] ?? 'application/octet-stream',
+                'X-Amz-Content-Sha256' => 'UNSIGNED-PAYLOAD', 'X-Amz-Algorithm' => 'AWS4-HMAC-SHA256', 'X-Amz-Credential' => 'key/20261221/auto/s3/aws4_request',
                 'X-Amz-Date' => '20261221T000000Z', 'X-Amz-Expires' => 60, 'X-Amz-SignedHeaders' => 'host',
                 'X-Amz-Signature' => 'deadbeef'.md5($args['Key'] ?? ''),
             ]);
@@ -235,6 +237,11 @@ class VendorVideoPlaybackTest extends TestCase
         $this->assertSame('acc123.r2.cloudflarestorage.com', $res->headers->get(CaddyVideo::HOST_HEADER));
         $this->assertSame('acc123.r2.cloudflarestorage.com', $res->headers->get(CaddyVideo::SNI_HEADER));
         $this->assertSame('acc123.r2.cloudflarestorage.com:443', $res->headers->get(CaddyVideo::UPSTREAM_HEADER));
+        // Path + tiap parameter query dikirim terpisah (Caddy 2.11 tidak bisa meneruskan query mentah).
+        $this->assertSame('/private-bucket/videos/'.$this->vendor->id.'/clip.mp4', $res->headers->get(CaddyVideo::PATH_HEADER));
+        $this->assertSame('video/mp4', $res->headers->get('X-Kamalan-Q-Content-Type'));
+        $this->assertSame('60', $res->headers->get('X-Kamalan-Q-Expires'));
+        $this->assertNotEmpty($res->headers->get('X-Kamalan-Q-Signature'));
         // Byte tidak dialirkan Laravel.
         $this->assertSame('', $res->getContent());
         // Header respons yang dilihat klien: Content-Type, Cache-Control private, Content-Disposition inline.
@@ -346,6 +353,47 @@ class VendorVideoPlaybackTest extends TestCase
         $this->app['session']->forgetDrivers();
         $this->freshRequest();
         $this->withCookie((string) config('session.cookie'), 'bukan-sesi')->get('/media/video/'.$pending->id.'/poster')->assertNotFound();
+    }
+
+    /**
+     * Produksi memakai SESSION_DRIVER=cookie: CookieSessionHandler membaca payload dari request, dan
+     * handler itu baru diberi request oleh StartSession (tidak dipakai rute media). Dulu admin
+     * mendapat 500 "Attempt to read property cookies on null" di sampul pending. Harus 200 untuk
+     * admin, 404 untuk pengunjung biasa dan tamu, tanpa Set-Cookie.
+     */
+    public function test_admin_poster_works_with_cookie_session_driver(): void
+    {
+        $this->fakeS3();
+        Storage::fake('r2_private');
+        config(['media.video.accel_fallback' => true, 'session.driver' => 'cookie']);
+        $pending = $this->readyVideo(['vendor_id' => null, 'key' => 'videos/tmp/p.mp4', 'poster_key' => 'videos/tmp/p.webp']);
+        Storage::disk('r2_private')->put($pending->poster_key, 'WEBP');
+
+        foreach ([[$this->admin, 200], [$this->visitor, 404], [null, 404]] as [$user, $status]) {
+            $this->freshRequest();
+            $this->app['session']->forgetDrivers();
+            $this->app->forgetInstance('session.store');
+            $cookies = [];
+            if ($user !== null) {
+                // Seperti StartSession: handler cookie diberi request, sesi login ditulis, cookie antrean dibaca.
+                $session = $this->app['session']->driver();
+                $session->getHandler()->setRequest(\Illuminate\Http\Request::create('/'));
+                $session->start();
+                $this->app['auth']->guard('web')->login($user);
+                $session->save();
+                $queued = collect($this->app['cookie']->getQueuedCookies())->first(fn ($c) => $c->getName() === $session->getId());
+                $this->assertNotNull($queued, 'driver cookie menulis payload sesi ke cookie bernama id sesi');
+                $cookies = [(string) config('session.cookie') => $session->getId(), $session->getId() => $queued->getValue()];
+                $this->app['cookie']->flushQueuedCookies();
+                $this->app['auth']->forgetGuards();
+                $this->app['session']->forgetDrivers();
+                $this->app->forgetInstance('session.store');
+            }
+
+            $res = $this->withCookies($cookies)->get('/media/video/'.$pending->id.'/poster');
+            $res->assertStatus($status);
+            $this->assertNull($res->headers->get('set-cookie'));
+        }
     }
 
     /**
@@ -735,18 +783,41 @@ class VendorVideoPlaybackTest extends TestCase
 
     public function test_target_parsing_and_validation(): void
     {
-        $t = CaddyVideo::target('https://acc.r2.cloudflarestorage.com/private-bucket/videos/104/a.mp4?X-Amz-Algorithm=AWS4&X-Amz-Signature=abc%2Fdef&X-Amz-Expires=60');
+        $q = 'response-content-type=video%2Fmp4&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256'
+            .'&X-Amz-Credential=KEY%2F20261223%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261223T062448Z&X-Amz-SignedHeaders=host'
+            .'&X-Amz-Expires=60&X-Amz-Signature=0123abcd';
+        $t = CaddyVideo::target('https://acc.r2.cloudflarestorage.com/private-bucket/videos/104/a.mp4?'.$q);
         $this->assertSame('acc.r2.cloudflarestorage.com', $t['host']);
         $this->assertSame('acc.r2.cloudflarestorage.com', $t['hostname']);
         $this->assertSame('/private-bucket/videos/104/a.mp4', $t['path']);
-        $this->assertSame('X-Amz-Algorithm=AWS4&X-Amz-Signature=abc%2Fdef&X-Amz-Expires=60', $t['query']);
+        $this->assertSame($q, $t['query']);
         $this->assertSame('acc.r2.cloudflarestorage.com:443', $t['upstream']);
+        // Parameter dikirim ke Caddy terpisah dan TERDEKODE (Caddy meng-escape ulang di template).
+        $this->assertSame('video/mp4', $t['params']['response-content-type']);
+        $this->assertSame('KEY/20261223/auto/s3/aws4_request', $t['params']['X-Amz-Credential']);
+
+        $h = CaddyVideo::headers('https://acc.r2.cloudflarestorage.com/private-bucket/videos/104/a.mp4?'.$q, 'video/mp4', 'private');
+        $this->assertSame('/private-bucket/videos/104/a.mp4', $h[CaddyVideo::PATH_HEADER]);
+        $this->assertSame('KEY/20261223/auto/s3/aws4_request', $h['X-Kamalan-Q-Credential']);
+        $this->assertSame('video/mp4', $h['X-Kamalan-Q-Content-Type']);
+        $this->assertSame('0123abcd', $h['X-Kamalan-Q-Signature']);
+        $this->assertCount(8, array_intersect_key($h, array_flip(CaddyVideo::QUERY_HEADERS)));
 
         // Port non-standar: Host ikut port (SigV4 mengikat Host), SNI tanpa port, dial = host:port.
-        $t = CaddyVideo::target('https://localhost:9443/private-bucket/v.mp4?X-Amz-Signature=x');
+        $t = CaddyVideo::target('https://localhost:9443/private-bucket/v.mp4?'.$q);
         $this->assertSame('localhost:9443', $t['host']);
         $this->assertSame('localhost', $t['hostname']);
         $this->assertSame('localhost:9443', $t['upstream']);
+
+        // Himpunan parameter harus tepat (kurang/lebih/ngawur = ditolak, bukan dikirim ke R2).
+        foreach (['X-Amz-Signature=x', $q.'&extra=1', str_replace('X-Amz-Date=20261223T062448Z', 'X-Amz-Date=', $q)] as $badQuery) {
+            try {
+                CaddyVideo::target('https://localhost:9443/private-bucket/v.mp4?'.$badQuery);
+                $this->fail('Sebaiknya ditolak: '.$badQuery);
+            } catch (\RuntimeException) {
+                $this->addToAssertionCount(1);
+            }
+        }
 
         foreach ([
             'https://acc.r2.cloudflarestorage.com/k',                       // tanpa query

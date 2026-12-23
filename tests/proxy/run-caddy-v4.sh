@@ -33,7 +33,8 @@ set -e
 WT=${WT:-/home/al/Work/kamalan/wt-v4}
 APP_KEY=$(grep '^APP_KEY=' "$WT/.env" | cut -d= -f2-)
 SECRET=${KAMALAN_PRIVATE_VIDEO_SECRET:-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')}
-CADDY_IMAGE=${CADDY_IMAGE:-caddy:2-alpine}
+# Versi produksi (2.11.4): `rewrite` dengan placeholder berisi query membuang query di versi ini.
+CADDY_IMAGE=${CADDY_IMAGE:-caddy:2.11.4-alpine}
 NAME=kamalan-caddy-v4
 PHP=$NAME-php
 R2=$NAME-r2

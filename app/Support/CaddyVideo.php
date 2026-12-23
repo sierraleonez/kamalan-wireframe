@@ -17,6 +17,15 @@ use RuntimeException;
  *   X-Kamalan-Sni:      <hostname>                      (SNI TLS ke R2, tanpa port)
  *   X-Kamalan-Upstream: <host>:<port>                   (alamat dial Caddy ke R2; 443 utk https)
  *
+ * Karena Caddy 2.11 `rewrite` tidak bisa meneruskan query mentah (query dari placeholder dibuang di
+ * 2.11.4 atau di-escape ulang; terbukti di produksi: R2 membalas 400 InvalidArgument karena
+ * permintaan sampai tanpa tanda tangan), path dan SETIAP parameter query dikirim terpisah:
+ *
+ *   X-Kamalan-Path:  /<bucket>/<key>   (hanya [A-Za-z0-9._-/]; Caddy menyusun ulang dengan literal)
+ *   X-Kamalan-Q-*:   nilai TERDEKODE tiap parameter (QUERY_HEADERS); Caddy meng-escape-nya lagi
+ *                    (url.QueryEscape, hasil sama dengan RFC 3986 SDK untuk karakter ini) dalam
+ *                    template `?name={nilai}&...` di snippet.
+ *
  * Caddy (reverse_proxy 127.0.0.1:8125 → blok handle_response @kamalan_private) menangkap respons
  * itu, MEMBUANG header internal tersebut, lalu mengambil byte sendiri dari R2 lewat reverse_proxy
  * kedua (Host + SNI = host R2, Range/If-Range ikut, Content-Type/Cache-Control/Content-Disposition/
@@ -49,10 +58,28 @@ final class CaddyVideo
     /** Penanda dari deploy/caddy/private-video.caddy: nilainya = MEDIA_VIDEO_PROXY_SECRET. */
     public const PROXY_HEADER = 'X-Kamalan-Proxy';
 
+    /** Header internal: path objek (/<bucket>/<key>) tanpa query. */
+    public const PATH_HEADER = 'X-Kamalan-Path';
+
+    /**
+     * Parameter query tautan bertanda tangan → header internal (urutan = template di snippet Caddy).
+     * Himpunan ini harus tepat sama dengan yang dibuat SDK untuk GetObject + ResponseContentType.
+     */
+    public const QUERY_HEADERS = [
+        'response-content-type' => 'X-Kamalan-Q-Content-Type',
+        'X-Amz-Content-Sha256' => 'X-Kamalan-Q-Sha256',
+        'X-Amz-Algorithm' => 'X-Kamalan-Q-Algorithm',
+        'X-Amz-Credential' => 'X-Kamalan-Q-Credential',
+        'X-Amz-Date' => 'X-Kamalan-Q-Date',
+        'X-Amz-SignedHeaders' => 'X-Kamalan-Q-Signed-Headers',
+        'X-Amz-Expires' => 'X-Kamalan-Q-Expires',
+        'X-Amz-Signature' => 'X-Kamalan-Q-Signature',
+    ];
+
     /**
      * Pecah tautan GET bertanda tangan jadi host/path/query.
      *
-     * @return array{host: string, hostname: string, path: string, query: string, upstream: string}
+     * @return array{host: string, hostname: string, path: string, query: string, upstream: string, params: array<string, string>}
      */
     public static function target(string $presignedUrl): array
     {
@@ -63,6 +90,9 @@ final class CaddyVideo
         $query = (string) ($parts['query'] ?? '');
         if ($hostname === '' || $path === '' || $query === '') {
             throw new RuntimeException('Tautan R2 bertanda tangan tidak lengkap.');
+        }
+        if (! preg_match('#^/[A-Za-z0-9._\-]+(?:/[A-Za-z0-9._\-]+)+$#', $path)) {
+            throw new RuntimeException('Path objek R2 tidak sah.');
         }
         // Host tanpa kredensial (user:pass@), tanpa port ganda; path/query tanpa CRLF/spasi/backslash.
         if (! preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9.\-]{0,250}[A-Za-z0-9])?$/', $hostname)
@@ -85,7 +115,33 @@ final class CaddyVideo
         // Alamat dial Caddy: port dari tautan; tautan https tanpa port eksplisit → 443.
         $upstream = $port === null ? $hostname.':'.($scheme === 'http' ? '80' : '443') : $host;
 
-        return ['host' => $host, 'hostname' => $hostname, 'path' => $path, 'query' => $query, 'upstream' => $upstream];
+        return ['host' => $host, 'hostname' => $hostname, 'path' => $path, 'query' => $query, 'upstream' => $upstream, 'params' => self::params($query)];
+    }
+
+    /**
+     * Parameter query terdekode, tepat sebanyak QUERY_HEADERS (tidak kurang/lebih), nilai ASCII yang
+     * aman untuk header. Pengecualian bila beda: lebih baik 404 daripada kirim tautan yang ditolak R2.
+     *
+     * @return array<string, string>
+     */
+    private static function params(string $query): array
+    {
+        $params = [];
+        foreach (explode('&', $query) as $pair) {
+            [$name, $value] = array_pad(explode('=', $pair, 2), 2, '');
+            $params[rawurldecode($name)] = rawurldecode($value);
+        }
+        if (array_diff_key($params, self::QUERY_HEADERS) !== [] || array_diff_key(self::QUERY_HEADERS, $params) !== []
+            || substr_count($query, '&') + 1 !== count(self::QUERY_HEADERS)) {
+            throw new RuntimeException('Parameter tautan R2 bertanda tangan tidak dikenal.');
+        }
+        foreach ($params as $value) {
+            if ($value === '' || ! preg_match('/^[\x21-\x7e]+$/', $value)) {
+                throw new RuntimeException('Nilai parameter tautan R2 tidak sah.');
+            }
+        }
+
+        return $params;
     }
 
     /**
@@ -124,13 +180,14 @@ final class CaddyVideo
 
         return [
             self::HEADER => $presignedUrl,
+            self::PATH_HEADER => $target['path'],
             self::HOST_HEADER => $target['host'],
             self::SNI_HEADER => $target['hostname'],
             self::UPSTREAM_HEADER => $target['upstream'],
             'Content-Type' => $contentType,
             'Cache-Control' => $cacheControl,
             'Content-Disposition' => $inline ? 'inline' : 'attachment',
-        ];
+        ] + array_combine(array_values(self::QUERY_HEADERS), array_map(fn (string $name) => $target['params'][$name], array_keys(self::QUERY_HEADERS)));
     }
 
     /**

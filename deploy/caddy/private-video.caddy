@@ -24,7 +24,7 @@
 #   3. Respons membawa X-Kamalan-Private → `handle_response @kamalan_private`:
 #        - header internal Laravel dipakai lalu DIBUANG (header_up -X-Kamalan-*),
 #        - reverse_proxy kedua ke R2 (dial X-Kamalan-Upstream):
-#            request line = tautan bertanda tangan (path + query, origin dibuang lewat rewrite + uri);
+#            request line = tautan bertanda tangan (path dari X-Kamalan-Path + query dari X-Kamalan-Q-*, lewat rewrite);
 #            TLS dengan SNI = hostname R2 (tls_server_name dari X-Kamalan-Sni) + Host = otoritas tautan
 #            (header_up Host dari X-Kamalan-Host);
 #            Range/If-Range dari klien ikut diteruskan;
@@ -85,9 +85,8 @@
 	# - Placeholder header respons Laravel hanya tersedia lewat {http.reverse_proxy.header.X-...} di
 	#   dalam handle_response; {http.request.header.*} di sini adalah permintaan klien (bukan header
 	#   yang dibuat Laravel), jadi tidak bisa dipakai.
-	# - `rewrite` di reverse_proxy kedua menyusun request line R2 = tautan lengkap
-	#   (https://<host>/<bucket>/<key>?X-Amz-...), lalu `uri path_regexp` membuang origin
-	#   (skema + host:port) sehingga path + query tanda tangan sampai ke R2 apa adanya.
+	# - `rewrite` di reverse_proxy kedua menyusun request line R2 dari X-Kamalan-Path + parameter
+	#   query terpisah (X-Kamalan-Q-*); lihat catatan di dalam handle_response (bug query Caddy 2.11.4).
 	# - Upstream dial dari X-Kamalan-Upstream (host:port; 443 untuk https tanpa port), Host dari
 	#   X-Kamalan-Host (= bagian otoritas tautan, sama persis dengan yang ditandatangani SigV4; R2
 	#   mengikat header Host), SNI dari X-Kamalan-Sni (hostname tanpa port).
@@ -105,6 +104,8 @@
 	header_up -X-Kamalan-Host
 	header_up -X-Kamalan-Sni
 	header_up -X-Kamalan-Upstream
+	header_up -X-Kamalan-Path
+	header_up -X-Kamalan-Q-*
 
 	@kamalan_private header X-Kamalan-Private *
 
@@ -116,9 +117,13 @@
 			include Content-Type Cache-Control Content-Disposition X-Content-Type-Options
 		}
 
-		# Request line ke R2 = tautan bertanda tangan (path + query), origin dibuang.
-		rewrite * "{http.reverse_proxy.header.X-Kamalan-Private}"
-		uri path_regexp "^https?:/+(?:[^/]+)?(/.*)$" "$1"
+		# Request line ke R2 = path + query bertanda tangan. JANGAN memakai satu placeholder berisi tautan
+		# lengkap: Caddy 2.11.4 membuang query-nya (R2 menerima GET tanpa tanda tangan → 400 InvalidArgument
+		# "Authorization") dan versi lain meng-escape ulang. Yang bisa diandalkan (diuji di 2.11.4 dan
+		# terbaru, tests/proxy): path dari satu header + query sebagai template LITERAL `?nama={nilai}&...`
+		# dengan nilai terdekode per parameter (Caddy meng-escape tiap nilai: %2F tetap %2F). Himpunan dan
+		# urutan parameter = CaddyVideo::QUERY_HEADERS; Laravel menolak (404) bila SDK berubah.
+		rewrite * "{http.reverse_proxy.header.X-Kamalan-Path}?response-content-type={http.reverse_proxy.header.X-Kamalan-Q-Content-Type}&X-Amz-Content-Sha256={http.reverse_proxy.header.X-Kamalan-Q-Sha256}&X-Amz-Algorithm={http.reverse_proxy.header.X-Kamalan-Q-Algorithm}&X-Amz-Credential={http.reverse_proxy.header.X-Kamalan-Q-Credential}&X-Amz-Date={http.reverse_proxy.header.X-Kamalan-Q-Date}&X-Amz-SignedHeaders={http.reverse_proxy.header.X-Kamalan-Q-Signed-Headers}&X-Amz-Expires={http.reverse_proxy.header.X-Kamalan-Q-Expires}&X-Amz-Signature={http.reverse_proxy.header.X-Kamalan-Q-Signature}"
 
 		reverse_proxy {http.reverse_proxy.header.X-Kamalan-Upstream} {
 			transport http {
@@ -133,6 +138,8 @@
 			header_up -X-Kamalan-Host
 			header_up -X-Kamalan-Sni
 			header_up -X-Kamalan-Upstream
+			header_up -X-Kamalan-Path
+			header_up -X-Kamalan-Q-*
 			header_up -X-Forwarded-For
 			header_up -X-Forwarded-Proto
 			header_up -X-Forwarded-Host
