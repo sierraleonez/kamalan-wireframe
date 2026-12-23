@@ -54,7 +54,11 @@ return [
 
         'stack' => [
             'driver' => 'stack',
-            'channels' => explode(',', (string) env('LOG_STACK', 'single')),
+            // Log ikut dikirim ke Sentry (channel sentry_logs) hanya kalau DSN diisi.
+            'channels' => array_values(array_unique(array_filter([
+                ...explode(',', (string) env('LOG_STACK', 'single')),
+                env('SENTRY_LARAVEL_DSN') ? 'sentry_logs' : null,
+            ]))),
             'ignore_exceptions' => false,
         ],
 

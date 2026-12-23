@@ -15,6 +15,21 @@ fi
 
 composer install --no-interaction --prefer-dist --optimize-autoloader
 php artisan migrate --force
+
+# Sentry: versi rilis = git sha. Server membacanya dari SENTRY_RELEASE di .env (hanya bila Sentry
+# dipakai, yaitu SENTRY_LARAVEL_DSN terisi); build memakai VITE_SENTRY_RELEASE (kecuali sudah diset).
+# Tanpa DSN/token semua ini tidak berpengaruh. SENTRY_AUTH_TOKEN (opsional, di .env atau environment)
+# membuat build mengunggah source map lalu menghapus file .map.
+RELEASE=$(git rev-parse --short HEAD)
+export VITE_SENTRY_RELEASE="${VITE_SENTRY_RELEASE:-$RELEASE}"
+if [[ -f .env ]] && grep -q '^SENTRY_LARAVEL_DSN=.' .env; then
+  if grep -q '^SENTRY_RELEASE=' .env; then
+    sed -i "s|^SENTRY_RELEASE=.*|SENTRY_RELEASE=$RELEASE|" .env
+  else
+    printf '\nSENTRY_RELEASE=%s\n' "$RELEASE" >> .env
+  fi
+fi
+
 npm ci --no-audit --no-fund
 npm run build
 

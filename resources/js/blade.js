@@ -1,3 +1,4 @@
+import './sentry';
 // Livewire (dengan Alpine) di-bundle manual lewat Vite.
 import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.esm';
 import { registerListingFeed, makeListingUrl, makeListingRoot } from './listing-feed';
