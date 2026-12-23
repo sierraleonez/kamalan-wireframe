@@ -517,8 +517,8 @@ Alpine.data('packageViewer', (items) => ({
 }));
 
 // Halaman vendor: foto dan video layar penuh. <dialog> menangani Esc dan fokus; panah kiri/kanan dan geser
-// di HP. items = foto (type 'photo') lalu video siap tayang (type 'video', V4); video tidak pernah
-// diputar otomatis, hanya satu yang berbunyi sekaligus (video lain dihentikan saat satu diputar),
+// di HP. items = foto (type 'photo') lalu video siap tayang (type 'video', V4); video
+// diputar otomatis saat penampil dibuka dari tile/chip, hanya satu yang berbunyi sekaligus (video lain dihentikan saat satu diputar),
 // dan video dihentikan saat pindah item / penampil ditutup.
 Alpine.data('gallery', (items, videos = [], photoAlt = 'Foto', label = 'Foto') => ({
     items: [...items, ...videos],
@@ -539,6 +539,18 @@ Alpine.data('gallery', (items, videos = [], photoAlt = 'Foto', label = 'Foto') =
         this.i = i;
         this.open = true;
         if (!this.$refs.dlg.open) this.$refs.dlg.showModal();
+        // Keputusan pemilik: video langsung diputar (dengan suara) saat penampil dibuka dari klik tile/chip.
+        // Dipanggil setelah x-if memasang <video> dan :src terisi; klik pengguna masih berlaku
+        // (aktivasi sementara). Ditolak kebijakan autoplay → diam saja, kontrol tetap tampil.
+        this.$nextTick(() => this.autoplay());
+    },
+    autoplay() {
+        const v = this.$refs.video;
+        if (!v || !this.open || !this.photo || this.photo.type !== 'video') return;
+        try {
+            const p = v.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) { /* tidak ada kontrol lain yang perlu: pengguna menekan putar */ }
     },
     go(i) {
         this.stopVideo();

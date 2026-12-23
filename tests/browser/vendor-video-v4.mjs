@@ -1,10 +1,11 @@
 // Pemeriksaan browser V4 (pemutar video di halaman vendor lewat domain kita, cadangan lokal
 // tanpa Caddy): galeri (sampul foto tetap pertama + tile video ▶ durasi + chip "▶ Video"),
-// pemutar: poster, putar (tidak autoplay), seek (Range → 206 dari cadangan lokal), caption,
+// pemutar: poster, putar otomatis saat penampil dibuka (tutup = jeda), seek (Range → 206 dari cadangan lokal), caption,
 // hanya satu video berbunyi, label aksesibel, tidak ada host R2 di HTML.
 //
 // Pakai: BASE=http://127.0.0.1:8024 node tests/browser/vendor-video-v4.mjs   (atau tests/browser/run-vendor-video-v4.sh)
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
+const ENGINE = process.env.ENGINE || 'chromium';   // chromium | webkit (satu mesin per jalan)
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8024';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@kamalan.local';
@@ -27,7 +28,9 @@ const expectLoaded = async (img) => {
     }));
 };
 
-const browser = await chromium.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+// Tanpa --autoplay-policy: autoplay harus lolos karena klik pengguna (gesture), bukan karena kebijakan dilonggarkan.
+const browser = ENGINE === 'webkit' ? await webkit.launch() : await chromium.launch({ args: ['--no-sandbox'] });
+console.log(`engine: ${ENGINE}`);
 const context = await browser.newContext({ viewport: { width: 1280, height: 1100 } });
 const page = await context.newPage();
 const errors = [];
@@ -81,11 +84,18 @@ ok(!posterHdr['set-cookie'], 'sampul: tanpa Set-Cookie');
 ok(!/cloudflarestorage|_private_r2|X-Amz-/i.test(await page.content()), 'HTML publik tanpa host R2 / presigned URL');
 
 step('video pertama: tile → penampil, poster, label');
+ok(media.filter((m) => /\/media\/video\/\d+$/.test(m.url)).length === 0 && await page.evaluate(() => document.querySelectorAll('video').length) === 0, 'tidak ada permintaan video (/media/video/{id}) dan tidak ada <video> sebelum penampil dibuka');
 await tiles.nth(0).click();
 const video = page.locator('dialog.viewer video.viewer-video');
 await video.waitFor({ timeout: 5000 });
-ok(await video.evaluate((v) => v.paused), 'video tidak autoplay saat penampil dibuka');
-ok(await video.evaluate((v) => v.preload) === 'none', 'preload="none"');
+// Autoplay saat dibuka (klik tile = gesture). Chromium tanpa H.264 menolak MP4 (src error), jadi cukup
+// terbukti: video berputar ATAU permintaan media ke /media/video/{id} terlihat setelah dibuka.
+await page.waitForFunction(() => { const v = document.querySelector('dialog.viewer video.viewer-video'); return v && (!v.paused || v.readyState > 0 || v.networkState === 2 || v.error); }, null, { timeout: 8000 }).catch(() => {});
+await page.waitForTimeout(500);
+const auto = await video.evaluate((v) => ({ paused: v.paused, t: v.currentTime, err: v.error ? v.error.code : null }));
+const autoReq = media.filter((m) => /\/media\/video\/\d+$/.test(m.url)).length;
+ok((!auto.paused && auto.t > 0) || autoReq > 0, 'plays after opening: video berputar atau permintaan media terlihat tanpa menekan putar', JSON.stringify({ ...auto, autoReq }));
+ok(await video.evaluate((v) => v.preload) === 'none', 'preload="none" (permintaan baru muncul setelah penampil dibuka)');
 ok(await video.evaluate((v) => v.controls && v.playsInline), 'controls + playsinline');
 const src = await video.getAttribute('src');
 ok(/\/media\/video\/\d+$/.test(src || ''), 'sumber memakai domain kita: /media/video/{id}', src);
@@ -145,18 +155,27 @@ ok(ranged.length > 0, 'permintaan Range ke /media/video/{id} dibalas 206', JSON.
 ok(ranged.every((m) => /^bytes \d+-\d+\/\d+$/.test(m.cr) && /^bytes=/.test(m.range) && /video\/mp4/.test(m.type) && /private/.test(m.cc) && /max-age=3600/.test(m.cc) && m.cd === 'inline'), '206: Content-Range, video/mp4, Cache-Control private max-age=3600, inline', JSON.stringify(ranged[0]));
 const allVid = media.filter((m) => /\/media\/video\/\d+$/.test(m.url));
 ok(allVid.every((m) => !m.cc || (/private/.test(m.cc) && /max-age=3600/.test(m.cc))), 'video: Cache-Control private, max-age=3600', JSON.stringify(allVid.map((m) => m.cc)));
-ok(allVid.every((m) => m.cd === 'inline'), 'video: Content-Disposition inline');
+// status 0 = permintaan yang dibatalkan/tanpa respons (WebKit mencatatnya sebelum permintaan Range): tanpa header.
+ok(allVid.filter((m) => m.status !== 0).every((m) => m.cd === 'inline'), 'video: Content-Disposition inline');
 // Isi MP4 dari domain kita (206 untuk Range): Content-Range + ukuran sama dengan berkas asli.
 const rangeProbe = await page.evaluate(async (u) => { const r = await fetch(u, { headers: { Range: 'bytes=0-15' } }); const b = new Uint8Array(await r.arrayBuffer()); return { status: r.status, cr: r.headers.get('content-range'), cc: r.headers.get('cache-control'), ct: r.headers.get('content-type'), ftyp: String.fromCharCode(...b.slice(4, 8)) }; }, src);
 ok(rangeProbe.status === 206 && /^bytes 0-15\/\d+$/.test(rangeProbe.cr || '') && rangeProbe.ftyp === 'ftyp', 'Range bytes=0-15 → 206, isi MP4 (kotak ftyp) dari cadangan lokal', JSON.stringify(rangeProbe));
 
-step('video kedua: tile kedua, caption kosong, tanpa autoplay; hanya satu yang berbunyi');
+step('video kedua: tile kedua, caption kosong, autoplay; hanya satu yang berbunyi');
+// Tutup penampil saat video pertama masih berputar → harus jeda ("pauses on close").
+await page.evaluate(() => { window.__first = document.querySelector('dialog.viewer video.viewer-video'); });
 await page.locator('dialog.viewer .viewer-x').click();
+await page.waitForTimeout(300);
+ok(await page.evaluate(() => window.__first ? window.__first.paused : null) === true, 'pauses on close: video pertama berhenti saat penampil ditutup');
 await page.waitForFunction(() => !document.querySelector('dialog.viewer').open, null, { timeout: 5000 });
 await tiles.nth(1).click();
 const v2 = page.locator('dialog.viewer video.viewer-video');
 await page.waitForFunction(() => { const v = document.querySelector('dialog.viewer video.viewer-video'); return v && /\/media\/video\/\d+$/.test(v.getAttribute('src') || '') && v.getAttribute('aria-label') === 'Putar video 2 dari 2, 0:02'; }, null, { timeout: 5000 });
-ok(await v2.evaluate((v) => v.paused), 'video kedua tidak autoplay');
+const src2id = (await v2.getAttribute('src')).split('/').pop();
+await page.waitForTimeout(600);
+const a2 = await v2.evaluate((v) => ({ paused: v.paused, t: v.currentTime }));
+ok((!a2.paused && a2.t > 0) || media.some((m) => m.url.endsWith('/media/video/' + src2id)), 'video kedua ikut diputar otomatis saat dibuka', JSON.stringify(a2));
+ok(await page.evaluate(() => window.__first.paused), 'hanya satu video berbunyi: video pertama tetap berhenti');
 const cap2 = (await page.locator('dialog.viewer figcaption').textContent()).trim();
 ok(cap2 === '', 'video kedua tanpa caption (tidak meminjam caption video pertama)', JSON.stringify(cap2));
 const src2 = await v2.getAttribute('src');
@@ -175,7 +194,7 @@ ok(await page.locator('dialog.viewer video').count() === 0, 'entri foto tidak me
 await page.locator('dialog.viewer .viewer-nav.prev').click();
 await page.waitForFunction(() => { const v = document.querySelector('dialog.viewer video.viewer-video'); return v && v.getAttribute('aria-label') === 'Putar video 2 dari 2, 0:02'; }, null, { timeout: 5000 });
 ok(true, 'navigasi penampil kembali ke entri video');
-ok(await page.locator('dialog.viewer video.viewer-video').evaluate((v) => v.paused && v.getAttribute('src').endsWith('/media/video/2')), 'elemen video kembali tenang (paused, sumber video 2)');
+ok(await page.locator('dialog.viewer video.viewer-video').evaluate((v) => v.paused && v.getAttribute('src').endsWith('/media/video/2')), 'navigasi kembali ke entri video: elemen baru tidak ikut berputar (autoplay hanya saat dibuka dari tile/chip)');
 await page.locator('dialog.viewer .viewer-x').click();
 await page.waitForTimeout(300);
 ok(await page.locator('dialog.viewer video').count() === 0, 'video berhenti/tertutup saat penampil ditutup');

@@ -837,6 +837,29 @@ class VendorVideoPlaybackTest extends TestCase
         }
     }
 
+    /**
+     * S3Client ASLI (kredensial palsu; presign tidak butuh jaringan): himpunan parameter query yang dibuat
+     * aws-sdk-php untuk GetObject + ResponseContentType harus cocok dengan CaddyVideo::QUERY_HEADERS
+     * (dan template di deploy/caddy/private-video.caddy). Upgrade SDK yang mengubahnya gagal di sini.
+     */
+    public function test_real_sdk_presigned_get_matches_caddy_query_contract(): void
+    {
+        $s3 = new \Aws\S3\S3Client([
+            'version' => 'latest', 'region' => 'auto', 'endpoint' => 'https://acc123.r2.cloudflarestorage.com',
+            'use_path_style_endpoint' => true,
+            'credentials' => ['key' => 'AKIDUMMY', 'secret' => 'dummysecretdummysecretdummysecret00'],
+        ]);
+        $cmd = $s3->getCommand('GetObject', ['Bucket' => 'private-bucket', 'Key' => 'videos/104/a.mp4', 'ResponseContentType' => 'video/mp4']);
+        $url = (string) $s3->createPresignedRequest($cmd, now()->addSeconds(60))->getUri();
+
+        $t = CaddyVideo::target($url);   // melempar bila himpunan parameter berubah
+        $this->assertSame(array_keys(CaddyVideo::QUERY_HEADERS), array_map(fn ($kv) => explode('=', $kv)[0], explode('&', $t['query'])), 'urutan parameter = template Caddy');
+        $this->assertSame('/private-bucket/videos/104/a.mp4', $t['path']);
+        $this->assertSame('video/mp4', $t['params']['response-content-type']);
+        $this->assertStringContainsString('%2F', $t['query']);
+        $this->assertCount(8, CaddyVideo::headers($url, 'video/mp4', 'private') ? array_intersect_key(CaddyVideo::headers($url, 'video/mp4', 'private'), array_flip(CaddyVideo::QUERY_HEADERS)) : []);
+    }
+
     public function test_caddy_marker_must_match_secret_exactly(): void
     {
         $this->fakeS3();
