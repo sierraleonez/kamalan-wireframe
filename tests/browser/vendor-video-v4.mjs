@@ -285,7 +285,7 @@ for (const w of [360, 414, 1280]) {
     ok(t.every((x) => Math.abs(x.badgeCx) < 1.5 && Math.abs(x.badgeCy) < 1.5), `${w}px: ikon putar di tengah tile`, JSON.stringify(t.map((x) => [x.badgeCx, x.badgeCy])));
     if (w < 800) {
         ok(t.every((x) => Math.abs(x.w / x.h - 4 / 3) < 0.05), `${w}px: rasio tile 4/3 seperti foto kecil`, t.map((x) => (x.w / x.h).toFixed(2)).join(','));
-        ok(t.every((x) => x.w > 140), `${w}px: tile cukup besar untuk disentuh (2 per baris)`, t.map((x) => Math.round(x.w)).join(','));
+        ok(t.every((x) => x.w >= 44 && x.h >= 44) && t.every((x) => Math.abs(x.y - t[0].y) < 1), `${w}px: tile video = tile samping biasa (satu baris, cukup besar untuk disentuh)`, t.map((x) => Math.round(x.w) + 'x' + Math.round(x.h)).join(','));
         const overlap = t.some((x) => m.chip.x < x.x + x.w && m.chip.x + m.chip.w > x.x && m.chip.y < x.y + x.h && m.chip.y + m.chip.h > x.y);
         ok(!overlap && m.chip.y + m.chip.h <= m.main.y + m.main.h + 1, `${w}px: chip "Video" di atas sampul utama, tidak menimpa tile video`);
         ok(!m.overflowX, `${w}px: tanpa scroll horizontal`);

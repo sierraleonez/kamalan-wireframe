@@ -51,4 +51,18 @@ foreach ([["e2e-long.mp4","e2e-poster.webp",4,"Suasana resepsi malam",0],["e2e-s
 }
 ' >/dev/null
 
+# Vendor uji tata letak galeri (tests/browser/gallery-layout.mjs): N foto + M video, salinan vendor di atas.
+php artisan tinker --execute='$src = \App\Models\Vendor::where("slug", "ballroom-kebayoran")->firstOrFail();
+foreach ([[1,1],[2,0],[1,2],[3,0],[2,1],[3,2],[5,0],[0,1],[1,0]] as [$np,$nv]) {
+  $slug = "gal-{$np}p{$nv}v";
+  $v = \App\Models\Vendor::where("slug", $slug)->first() ?: $src->replicate();
+  $v->slug = $slug; $v->ref = "GAL".$np.$nv; $v->name = "Galeri {$np}F{$nv}V"; $v->save(); $v->occasions()->sync($src->occasions()->pluck("occasions.id")->all());
+  \App\Models\VendorPhoto::where("vendor_id", $v->id)->delete();
+  \App\Models\VendorVideo::where("vendor_id", $v->id)->delete();
+  for ($i = 1; $i <= $np; $i++) \App\Models\VendorPhoto::create(["vendor_id"=>$v->id,"path"=>"content/vendors/104/seed","width"=>900,"height"=>600,"sort"=>$i]);
+  for ($j = 0; $j < $nv; $j++) { $k = $j % 2 ? "e2e-short.mp4" : "e2e-long.mp4"; $pk = $j % 2 ? "e2e-poster2.webp" : "e2e-poster.webp";
+    \App\Models\VendorVideo::create(["vendor_id"=>$v->id,"status"=>"ready","key"=>"videos/104/".$k,"poster_key"=>"videos/104/".$pk,"duration_s"=>4,"width"=>640,"height"=>360,"bytes"=>1000,"caption"=>"","sort"=>$j]); }
+}
+\App\Catalog\Catalog::flush();' >/dev/null
+
 exec php artisan serve --no-reload --host 0.0.0.0 --port "${PORT:-8024}"

@@ -14,13 +14,16 @@
 @if ($p['gallery'] || $p['videos'])
     @php($g = $p['gallery'])
     @php($vs = $p['videos'])
+    {{-- Tile samping = foto lalu video, paling banyak empat; tata letak (side-N) dihitung dari jumlah tile, bukan hanya foto. --}}
     @php($side = array_slice($g, 1, 4))
+    @php($sideVs = array_slice($vs, 0, 4 - count($side)))
+    @php($sideN = count($side) + count($sideVs))
     @php($extra = count($g) + count($vs) - 5)
     @php($videosJson = array_map(fn ($v) => ['type' => 'video', 'key' => $v['key'], 'src' => $v['src'], 'poster' => $v['poster'], 'caption' => $v['caption'], 'aria' => $v['aria'], 'duration' => $v['durationLabel']], $vs))
     {{-- Foto vendor: sampul besar + sampai empat kecil; video siap tayang menyusul setelah sampul
          di galeri & penampil. Klik membuka penampil layar penuh. --}}
     <div x-data="gallery(@js($g ? array_map(fn ($i) => ['type' => 'photo', 'src' => $i['full'], 'srcset' => $i['gallery'].' '.min($i['width'], 1280).'w, '.$i['full'].' '.min($i['width'], 2048).'w', 'caption' => $i['caption'], 'width' => $i['width'], 'height' => $i['height']], $g) : []), @js($videosJson), @js('Foto '.$p['name']), @js($p['name']))">
-      <div class="gallery has-img side-{{ count($side) }}">
+      <div class="gallery has-img side-{{ $sideN }}">
         @if ($g)
           <button type="button" class="shot shot-main" @click="show(0)" aria-label="Lihat foto 1 dari {{ count($g) + count($vs) }}">
             <img src="{{ $g[0]['gallery'] }}" srcset="{{ $g[0]['card'] }} {{ min($g[0]['width'], 640) }}w, {{ $g[0]['gallery'] }} {{ min($g[0]['width'], 1280) }}w, {{ $g[0]['full'] }} {{ min($g[0]['width'], 2048) }}w" sizes="(min-width:800px) 760px, 100vw" alt="{{ $g[0]['caption'] ?: 'Foto '.$p['name'] }}" decoding="async" fetchpriority="high">
@@ -28,24 +31,22 @@
         @else
           <span class="shot shot-main">foto utama</span>
         @endif
-        @if ($side || $vs)
+        @if ($sideN)
           <div class="gal-side">
             @foreach ($side as $i => $img)
               <button type="button" class="shot shot-s" @click="show({{ $i + 1 }})" aria-label="Lihat foto {{ $i + 2 }} dari {{ count($g) + count($vs) }}">
                 <img src="{{ $img['card'] }}" alt="{{ $img['caption'] ?: 'Foto '.$p['name'] }}" loading="lazy" decoding="async">
-                @if ($loop->last && $extra > 0)<span class="more-shot">+{{ $extra }} foto</span>@endif
+                @if ($loop->last && ! $sideVs && $extra > 0)<span class="more-shot">+{{ $extra }} foto</span>@endif
               </button>
             @endforeach
-            {{-- Di desktop pembungkus ini display:contents (tile tetap sel grid .gal-side); di ponsel jadi grid 2 kolom sendiri. --}}
-            @if ($vs)<div class="gal-videos">@endif
-            @foreach ($vs as $j => $v)
+            @foreach ($sideVs as $j => $v)
               <button type="button" class="shot shot-s shot-video" @click="show({{ count($g) + $j }})" aria-label="{{ $v['aria'] }}" data-video-tile="{{ $v['id'] }}">
                 @if ($v['poster'])<img src="{{ $v['poster'] }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">@endif
                 <span class="play-badge" aria-hidden="true">▶</span>
                 @if ($v['durationLabel'])<span class="video-dur" aria-hidden="true">{{ $v['durationLabel'] }}</span>@endif
+                @if ($loop->last && $extra > 0)<span class="more-shot">+{{ $extra }} foto</span>@endif
               </button>
             @endforeach
-            @if ($vs)</div>@endif
           </div>
         @endif
         @if ($vs)
