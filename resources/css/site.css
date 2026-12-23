@@ -219,6 +219,19 @@ a.chip:hover,button.chip:hover{border-color:var(--text-3);color:var(--text)}
 .sec-head{display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:28px}
 .sec-head .more{margin-left:auto;font-size:14.5px;font-weight:500;color:var(--text-2);display:flex;align-items:center;gap:8px}
 .sec-head .intro{max-width:52ch;margin:10px 0 0}
+/* Ponsel: tautan "more" di .sec-head satu baris dengan h2 (tidak turun ke bawah judul). Blok judul
+   mengisi sisa lebar (judul yang membungkus), tautan tidak menyusut. Blok judul dipotong ke garis
+   dasar baris terakhir h2: margin bawah h2 dinolkan dan .intro keluar dari alur (posisi absolut di
+   bawah blok). Tautan diberi tinggi 40px (target sentuh) dengan garis teks setinggi baris h2
+   (--h2lh), lalu digeser setengah selisih tinggi supaya pusat teksnya = pusat baris terakhir h2. */
+@media (max-width:799px){
+  .sec-head:has(.more){flex-wrap:nowrap;--h2lh:calc(1.05 * clamp(24px,3.2vw,34px))}
+  .sec-head:has(.more)>div{min-width:0;flex:1 1 0;position:relative}
+  .sec-head:has(.more)>div>h2{margin-bottom:0}
+  .sec-head:has(.more)>div>.intro{position:absolute;left:0;right:0;top:100%;margin-top:10px}
+  .sec-head:has(.more)>.more{flex:0 0 auto;white-space:nowrap;line-height:var(--h2lh);padding-block:calc((41px - var(--h2lh))/2);margin-block:calc((var(--h2lh) - 41px)/2)}
+  .page-home .sec-head:has(.more){--h2lh:calc(1.02 * clamp(27px,4vw,42px))}
+}
 
 /* ---------- breadcrumb ---------- */
 .crumb{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:22px 0 16px;font-size:14px;color:var(--text-2);font-weight:400}
