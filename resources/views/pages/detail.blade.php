@@ -34,13 +34,13 @@
         @if ($sideN)
           <div class="gal-side">
             @foreach ($side as $i => $img)
-              <button type="button" class="shot shot-s" @click="show({{ $i + 1 }})" aria-label="{{ $loop->last && ! $sideVs && $extra > 0 ? 'Lihat semua ('.$extra.' lainnya)' : 'Lihat foto '.($i + 2).' dari '.(count($g) + count($vs)) }}">
+              <button type="button" class="shot shot-s" @click="show({{ $i + 1 }})" aria-label="{{ 'Lihat foto '.($i + 2).' dari '.(count($g) + count($vs)).($loop->last && ! $sideVs && $extra > 0 ? ', +'.$extra.' lainnya' : '') }}">
                 <img src="{{ $img['card'] }}" alt="{{ $img['caption'] ?: 'Foto '.$p['name'] }}" loading="lazy" decoding="async">
                 @if ($loop->last && ! $sideVs && $extra > 0)<span class="more-shot">+{{ $extra }}</span>@endif
               </button>
             @endforeach
             @foreach ($sideVs as $j => $v)
-              <button type="button" class="shot shot-s shot-video" @click="show({{ count($g) + $j }})" aria-label="{{ $loop->last && $extra > 0 ? 'Lihat semua ('.$extra.' lainnya)' : $v['aria'] }}" data-video-tile="{{ $v['id'] }}">
+              <button type="button" class="shot shot-s shot-video" @click="show({{ count($g) + $j }})" aria-label="{{ $v['aria'].($loop->last && $extra > 0 ? ', +'.$extra.' lainnya' : '') }}" data-video-tile="{{ $v['id'] }}">
                 @if ($v['poster'])<img src="{{ $v['poster'] }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">@endif
                 <span class="play-badge" aria-hidden="true">▶</span>
                 @if ($v['durationLabel'])<span class="video-dur" aria-hidden="true">{{ $v['durationLabel'] }}</span>@endif

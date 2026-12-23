@@ -637,6 +637,25 @@ class VendorVideoPlaybackTest extends TestCase
         $this->assertLessThan(strpos($html, 'data-video-tile="'.$b->id.'"'), strpos($html, 'data-video-tile="'.$a->id.'"'));
     }
 
+    public function test_video_overflow_tile_keeps_own_aria_label_and_appends_remaining_count(): void
+    {
+        // 2 foto + 4 video (total 6): sampul + 1 foto + 3 video di samping, sisa 1.
+        // Tile video di loop adalah tile samping terakhir → label aslinya + ", +1 lainnya".
+        $this->vendor->vendorPhotos()->delete();
+        foreach (range(1, 2) as $n) {
+            \App\Models\VendorPhoto::create(['vendor_id' => $this->vendor->id, 'path' => 'content/vendors/'.$this->vendor->id.'/seed', 'width' => 900, 'height' => 600, 'sort' => $n]);
+        }
+        foreach ([0 => 84, 1 => 5, 2 => 9, 3 => 12] as $s => $d) {
+            $this->readyVideo(['sort' => $s, 'duration_s' => $d]);
+        }
+        Catalog::flush();
+        $html = $this->get('/wedding/venue/'.$this->vendor->slug)->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('~aria-label="Putar video 1 dari 4, 1:24" data-video-tile="\d+"~', $html);
+        $this->assertMatchesRegularExpression('~aria-label="Putar video 2 dari 4, 0:05" data-video-tile="\d+"~', $html);
+        $this->assertMatchesRegularExpression('~aria-label="Putar video 3 dari 4, 0:09, \+1 lainnya" data-video-tile="\d+"~', $html);
+        $this->assertStringContainsString('>+1<', $html);
+    }
+
     public function test_vendor_without_videos_has_no_video_markup_or_chip(): void
     {
         $this->readyVideo(['status' => VendorVideo::PROCESSING]);   // belum siap: tidak tampil
