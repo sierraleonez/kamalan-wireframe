@@ -857,7 +857,8 @@ class VendorVideoPlaybackTest extends TestCase
         $this->assertSame('/private-bucket/videos/104/a.mp4', $t['path']);
         $this->assertSame('video/mp4', $t['params']['response-content-type']);
         $this->assertStringContainsString('%2F', $t['query']);
-        $this->assertCount(8, CaddyVideo::headers($url, 'video/mp4', 'private') ? array_intersect_key(CaddyVideo::headers($url, 'video/mp4', 'private'), array_flip(CaddyVideo::QUERY_HEADERS)) : []);
+        $headers = CaddyVideo::headers($url, 'video/mp4', 'private');
+        $this->assertCount(8, array_intersect_key($headers, array_flip(CaddyVideo::QUERY_HEADERS)));
     }
 
     public function test_caddy_marker_must_match_secret_exactly(): void

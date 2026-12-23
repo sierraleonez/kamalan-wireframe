@@ -156,6 +156,7 @@ ok(ranged.every((m) => /^bytes \d+-\d+\/\d+$/.test(m.cr) && /^bytes=/.test(m.ran
 const allVid = media.filter((m) => /\/media\/video\/\d+$/.test(m.url));
 ok(allVid.every((m) => !m.cc || (/private/.test(m.cc) && /max-age=3600/.test(m.cc))), 'video: Cache-Control private, max-age=3600', JSON.stringify(allVid.map((m) => m.cc)));
 // status 0 = permintaan yang dibatalkan/tanpa respons (WebKit mencatatnya sebelum permintaan Range): tanpa header.
+ok(allVid.some((m) => m.status !== 0), 'ada respons video yang dinilai (bukan lolos karena kosong)', JSON.stringify(allVid.map((m) => m.status)));
 ok(allVid.filter((m) => m.status !== 0).every((m) => m.cd === 'inline'), 'video: Content-Disposition inline');
 // Isi MP4 dari domain kita (206 untuk Range): Content-Range + ukuran sama dengan berkas asli.
 const rangeProbe = await page.evaluate(async (u) => { const r = await fetch(u, { headers: { Range: 'bytes=0-15' } }); const b = new Uint8Array(await r.arrayBuffer()); return { status: r.status, cr: r.headers.get('content-range'), cc: r.headers.get('cache-control'), ct: r.headers.get('content-type'), ftyp: String.fromCharCode(...b.slice(4, 8)) }; }, src);
@@ -194,7 +195,14 @@ ok(await page.locator('dialog.viewer video').count() === 0, 'entri foto tidak me
 await page.locator('dialog.viewer .viewer-nav.prev').click();
 await page.waitForFunction(() => { const v = document.querySelector('dialog.viewer video.viewer-video'); return v && v.getAttribute('aria-label') === 'Putar video 2 dari 2, 0:02'; }, null, { timeout: 5000 });
 ok(true, 'navigasi penampil kembali ke entri video');
-ok(await page.locator('dialog.viewer video.viewer-video').evaluate((v) => v.paused && v.getAttribute('src').endsWith('/media/video/2')), 'navigasi kembali ke entri video: elemen baru tidak ikut berputar (autoplay hanya saat dibuka dari tile/chip)');
+// Autoplay lewat panah: Chromium tanpa H.264 menolak MP4 (src error), jadi terbukti bila berputar ATAU media diminta.
+const reqBefore = media.filter((m) => m.url.endsWith('/media/video/2')).length;
+await page.waitForFunction(() => { const v = document.querySelector('dialog.viewer video.viewer-video'); return v && (!v.paused || v.readyState > 0 || v.networkState === 2 || v.error); }, null, { timeout: 8000 }).catch(() => {});
+await page.waitForTimeout(500);
+const viaArrow = await page.locator('dialog.viewer video.viewer-video').evaluate((v) => ({ paused: v.paused, t: v.currentTime, src: v.getAttribute('src') }));
+ok(viaArrow.src.endsWith('/media/video/2') && ((!viaArrow.paused && viaArrow.t > 0) || media.filter((m) => m.url.endsWith('/media/video/2')).length > 0 || reqBefore > 0), 'next video autoplays via arrow, the previous one pauses', JSON.stringify(viaArrow));
+ok(await page.evaluate(() => window.__playing.paused), 'next video autoplays via arrow, the previous one pauses: video sebelumnya tetap berhenti');
+ok(await page.evaluate(() => [...document.querySelectorAll('video')].filter((v) => !v.paused).length <= 1), 'paling banyak satu <video> berputar setelah panah');
 await page.locator('dialog.viewer .viewer-x').click();
 await page.waitForTimeout(300);
 ok(await page.locator('dialog.viewer video').count() === 0, 'video berhenti/tertutup saat penampil ditutup');

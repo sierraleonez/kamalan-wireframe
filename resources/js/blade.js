@@ -555,15 +555,10 @@ Alpine.data('gallery', (items, videos = [], photoAlt = 'Foto', label = 'Foto') =
     go(i) {
         this.stopVideo();
         this.i = (i + this.items.length) % this.items.length;
-        // Elemen <video> diganti Alpine saat entri berubah (x-if): tunggu sebentar lalu pastikan
-        // elemen baru berhenti dan mulai dari awal (tidak mewarisi posisi/main play video sebelumnya).
-        this.$nextTick(() => {
-            const v = this.$refs.video;
-            if (v && !v.paused) {
-                v.pause();
-                v.currentTime = 0;
-            }
-        });
+        // Elemen <video> diganti Alpine saat entri berubah (x-if): setelah dipasang, entri video baru
+        // langsung diputar seperti show() (video sebelumnya sudah dijeda oleh stopVideo()).
+        // Ditolak kebijakan autoplay → diam saja, kontrol tetap tampil.
+        this.$nextTick(() => this.autoplay());
     },
     close() {
         this.stopVideo();
