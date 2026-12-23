@@ -52,7 +52,9 @@ return [
     'log_flush_threshold' => env('SENTRY_LOG_FLUSH_THRESHOLD') === null ? null : (int) env('SENTRY_LOG_FLUSH_THRESHOLD'),
 
     // The minimum log level that will be sent to Sentry as logs using the `sentry_logs` logging channel
-    'logs_channel_level' => env('SENTRY_LOG_LEVEL', env('SENTRY_LOGS_LEVEL', env('LOG_LEVEL', 'debug'))),
+    // Sengaja tidak ikut LOG_LEVEL/SENTRY_LOGS_LEVEL: default 'warning' supaya log debug/info
+    // aplikasi tidak membanjiri Sentry; ubah hanya lewat SENTRY_LOG_LEVEL.
+    'logs_channel_level' => env('SENTRY_LOG_LEVEL', 'warning'),
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#send_default_pii
     'send_default_pii' => env('SENTRY_SEND_DEFAULT_PII', false),
@@ -70,6 +72,9 @@ return [
 
         // Ignore the Laravel Horizon, Laravel Telescope and Laravel Debugbar routes
         '/^\/(horizon|telescope|_debugbar)(\/|$)/',
+
+        // Ignore media routes (photos/videos) — high traffic, not useful as transactions
+        '#^/media/#',
     ],
 
     // Breadcrumb specific configuration

@@ -19,7 +19,7 @@ php artisan migrate --force
 # Sentry: versi rilis = git sha. Server membacanya dari SENTRY_RELEASE di .env (hanya bila Sentry
 # dipakai, yaitu SENTRY_LARAVEL_DSN terisi); build memakai VITE_SENTRY_RELEASE (kecuali sudah diset).
 # Tanpa DSN/token semua ini tidak berpengaruh. SENTRY_AUTH_TOKEN (opsional, di .env atau environment)
-# membuat build mengunggah source map lalu menghapus file .map.
+# membuat build mengunggah source map; file .map di public/build selalu dihapus setelah build.
 RELEASE=$(git rev-parse --short HEAD)
 export VITE_SENTRY_RELEASE="${VITE_SENTRY_RELEASE:-$RELEASE}"
 if [[ -f .env ]] && grep -q '^SENTRY_LARAVEL_DSN=.' .env; then
@@ -32,6 +32,8 @@ fi
 
 npm ci --no-audit --no-fund
 npm run build
+# Source map tidak pernah disajikan publik: hapus selalu, terlepas dari SENTRY_AUTH_TOKEN.
+find public/build -name '*.map' -type f -delete
 
 # Cache rute, view, event, komponen Filament. Config sengaja TIDAK di-cache: dengan config:cache,
 # `php artisan test` di server ini akan memakai database dan R2 asli, bukan penyimpanan tes.
