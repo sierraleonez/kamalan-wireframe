@@ -53,7 +53,7 @@ foreach ([["e2e-long.mp4","e2e-poster.webp",4,"Suasana resepsi malam",0],["e2e-s
 
 # Vendor uji tata letak galeri (tests/browser/gallery-layout.mjs): N foto + M video, salinan vendor di atas.
 php artisan tinker --execute='$src = \App\Models\Vendor::where("slug", "ballroom-kebayoran")->firstOrFail();
-foreach ([[1,1],[2,0],[1,2],[3,0],[2,1],[3,2],[5,0],[0,1],[1,0]] as [$np,$nv]) {
+foreach ([[1,1],[2,0],[1,2],[3,0],[2,1],[3,2],[5,0],[0,1],[1,0],[7,0],[4,3]] as [$np,$nv]) {
   $slug = "gal-{$np}p{$nv}v";
   $v = \App\Models\Vendor::where("slug", $slug)->first() ?: $src->replicate();
   $v->slug = $slug; $v->ref = "GAL".$np.$nv; $v->name = "Galeri {$np}F{$nv}V"; $v->save(); $v->occasions()->sync($src->occasions()->pluck("occasions.id")->all());

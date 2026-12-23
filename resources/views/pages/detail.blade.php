@@ -34,17 +34,17 @@
         @if ($sideN)
           <div class="gal-side">
             @foreach ($side as $i => $img)
-              <button type="button" class="shot shot-s" @click="show({{ $i + 1 }})" aria-label="Lihat foto {{ $i + 2 }} dari {{ count($g) + count($vs) }}">
+              <button type="button" class="shot shot-s" @click="show({{ $i + 1 }})" aria-label="{{ $loop->last && ! $sideVs && $extra > 0 ? 'Lihat semua ('.$extra.' lainnya)' : 'Lihat foto '.($i + 2).' dari '.(count($g) + count($vs)) }}">
                 <img src="{{ $img['card'] }}" alt="{{ $img['caption'] ?: 'Foto '.$p['name'] }}" loading="lazy" decoding="async">
-                @if ($loop->last && ! $sideVs && $extra > 0)<span class="more-shot">+{{ $extra }} foto</span>@endif
+                @if ($loop->last && ! $sideVs && $extra > 0)<span class="more-shot">+{{ $extra }}</span>@endif
               </button>
             @endforeach
             @foreach ($sideVs as $j => $v)
-              <button type="button" class="shot shot-s shot-video" @click="show({{ count($g) + $j }})" aria-label="{{ $v['aria'] }}" data-video-tile="{{ $v['id'] }}">
+              <button type="button" class="shot shot-s shot-video" @click="show({{ count($g) + $j }})" aria-label="{{ $loop->last && $extra > 0 ? 'Lihat semua ('.$extra.' lainnya)' : $v['aria'] }}" data-video-tile="{{ $v['id'] }}">
                 @if ($v['poster'])<img src="{{ $v['poster'] }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">@endif
                 <span class="play-badge" aria-hidden="true">▶</span>
                 @if ($v['durationLabel'])<span class="video-dur" aria-hidden="true">{{ $v['durationLabel'] }}</span>@endif
-                @if ($loop->last && $extra > 0)<span class="more-shot">+{{ $extra }} foto</span>@endif
+                @if ($loop->last && $extra > 0)<span class="more-shot">+{{ $extra }}</span>@endif
               </button>
             @endforeach
           </div>
@@ -82,7 +82,7 @@
       <div class="shot shot-s s1">foto</div>
       <div class="shot shot-s s2">foto</div>
       <div class="shot shot-s s3">foto</div>
-      <div class="shot shot-s s4">foto<div class="more-shot">+{{ $p['photos'] - 4 }} foto</div></div>
+      <div class="shot shot-s s4">foto<div class="more-shot">+{{ $p['photos'] - 4 }}</div></div>
     </div>
   </div>
 @endif

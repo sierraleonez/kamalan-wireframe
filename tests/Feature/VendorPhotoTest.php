@@ -227,7 +227,7 @@ class VendorPhotoTest extends TestCase
             ->assertDontSee('foto utama')
             ->assertSee('/storage/'.$cover->path.'-gallery.webp', false)
             ->assertSee('alt="Ruang utama"', false)
-            ->assertSee('+2 foto')                       // 7 foto: sampul + 4 kecil, sisanya di penampil
+            ->assertSee('>+2<', false)                     // 7 foto: sampul + 4 kecil, sisanya di penampil
             ->assertSee('<dialog class="viewer"', false)
             ->assertSee('<meta property="og:image" content="'.url('/storage/'.$cover->path.'-gallery.webp').'">', false)
             ->assertSee('<meta property="og:image:width" content="900">', false);

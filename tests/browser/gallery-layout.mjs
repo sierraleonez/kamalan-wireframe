@@ -41,8 +41,16 @@ for (const w of [360, 414, 1280]) {
     // Tile video mutakhir: ▶ di tengah, durasi muat di dalam tile.
     await pg.goto(`${BASE}/wedding/venue/gal-3p2v`, { waitUntil: 'load' });
     await pg.waitForTimeout(500);
-    const t = await pg.evaluate(() => [...document.querySelectorAll('.gallery .shot-video')].map((e) => { const b = e.getBoundingClientRect(), bd = e.querySelector('.play-badge').getBoundingClientRect(), d = e.querySelector('.video-dur')?.getBoundingClientRect(); return { cx: bd.x + bd.width / 2 - (b.x + b.width / 2), cy: bd.y + bd.height / 2 - (b.y + b.height / 2), durIn: d ? d.left >= b.left && d.right <= b.right && d.top >= b.top && d.bottom <= b.bottom : true, badgeIn: bd.width < b.width && bd.height < b.height }; }));
+    const t = await pg.evaluate(() => [...document.querySelectorAll('.gallery .shot-video')].map((e) => { const b = e.getBoundingClientRect(), bd = e.querySelector('.play-badge').getBoundingClientRect(), d = e.querySelector('.video-dur')?.getBoundingClientRect(); return { cx: bd.x + bd.width / 2 - (b.x + b.width / 2), cy: bd.y + bd.height / 2 - (b.y + b.height / 2), durIn: d && d.width ? d.left >= b.left && d.right <= b.right && d.top >= b.top && d.bottom <= b.bottom : true, badgeIn: bd.width < b.width && bd.height < b.height }; }));
     ok(t.length > 0 && t.every((x) => Math.abs(x.cx) < 1.5 && Math.abs(x.cy) < 1.5 && x.durIn && x.badgeIn), `${w}px: ▶ di tengah, durasi muat di tile`, JSON.stringify(t));
+    // #49: durasi disembunyikan di ponsel (<800px), tampil di desktop; label sisa = "+N" saja.
+    const vis = await pg.evaluate(() => [...document.querySelectorAll('.gallery .shot-video .video-dur')].map((e) => e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none'));
+    ok(vis.length > 0 && vis.every((v) => v === (w >= 800)), `${w}px: .video-dur ${w >= 800 ? 'tampil' : 'tersembunyi'}`, JSON.stringify(vis));
+    for (const slug of ['7p0v', '4p3v']) {
+        const m = await measure(pg, slug);
+        const labels = m.tiles.map((t) => t.more).filter(Boolean);
+        ok(labels.length === 1 && /^\+\d+$/.test(labels[0].trim()), `${w}px ${slug}: label sisa hanya "+N"`, JSON.stringify(labels));
+    }
     await ctx.close();
 }
 console.log(failures ? `\n${failures} GAGAL` : '\nsemua lolos');
