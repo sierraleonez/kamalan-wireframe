@@ -407,8 +407,21 @@ a.chip:hover,button.chip:hover{border-color:var(--text-3);color:var(--text)}
 .video-chip:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
 .gallery.side-0{grid-template-columns:1fr}
 .gallery.side-1 .gal-side,.gallery.side-2 .gal-side{grid-template-columns:1fr}
-.gallery.side-3 .gal-side .shot:first-child{grid-column:1/-1}
-@media(max-width:799px){.gallery.has-img .gal-side{grid-template-columns:repeat(4,1fr)}.gallery.has-img .gal-side .shot{grid-column:auto!important}}
+.gallery.side-3 .gal-side > .shot:first-child{grid-column:1/-1}
+@media(max-width:799px){.gallery.has-img .gal-side{grid-template-columns:repeat(4,1fr)}.gallery.has-img .gal-side > .shot{grid-column:auto!important}}
+/* Video: tile tanpa sampul = ubin netral + ikon putar (bukan gambar rusak) */
+.gallery.has-img .shot-video{background:linear-gradient(140deg,#0b1f3a,#24456f)}
+.gal-videos{display:contents}
+/* Ponsel: foto kecil tetap 4 kolom; video di baris sendiri, 2 per baris (rasio 4/3 + sudut sama seperti foto),
+   satu video ganjil di akhir selebar baris; chip "▶ Video" ditumpuk di sampul utama, bukan di atas tile. */
+@media(max-width:799px){
+  .gallery.has-img .gal-videos{display:grid;grid-template-columns:1fr 1fr;gap:10px;grid-column:1/-1}
+  .gallery.has-img .gal-videos .shot-video:last-child:nth-child(odd){grid-column:1/-1;aspect-ratio:16/9}
+  .gallery.has-img .gal-videos .shot-video .play-badge{width:42px;height:42px;font-size:16px}
+  .gallery .shot-main{grid-area:1/1}
+  .gallery .gal-side{grid-area:2/1}
+  .gallery .video-chip{position:relative;left:auto;bottom:auto;grid-area:1/1;align-self:end;justify-self:start;margin:12px}
+}
 .viewer{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(8,14,26,.96);color:#fff}
 .viewer::backdrop{background:rgba(8,14,26,.8)}
 .viewer[open]{display:flex;flex-direction:column}

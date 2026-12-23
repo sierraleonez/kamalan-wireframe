@@ -27,6 +27,11 @@ const SAMPLE = process.env.SAMPLE
         .find((p) => fs.existsSync(p));
 if (!SAMPLE) { console.error('sampel video WebM tidak ada (SAMPLE=/path/ke/sample.webm)'); process.exit(2); }
 const sampleBytes = fs.readFileSync(SAMPLE);
+// Sampel tambahan (dibuat entrypoint di folder yang sama): WebM hitam penuh (tanpa sampul) dan MP4 H.264 (WebKit).
+const sampleDir = SAMPLE.replace(/[^/]+$/, '');
+const readOpt = (n) => { try { return fs.readFileSync(sampleDir + n); } catch { return null; } };
+const blackBytes = readOpt('vendor-video-black.webm');
+const h264Bytes = readOpt('vendor-video-h264.mp4');
 console.log(`mesin: ${ENGINE}; sampel: ${SAMPLE} (${sampleBytes.length} byte)`);
 let failures = 0;
 const ok = (cond, label, extra = '') => {
@@ -149,6 +154,7 @@ const dropFile = async (sel, { name, type, bytes }) => {
     return page.locator(sel).evaluate((el) => {
         const highlight = el.classList.contains('is-dragging') && /Lepaskan untuk mengunggah/.test(el.textContent);
         const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.__dropDt });
+        window.__dropAt = performance.now();
         el.dispatchEvent(drop);
         const prev = window.__dropPrev || {};
         delete window.__dropDt; delete window.__dropPrev;
@@ -176,6 +182,46 @@ const posterLoaded = (loc) => loc.evaluate((el) => el.complete && el.naturalWidt
     setTimeout(() => res(el.naturalWidth > 0), 8000);
 }));
 
+// Ambil sampul dari rute publik, dekode di browser, dan hitung statistik piksel (bukan sekadar naturalWidth > 0:
+// sampul transparan/hitam penuh juga "termuat").
+const posterStats = (url) => page.evaluate(async (u) => {
+    const res = await fetch(u);
+    const blob = await res.blob();
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 36;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bmp, 0, 0, 64, 36);
+    const d = ctx.getImageData(0, 0, 64, 36).data;
+    let n = 0, opaque = 0, sum = 0, sumSq = 0;
+    const colors = new Set();
+    for (let i = 0; i < d.length; i += 4) {
+        n++; if (d[i + 3] > 8) opaque++;
+        const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        sum += l; sumSq += l * l; colors.add((d[i] >> 4) + ',' + (d[i + 1] >> 4) + ',' + (d[i + 2] >> 4));
+    }
+    const mean = sum / n;
+    return { type: blob.type, bytes: blob.size, w: bmp.width, h: bmp.height, opaque: opaque / n, mean, sd: Math.sqrt(Math.max(0, sumSq / n - mean * mean)), colors: colors.size };
+}, url);
+const nonBlank = (st) => st.opaque > 0.95 && st.sd > 15 && st.colors > 6;
+// Pasang pengamat DOM: catat kapan baris unggah berstatus "checking" pertama kali tampak (relatif __dropAt) + isinya.
+const watchChecking = () => page.evaluate(() => {
+    window.__checking = null;
+    const look = () => {
+        const row = document.querySelector('[data-testid="video-upload"][data-status="checking"]');
+        if (!row || window.__checking) return;
+        const btn = document.querySelector('form#form button[type="submit"]');
+        window.__checking = {
+            at: performance.now() - (window.__dropAt ?? performance.now()),
+            label: row.querySelector('[data-testid="video-upload-status"]')?.textContent.trim(),
+            name: row.textContent,
+            indet: row.querySelector('[data-testid="video-upload-bar"]')?.getAttribute('data-indeterminate'),
+            saveDisabled: btn ? btn.disabled : null,
+        };
+    };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+});
+
 let vendorId = VENDOR_ID;
 if (!vendorId) {
     await page.goto(`${BASE}/admin/vendors`);
@@ -201,7 +247,8 @@ for (let i = 0; i < rowsBefore; i++) idsBefore.push(await idFromRow(page.locator
 
 // A1. Berkas acak bernama x.mp4: tidak bisa diputar → pesan galat, TIDAK memulai unggahan.
 const startRequests = [];
-page.on('request', (r) => { if (/\/admin\/videos\/start$/.test(new URL(r.url()).pathname) && r.method() === 'POST') startRequests.push(r.url()); });
+const startBodies = [];
+page.on('request', (r) => { if (/\/admin\/videos\/start$/.test(new URL(r.url()).pathname) && r.method() === 'POST') { startRequests.push(r.url()); try { startBodies.push(JSON.parse(r.postData() || '{}')); } catch { startBodies.push({}); } } });
 const partCountBeforeBad = partLog.length;
 const posterCountBeforeBad = posterLog.length;
 await page.setInputFiles('[data-testid="video-input"]', { name: 'x.mp4', mimeType: 'video/mp4', buffer: garbage });
@@ -290,6 +337,9 @@ const posterResp = await page.request.get(new URL(await posterImg.getAttribute('
 const posterType = posterResp.headers()['content-type'] || '';
 ok(posterResp.ok() && /^image\/(webp|jpeg)$/.test(posterType), 'edit: rute sampul menjawab image/webp atau image/jpeg', `${posterResp.status()} ${posterType}`);
 ok(await newRow.locator('[data-testid="video-poster-placeholder"]').count() === 0, 'edit: placeholder sampul tidak tampil');
+const st1 = await posterStats(new URL(await posterImg.getAttribute('src'), BASE).href);
+ok(nonBlank(st1), 'edit: BYTE sampul yang diunggah didekode jadi gambar TIDAK kosong (bukan transparan/hitam)', JSON.stringify(st1));
+ok(st1.w >= 320 && st1.h >= 180, 'edit: sampul berukuran wajar', `${st1.w}x${st1.h}`);
 
 // Keterangan (PATCH) — form tidak disimpan.
 let patchRes = null;
@@ -323,9 +373,27 @@ ok((await persisted2.locator('[data-testid="video-caption"]').inputValue()) === 
 // Hapus video (DELETE) → baris hilang.
 let delRes = null;
 page.on('response', (r) => { if (r.request().method() === 'DELETE' && new RegExp(`/admin/videos/${newId}$`).test(r.url())) delRes = r; });
+const confirmBox = persisted2.locator('[data-testid="video-confirm"]');
+ok(await confirmBox.isHidden(), 'hapus: konfirmasi tersembunyi sebelum klik Hapus');
 await persisted2.locator('[data-testid="video-delete"]').click();
+await confirmBox.waitFor({ state: 'visible', timeout: 3000 });
+ok((await confirmBox.innerText()).replace(/\s+/g, ' ').includes('Hapus video ini? Video akan dihapus dari halaman vendor.'), 'hapus: teks konfirmasi sesuai', (await confirmBox.innerText()).replace(/\s+/g, ' '));
+ok(await confirmBox.locator('[data-testid="video-delete-confirm"]').textContent().then((t) => t.trim()) === 'Hapus' && await confirmBox.locator('[data-testid="video-delete-cancel"]').textContent().then((t) => t.trim()) === 'Batal', 'hapus: tombol "Hapus" dan "Batal"');
+await page.waitForTimeout(200);
+ok(await confirmBox.locator('[data-testid="video-delete-confirm"]').evaluate((el) => document.activeElement === el), 'hapus: fokus pindah ke tombol Hapus konfirmasi');
+ok(delRes === null, 'hapus: klik Hapus pertama TIDAK langsung menghapus (belum ada DELETE)');
+await confirmBox.locator('[data-testid="video-delete-cancel"]').click();
+await page.waitForTimeout(500);
+ok(await confirmBox.isHidden() && await persisted2.count() === 1 && delRes === null, 'hapus: Batal menutup konfirmasi, baris tetap, tanpa DELETE');
+await persisted2.locator('[data-testid="video-delete"]').click();
+await confirmBox.waitFor({ state: 'visible', timeout: 3000 });
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
+ok(await confirmBox.isHidden() && delRes === null, 'hapus: Escape membatalkan konfirmasi');
+await persisted2.locator('[data-testid="video-delete"]').click();
+await confirmBox.locator('[data-testid="video-delete-confirm"]').click();
 await page.waitForFunction((id) => !document.querySelector(`[data-testid="video-row"][data-id="${id}"]`), newId, { timeout: 10000 });
-ok(delRes && delRes.status() === 200, 'edit: Hapus video diizinkan (DELETE 200)');
+ok(delRes && delRes.status() === 200, 'edit: Hapus video setelah konfirmasi (DELETE 200)');
 ok(await page.locator(`${rowSel}[data-id="${newId}"]`).count() === 0, 'edit: baris video terhapus dari daftar');
 
 // A4. Seret-lepas video sah (sampel WebM): baris unggahan baru mencapai Siap.
@@ -339,6 +407,7 @@ const strayDrop = await page.evaluate(() => {
     return ev.defaultPrevented;
 });
 ok(strayDrop === true, 'drop: drop berkas di luar kotak dicegah di window (tidak membuka video di tab)');
+await watchChecking();
 const dropOk = await dropFile(dropBox, { name: 'seret.webm', type: 'video/webm', bytes: sampleBytes });
 ok(dropOk.enter && dropOk.over && dropOk.drop, 'drop: dragenter/dragover/drop dicegah untuk video sah');
 ok(dropOk.highlight && dropOk.cleared, 'drop: sorotan tampil saat diseret lalu hilang setelah drop');
@@ -347,13 +416,56 @@ await page.waitForFunction(() => !document.querySelector('form#form button[type=
 const droppedRow = page.locator(rowSel).last();
 const droppedId = await idFromRow(droppedRow);
 ok(!!droppedId && !idsBefore.includes(String(droppedId)), 'drop: baris video baru muncul dari seret-lepas', `id=${droppedId}`);
+const chk = await page.evaluate(() => window.__checking);
+ok(!!chk && chk.at <= 100, 'drop: baris "Memeriksa video…" muncul <= 100 ms setelah drop', chk ? `${chk.at.toFixed(1)} ms` : 'tidak pernah muncul');
+ok(chk && chk.label === 'Memeriksa video…' && chk.name.includes('seret.webm'), 'drop: baris berisi nama berkas + label "Memeriksa video…"', chk && chk.label);
+ok(chk && chk.indet === 'true', 'drop: bar indeterminate selama pemeriksaan');
+ok(chk && chk.saveDisabled === true, 'drop: Simpan diblokir selama pemeriksaan');
+ok(await posterLoaded(droppedRow.locator('.kv-thumb img')) && nonBlank(await posterStats(new URL(await droppedRow.locator('.kv-thumb img').getAttribute('src'), BASE).href)), 'drop: sampul hasil drop berisi gambar (bukan kosong)');
 ok((await droppedRow.getAttribute('data-status')) === 'ready', 'drop: status baris ready');
 ok((await droppedRow.locator('[data-testid="video-status"]').textContent()).trim() === 'Siap', 'drop: label status Siap');
 ok(await posterLoaded(droppedRow.locator('.kv-thumb img')), 'drop: sampul baris hasil drop termuat');
 // Bersihkan baris uji supaya vendor yang dipakai ulang tidak menumpuk video.
 await droppedRow.locator('[data-testid="video-delete"]').click();
+await droppedRow.locator('[data-testid="video-delete-confirm"]').click();
 await page.waitForFunction((id) => !document.querySelector(`[data-testid="video-row"][data-id="${id}"]`), droppedId, { timeout: 10000 });
 ok(await page.locator(`${rowSel}[data-id="${droppedId}"]`).count() === 0, 'drop: baris hasil drop dibersihkan (dihapus)');
+
+// A5. Video yang semua bingkainya hitam: sampul kosong terdeteksi (dicoba ulang di waktu lain), lalu TIDAK ada
+// sampul yang diunggah (payload /start tanpa poster_mime, tanpa PUT sampul) → baris Siap dengan placeholder "Sampul".
+if (blackBytes) {
+    step('A5. video hitam penuh → tanpa sampul');
+    const rowsBeforeBlack = await page.locator(rowSel).count();
+    const posterBeforeBlack = posterLog.length;
+    const startsBeforeBlack = startBodies.length;
+    await page.setInputFiles('[data-testid="video-input"]', { name: 'hitam.webm', mimeType: 'video/webm', buffer: blackBytes });
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="video-row"]').length > n, rowsBeforeBlack, { timeout: 25000 });
+    const blackRow = page.locator(rowSel).last();
+    const blackId = await idFromRow(blackRow);
+    ok(startBodies.length === startsBeforeBlack + 1 && !('poster_mime' in startBodies[startBodies.length - 1]), 'hitam: /start tanpa poster_mime', JSON.stringify(startBodies[startBodies.length - 1]));
+    ok(posterLog.length === posterBeforeBlack, 'hitam: tidak ada PUT sampul');
+    ok((await blackRow.getAttribute('data-status')) === 'ready' && await blackRow.locator('[data-testid="video-poster-placeholder"]').count() === 1, 'hitam: video tetap Siap, tampil placeholder tanpa sampul');
+    await blackRow.locator('[data-testid="video-delete"]').click();
+    await blackRow.locator('[data-testid="video-delete-confirm"]').click();
+    await page.waitForFunction((id) => !document.querySelector(`[data-testid="video-row"][data-id="${id}"]`), blackId, { timeout: 10000 });
+} else console.log('skip A5: vendor-video-black.webm tidak ada');
+
+// A6. MP4 H.264 nyata (hanya bila mesin bisa memutarnya; Chromium uji tidak punya dekoder H.264).
+const canH264 = await page.evaluate(() => document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"') !== '');
+if (h264Bytes && canH264) {
+    step('A6. MP4 H.264 nyata', ENGINE);
+    const rowsBeforeH = await page.locator(rowSel).count();
+    await page.setInputFiles('[data-testid="video-input"]', { name: 'nyata.mp4', mimeType: 'video/mp4', buffer: h264Bytes });
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="video-row"]').length > n, rowsBeforeH, { timeout: 30000 });
+    const hRow = page.locator(rowSel).last();
+    const hId = await idFromRow(hRow);
+    const hSrc = await hRow.locator('.kv-thumb img').getAttribute('src');
+    const hst = await posterStats(new URL(hSrc, BASE).href);
+    ok(nonBlank(hst), 'h264: sampul dari MP4 H.264 nyata bukan gambar kosong', JSON.stringify(hst));
+    await hRow.locator('[data-testid="video-delete"]').click();
+    await hRow.locator('[data-testid="video-delete-confirm"]').click();
+    await page.waitForFunction((id) => !document.querySelector(`[data-testid="video-row"][data-id="${id}"]`), hId, { timeout: 10000 });
+} else console.log(`skip A6: H.264 tidak bisa diputar di ${ENGINE} (canPlayType=${canH264}) atau sampel tidak ada`);
 
 // ---------------------------------------------------------------------------------------------
 // B. Halaman buat vendor: unggah → /attach → Simpan (Create) → video tertaut ke vendor baru.

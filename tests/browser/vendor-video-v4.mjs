@@ -235,6 +235,50 @@ const placeholderCount = await section.locator('[data-testid="video-poster-place
 ok(placeholderCount === 0, 'admin: tidak ada placeholder "▶ Sampul" untuk video siap tayang', String(placeholderCount));
 await adminCtx.close();
 
+step('tile video di ponsel (360 / 414 px) dan desktop');
+for (const w of [360, 414, 1280]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+    const pg = await ctx.newPage();
+    await pg.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+    // Tile 2: sampulnya gagal dimuat (404/abort) → <img> dibuang, tile netral + ▶ (bukan gambar rusak).
+    let n = 0;
+    await pg.route(/\/media\/video\/\d+\/poster/, (r) => (++n === 2 ? r.abort() : r.continue()));
+    await pg.goto(BASE + PATH, { waitUntil: 'load' });
+    await pg.locator('.gallery [data-video-tile]').first().scrollIntoViewIfNeeded();
+    await pg.waitForTimeout(800);
+    const m = await pg.evaluate(() => {
+        const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+        const tiles = [...document.querySelectorAll('.gallery [data-video-tile]')];
+        const chip = document.querySelector('[data-testid="video-chip"]');
+        const main = document.querySelector('.gallery .shot-main');
+        const cs = (e) => getComputedStyle(e);
+        return {
+            tiles: tiles.map((t) => {
+                const img = t.querySelector('img'); const b = box(t); const bd = box(t.querySelector('.play-badge'));
+                return { ...b, radius: cs(t).borderTopLeftRadius, img: !!img, fit: img ? cs(img).objectFit : null, imgW: img ? box(img).w : 0,
+                    badgeCx: bd.x + bd.w / 2 - (b.x + b.w / 2), badgeCy: bd.y + bd.h / 2 - (b.y + b.h / 2) };
+            }),
+            mainRadius: cs(main).borderTopLeftRadius,
+            chip: box(chip), main: box(main),
+            overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        };
+    });
+    const t = m.tiles;
+    ok(t.length === 2, `${w}px: dua tile video`);
+    ok(t.every((x) => x.radius === m.mainRadius), `${w}px: sudut tile video sama dengan tile foto`, `${t[0].radius} vs ${m.mainRadius}`);
+    ok(t[0].img && t[0].fit === 'cover' && Math.abs(t[0].imgW - t[0].w) < 1, `${w}px: sampul object-fit cover memenuhi tile`);
+    ok(!t[1].img, `${w}px: sampul gagal dimuat → <img> dibuang (tanpa gambar rusak)`);
+    ok(t.every((x) => Math.abs(x.badgeCx) < 1.5 && Math.abs(x.badgeCy) < 1.5), `${w}px: ikon putar di tengah tile`, JSON.stringify(t.map((x) => [x.badgeCx, x.badgeCy])));
+    if (w < 800) {
+        ok(t.every((x) => Math.abs(x.w / x.h - 4 / 3) < 0.05), `${w}px: rasio tile 4/3 seperti foto kecil`, t.map((x) => (x.w / x.h).toFixed(2)).join(','));
+        ok(t.every((x) => x.w > 140), `${w}px: tile cukup besar untuk disentuh (2 per baris)`, t.map((x) => Math.round(x.w)).join(','));
+        const overlap = t.some((x) => m.chip.x < x.x + x.w && m.chip.x + m.chip.w > x.x && m.chip.y < x.y + x.h && m.chip.y + m.chip.h > x.y);
+        ok(!overlap && m.chip.y + m.chip.h <= m.main.y + m.main.h + 1, `${w}px: chip "Video" di atas sampul utama, tidak menimpa tile video`);
+        ok(!m.overflowX, `${w}px: tanpa scroll horizontal`);
+    }
+    await ctx.close();
+}
+
 step('sisanya');
 ok(errors.length === 0, 'tanpa error JS/halaman', errors.join(' | '));
 console.log(`\nringkas media: ${JSON.stringify(media.map((m) => `${m.status} ${m.url.split('?')[0]}${m.range ? ' ' + m.range : ''}${m.cr ? ' → ' + m.cr : ''}`))}`);

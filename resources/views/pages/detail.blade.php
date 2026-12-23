@@ -36,13 +36,16 @@
                 @if ($loop->last && $extra > 0)<span class="more-shot">+{{ $extra }} foto</span>@endif
               </button>
             @endforeach
+            {{-- Di desktop pembungkus ini display:contents (tile tetap sel grid .gal-side); di ponsel jadi grid 2 kolom sendiri. --}}
+            @if ($vs)<div class="gal-videos">@endif
             @foreach ($vs as $j => $v)
               <button type="button" class="shot shot-s shot-video" @click="show({{ count($g) + $j }})" aria-label="{{ $v['aria'] }}" data-video-tile="{{ $v['id'] }}">
-                @if ($v['poster'])<img src="{{ $v['poster'] }}" alt="" loading="lazy" decoding="async">@endif
+                @if ($v['poster'])<img src="{{ $v['poster'] }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">@endif
                 <span class="play-badge" aria-hidden="true">▶</span>
                 @if ($v['durationLabel'])<span class="video-dur" aria-hidden="true">{{ $v['durationLabel'] }}</span>@endif
               </button>
             @endforeach
+            @if ($vs)</div>@endif
           </div>
         @endif
         @if ($vs)

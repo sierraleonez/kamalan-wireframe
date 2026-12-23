@@ -22,6 +22,7 @@
     data-busy="false"
     x-bind:data-busy="busy ? 'true' : 'false'"
     data-testid="vendor-videos"
+    x-on:keydown.escape.window="if (confirmingId !== null) cancelRemove()"
 >
     <style>
         .kv-videos{display:flex;flex-direction:column;gap:12px;font-size:14px}
@@ -37,6 +38,13 @@
         .kv-videos .kv-bar{height:6px;border-radius:999px;background:#e4e4e7;overflow:hidden;margin-top:6px}
         .kv-videos .kv-bar > i{display:block;height:100%;background:#022A5B}
         .kv-videos .vst{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px}
+        .kv-videos .kv-bar.is-indet > i{width:35%;animation:kv-indet 1.1s ease-in-out infinite}
+        @keyframes kv-indet{0%{margin-left:-35%}100%{margin-left:100%}}
+        .kv-videos .vst-check{background:#f1f5f9;color:#334155}
+        .kv-videos .kv-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border:1px solid #fecaca;background:#fef2f2;border-radius:8px;color:#7f1d1d;font-size:13px}
+        .kv-videos .kv-confirm button{border:1px solid #d4d4d8;background:#fff;color:#27272a;border-radius:6px;padding:3px 10px;font-size:12px;font-weight:600;cursor:pointer}
+        .kv-videos .kv-confirm button.is-danger{background:#dc2626;border-color:#dc2626;color:#fff}
+        .kv-videos .kv-confirm button:focus-visible{outline:2px solid #022A5B;outline-offset:2px}
         .kv-videos .vst-up{background:#dbeafe;color:#1e40af}
         .kv-videos .vst-proc{background:#fef3c7;color:#92400e}
         .kv-videos .vst-ready{background:#dcfce7;color:#166534}
@@ -73,14 +81,14 @@
             <div class="kv-thumb">Video</div>
             <div>
                 <div>
-                    <span class="vst" x-bind:class="u.status === 'failed' ? 'vst-failed' : 'vst-up'" x-text="u.status === 'failed' ? 'Gagal' : ('Mengunggah ' + u.pct + '%')" data-testid="video-upload-status"></span>
+                    <span class="vst" x-bind:class="u.status === 'failed' ? 'vst-failed' : (u.status === 'checking' ? 'vst-check' : 'vst-up')" x-text="u.status === 'failed' ? 'Gagal' : (u.status === 'checking' ? 'Memeriksa video…' : ('Mengunggah ' + u.pct + '%'))" data-testid="video-upload-status"></span>
                     <span class="kv-meta" x-text="u.name"></span>
                     <span class="kv-err" style="display:inline-block;margin-left:6px;padding:1px 6px" x-show="u.error" x-text="u.error"></span>
                 </div>
-                <div class="kv-bar" x-show="u.status !== 'failed'"><i x-bind:style="'width:' + u.pct + '%'"></i></div>
+                <div class="kv-bar" x-bind:class="u.status === 'checking' ? 'is-indet' : ''" x-show="u.status !== 'failed'" x-bind:data-indeterminate="u.status === 'checking' ? 'true' : 'false'" data-testid="video-upload-bar"><i x-bind:style="u.status === 'checking' ? '' : 'width:' + u.pct + '%'"></i></div>
             </div>
             <div class="kv-actions">
-                <button type="button" x-show="u.status === 'uploading'" x-on:click="cancel(u)" data-testid="video-cancel">Batalkan</button>
+                <button type="button" x-show="u.status === 'uploading' || u.status === 'checking'" x-on:click="cancel(u)" data-testid="video-cancel">Batalkan</button>
             </div>
         </div>
     </template>
@@ -101,12 +109,17 @@
                     <span class="vst" x-bind:class="statusClass(v)" x-text="statusText(v)" data-testid="video-status"></span>
                     <span class="kv-err" style="display:inline-block;margin-left:6px;padding:1px 6px" x-show="v.status === 'failed' && v.error" x-text="v.error" data-testid="video-reason"></span>
                 </div>
+                <div class="kv-confirm" role="group" aria-label="Konfirmasi hapus video" data-testid="video-confirm" x-show="confirmingId === v.id" x-cloak>
+                    <span>Hapus video ini? Video akan dihapus dari halaman vendor.</span>
+                    <button type="button" class="is-danger" x-on:click="remove(v.id)" data-testid="video-delete-confirm">Hapus</button>
+                    <button type="button" x-on:click="cancelRemove()" data-testid="video-delete-cancel">Batal</button>
+                </div>
                 <input type="text" class="kv-cap" maxlength="160" placeholder="Keterangan video (mis. Suasana resepsi)" x-model="v.caption" x-on:change="saveCaption(v)" x-on:blur="saveCaption(v)" data-testid="video-caption">
             </div>
             <div class="kv-actions">
                 <button type="button" x-on:click="move(v.id, 'up')" x-bind:disabled="i === 0" title="Naikkan" data-testid="video-up">↑</button>
                 <button type="button" x-on:click="move(v.id, 'down')" x-bind:disabled="i === existing.length - 1" title="Turunkan" data-testid="video-down">↓</button>
-                <button type="button" x-on:click="remove(v.id)" data-testid="video-delete">Hapus</button>
+                <button type="button" x-on:click="askRemove(v.id)" x-show="confirmingId !== v.id" data-testid="video-delete">Hapus</button>
             </div>
         </div>
     </template>

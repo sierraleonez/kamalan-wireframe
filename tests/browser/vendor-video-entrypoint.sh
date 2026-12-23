@@ -13,6 +13,9 @@ command -v ffmpeg >/dev/null || { echo 'ffmpeg tidak terpasang'; exit 1; }
 mkdir -p /app/storage/framework/testing
 ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=640x360:rate=25:duration=2" -f lavfi -i "sine=frequency=440:duration=2" \
   -c:v libvpx -b:v 300k -c:a libopus /app/storage/framework/testing/vendor-video-sample.webm
+# Video hitam penuh (sampul kosong harus terdeteksi) dan MP4 H.264 nyata (diputar WebKit; Chromium uji tidak punya dekoder).
+ffmpeg -loglevel error -y -f lavfi -i "color=c=black:size=640x360:rate=25:duration=2" -c:v libvpx -b:v 100k /app/storage/framework/testing/vendor-video-black.webm
+ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=640x360:rate=25:duration=3" -c:v libx264 -preset veryfast -pix_fmt yuv420p -movflags +faststart /app/storage/framework/testing/vendor-video-h264.mp4
 php artisan filament:assets >/dev/null 2>&1 || true
 php artisan migrate --force -q
 php artisan db:seed --force -q
