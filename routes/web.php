@@ -74,6 +74,7 @@ Route::withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \I
         Route::get('/media/video/{video}/webm', [App\Http\Controllers\VendorMediaController::class, 'webm'])->name('media.video.webm');
     });
 Route::get('/privasi', [S::class, 'privacy']);
+Route::get('/syarat-ketentuan', [S::class, 'terms']);
 Route::get('/go/{ref}', [S::class, 'go'])->where('ref', '[A-Z]{3}-[0-9]{4}');
 
 // Pencarian global di header (card #16): JSON baca saja, 60 permintaan/menit per IP.

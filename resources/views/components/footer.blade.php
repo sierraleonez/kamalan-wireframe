@@ -15,7 +15,7 @@
         <div><h5>Corporate</h5>@foreach ($f['corporate'] as $a)<a href="{{ $a['href'] }}" wire:navigate>{{ $a['label'] }}</a>@endforeach</div>
       @endif
       <div><h5>Area</h5>@foreach ($f['areas'] as $a)<a href="{{ $a['href'] }}" wire:navigate>{{ $a['label'] }}</a>@endforeach</div>
-      <div><h5>Kamalan</h5>@foreach ($f['about'] as $a)<a href="{{ $a['href'] }}" wire:navigate>{{ $a['label'] }}</a>@endforeach</div>
+      <div><h5>Kamalan</h5>@foreach ($f['about'] as $a)<a href="{{ $a['href'] }}" wire:navigate>{{ $a['label'] }}</a>@endforeach<a href="/syarat-ketentuan" wire:navigate>Syarat &amp; ketentuan</a></div>
 @if ($f['contact'])
         @php([$icons, $texts] = \App\Support\SiteContact::split($f['contact']))
         <div class="fcontact"><h5>Hubungi kami</h5>

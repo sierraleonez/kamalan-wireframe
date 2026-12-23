@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{ $p['page'] === 'home' ? 'Kamalan Event Hub — '.$p['title'] : $p['title'].' — Kamalan Event Hub' }}</title>
-<meta name="description" content="Venue, catering, EO, dan hiburan di Jabodetabek — semuanya kami datangi sendiri sebelum masuk daftar.">
+<meta name="description" content="{{ $p['description'] ?? 'Venue, catering, EO, dan hiburan di Jabodetabek — semuanya kami datangi sendiri sebelum masuk daftar.' }}">
 @if (!empty($p['og']))
 <link rel="canonical" href="{{ $p['og']['url'] }}">
 <meta property="og:type" content="website">

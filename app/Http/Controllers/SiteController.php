@@ -6,10 +6,12 @@ use App\Catalog\Catalog;
 use App\Catalog\Pages;
 use App\Catalog\Present;
 use App\Models\Lead;
+use App\Models\Setting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class SiteController extends Controller
@@ -119,6 +121,22 @@ class SiteController extends Controller
     public function privacy(): Response
     {
         return $this->page('privacy', ['title' => 'Kebijakan privasi', 'page' => 'plain']);
+    }
+
+    /** Syarat & ketentuan (card #45): Markdown dari admin (Konten → Syarat & ketentuan). */
+    public function terms(): Response
+    {
+        $body = Setting::value('terms_body') ?? '';
+        $updated = Setting::value('terms_updated_at');
+
+        return $this->page('terms', [
+            'title' => 'Syarat & ketentuan',
+            'page' => 'plain',
+            'description' => 'Syarat & ketentuan penggunaan Kamalan Event Hub untuk pengguna dan vendor.',
+            'body' => Str::markdown($body, ['html_input' => 'escape', 'allow_unsafe_links' => false]),
+            'updated' => filled($updated) ? Carbon::parse($updated)->locale('id')->translatedFormat('d F Y') : null,
+            'updated_iso' => filled($updated) ? Carbon::parse($updated)->toDateString() : null,
+        ]);
     }
 
     public function savedData(Request $request): JsonResponse

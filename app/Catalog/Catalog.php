@@ -22,7 +22,7 @@ final class Catalog
     public const RESERVED = [
         'admin', 'livewire', 'filament', 'storage', 'build', 'brand', 'css', 'js', 'fonts', 'up',
         'go', 'bundle', 'koleksi', 'tersimpan', 'kasih-tau-kami', 'daftarkan-usaha',
-        'masuk', 'keluar', 'akun', 'auth', 'privasi', 'ulasan', 'media', 'cari',
+        'masuk', 'keluar', 'akun', 'auth', 'privasi', 'syarat-ketentuan', 'ulasan', 'media', 'cari',
     ];
 
     /**
